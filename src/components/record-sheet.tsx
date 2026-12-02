@@ -42,10 +42,12 @@ import type {
   PooColor,
   PooTexture,
   RecordKind,
+  SleepPlace,
+  SleepRecord,
   VisitType,
 } from '@/data/types'
 import { VACCINES, dueDate } from '@/data/vaccines'
-import { POO_COLORS, POO_TEXTURES, fromLocalInput, toLocalInput } from '@/lib/format'
+import { POO_COLORS, POO_TEXTURES, SLEEP_PLACES, fromLocalInput, hm, sleepSec, toLocalInput } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 // ─────────────────────────────────────────────────────────
@@ -91,6 +93,7 @@ export function RecordSheetProvider({ children }: { children: ReactNode }) {
 const TITLES: Record<RecordKind, string> = {
   feed: '수유',
   diaper: '기저귀',
+  sleep: '수면',
   growth: '키 · 몸무게',
   hospital: '병원',
 }
@@ -156,6 +159,7 @@ function SheetBody({ args, onDone }: { args: OpenArgs; onDone: () => void }) {
       <div className="flex flex-col gap-5 overflow-y-auto px-5 pt-2 pb-2">
         {draft.kind === 'feed' && <FeedFields value={draft} onChange={patch} onDone={onDone} isNew={!editing} />}
         {draft.kind === 'diaper' && <DiaperFields value={draft} onChange={patch} />}
+        {draft.kind === 'sleep' && <SleepFields value={draft} onChange={patch} onDone={onDone} isNew={!editing} />}
         {draft.kind === 'growth' && <GrowthFields value={draft} onChange={patch} />}
         {draft.kind === 'hospital' && <HospitalFields value={draft} onChange={patch} />}
 
@@ -206,6 +210,8 @@ function defaults(kind: RecordKind): NewRecord {
       return { kind, at, method: 'formula', amountMl: 80 }
     case 'diaper':
       return { kind, at, pee: true, poo: false }
+    case 'sleep':
+      return { kind, at: new Date(Date.now() - 3600_000).toISOString(), endAt: at }
     case 'growth':
       return { kind, at }
     case 'hospital':
@@ -219,6 +225,8 @@ function isValid(d: NewRecord) {
       return d.method === 'breast' ? (d.leftSec ?? 0) + (d.rightSec ?? 0) > 0 : (d.amountMl ?? 0) > 0
     case 'diaper':
       return d.pee || d.poo
+    case 'sleep':
+      return new Date(d.endAt).getTime() - new Date(d.at).getTime() >= 60_000
     case 'growth':
       return !!(d.weightKg || d.heightCm || d.headCm)
     case 'hospital':
@@ -233,9 +241,9 @@ function isValid(d: NewRecord) {
 function TimeField({ value, onChange, label = '시각' }: { value: string; onChange: (iso: string) => void; label?: string }) {
   return (
     <div className="grid gap-1.5">
-      <Label htmlFor="at">{label}</Label>
+      <Label htmlFor={`t-${label}`}>{label}</Label>
       <Input
-        id="at"
+        id={`t-${label}`}
         type="datetime-local"
         className="tnum"
         value={toLocalInput(value)}
@@ -456,6 +464,72 @@ function DiaperFields({
       )}
 
       <TimeField value={value.at} onChange={(at) => onChange({ at })} />
+    </>
+  )
+}
+
+// ─────────────────────────────────────────────────────────
+// 수면
+// ─────────────────────────────────────────────────────────
+
+function SleepFields({
+  value,
+  onChange,
+  onDone,
+  isNew,
+}: {
+  value: Omit<SleepRecord, 'id' | 'babyId' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  onChange: (p: Partial<NewRecord>) => void
+  onDone: () => void
+  isNew: boolean
+}) {
+  const { state } = useCurrent()
+  const sec = sleepSec(value)
+  const bad = new Date(value.endAt).getTime() <= new Date(value.at).getTime()
+
+  return (
+    <>
+      {isNew && !state.activeSleep && (
+        <div className="grid gap-2">
+          <Button
+            variant="outline"
+            size="lg"
+            onClick={() => {
+              actions.startSleep()
+              onDone()
+            }}
+          >
+            지금 잠들었어요 · 타이머 시작
+          </Button>
+          <div className="my-1 flex items-center gap-3 text-[12px] text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            이미 깼다면 직접 입력
+            <span className="h-px flex-1 bg-border" />
+          </div>
+        </div>
+      )}
+
+      <div className="rounded-xl border bg-card px-4 py-4 text-center">
+        <p className="text-[12px] text-muted-foreground">잔 시간</p>
+        <p className={cn('tnum mt-0.5 text-[32px] leading-tight font-semibold tracking-tight', bad && 'text-destructive')}>
+          {bad ? '시각을 확인해 주세요' : hm(sec)}
+        </p>
+      </div>
+
+      <div className="grid gap-3">
+        <TimeField value={value.at} onChange={(at) => onChange({ at })} label="잠든 시각" />
+        <TimeField value={value.endAt} onChange={(endAt) => onChange({ endAt })} label="깬 시각" />
+      </div>
+
+      <div className="grid gap-2">
+        <Label>어디서</Label>
+        <Chips
+          options={SLEEP_PLACES.map((p) => p.id)}
+          value={value.place}
+          onSelect={(v) => onChange({ place: value.place === v ? undefined : (v as SleepPlace) })}
+          render={(v) => SLEEP_PLACES.find((p) => p.id === v)!.label}
+        />
+      </div>
     </>
   )
 }

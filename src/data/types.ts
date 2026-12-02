@@ -85,7 +85,16 @@ export interface HospitalRecord extends RecordBase {
   nextAt?: string
 }
 
-export type BabyRecord = FeedRecord | DiaperRecord | GrowthRecord | HospitalRecord
+export type SleepPlace = 'bed' | 'arms' | 'stroller' | 'car'
+
+export interface SleepRecord extends RecordBase {
+  kind: 'sleep'
+  /** 잠든 시각은 at, 깬 시각은 endAt */
+  endAt: string
+  place?: SleepPlace
+}
+
+export type BabyRecord = FeedRecord | DiaperRecord | SleepRecord | GrowthRecord | HospitalRecord
 export type RecordKind = BabyRecord['kind']
 
 /** 진행 중인 모유 수유 — 가족 모두에게 보여야 하므로 공유 상태에 둔다 */
@@ -101,6 +110,13 @@ export interface ActiveFeeding {
   rightSec: number
 }
 
+/** 진행 중인 잠 — 가족 모두에게 보인다 */
+export interface ActiveSleep {
+  babyId: string
+  startedBy: string
+  startedAt: string
+}
+
 export interface AppState {
   version: 1
   family: Family | null
@@ -108,6 +124,7 @@ export interface AppState {
   babies: Baby[]
   records: BabyRecord[]
   activeFeeding: ActiveFeeding | null
+  activeSleep: ActiveSleep | null
 }
 
 /** 이 기기에서만 쓰는 설정 (공유되지 않음) */

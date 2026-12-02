@@ -8,8 +8,9 @@ import { useRecordSheet } from '@/components/record-sheet'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCurrent } from '@/data/store'
-import type { Baby, FeedRecord, GrowthRecord } from '@/data/types'
+import type { Baby, FeedRecord, GrowthRecord, SleepRecord } from '@/data/types'
 import { WHO_WEIGHT, whoAt } from '@/data/who'
+import { hhmm, hm, overlapSec, sleepSec } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 export function GrowthPage() {
@@ -47,6 +48,7 @@ export function GrowthPage() {
         <TabsList>
           <TabsTrigger value="weight">몸무게</TabsTrigger>
           <TabsTrigger value="feeding">수유량</TabsTrigger>
+          <TabsTrigger value="sleep">수면</TabsTrigger>
         </TabsList>
 
         <TabsContent value="weight" className="flex flex-col gap-4">
@@ -115,6 +117,10 @@ export function GrowthPage() {
 
         <TabsContent value="feeding">
           <FeedingWeek />
+        </TabsContent>
+
+        <TabsContent value="sleep">
+          <SleepWeek />
         </TabsContent>
       </Tabs>
     </div>
@@ -340,6 +346,167 @@ function FeedingWeek() {
               {i === 6 ? '오늘' : format(d.d, 'EEEEE', { locale: ko })}
             </span>
           ))}
+        </div>
+      </figure>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────
+// 최근 7일 수면 패턴: 하루 = 24시간 막대, 잠 구간은 칠하고 수유는 눈금으로
+// ─────────────────────────────────────────────────────────
+
+function SleepWeek() {
+  const { baby, state } = useCurrent()
+  const open = useRecordSheet()
+  const [selId, setSelId] = useState<string | null>(null)
+
+  const { days, sleeps } = useMemo(() => {
+    const today = startOfDay(new Date())
+    const sleeps = state.records.filter((r): r is SleepRecord => r.kind === 'sleep' && r.babyId === baby?.id)
+    const feeds = state.records.filter((r): r is FeedRecord => r.kind === 'feed' && r.babyId === baby?.id)
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const d = subDays(today, i)
+      const start = d.getTime()
+      const end = start + 86400000
+      const spans = sleeps
+        .filter((r) => new Date(r.at).getTime() < end && new Date(r.endAt).getTime() > start)
+        .map((r) => ({
+          r,
+          from: Math.max(0, (new Date(r.at).getTime() - start) / 86400000),
+          to: Math.min(1, (new Date(r.endAt).getTime() - start) / 86400000),
+        }))
+      const ticks = feeds
+        .filter((f) => {
+          const t = new Date(f.at).getTime()
+          return t >= start && t < end
+        })
+        .map((f) => (new Date(f.at).getTime() - start) / 86400000)
+      const total = sleeps.reduce((s, r) => s + overlapSec(r.at, r.endAt, d), 0)
+      return { d, spans, ticks, total }
+    })
+    return { days, sleeps }
+  }, [state.records, baby?.id])
+
+  const full = days.slice(1) // 오늘은 아직 진행 중이라 평균에서 뺀다
+  const avg = full.reduce((s, d) => s + d.total, 0) / Math.max(1, full.filter((d) => d.total > 0).length)
+  const weekAgo = subDays(startOfDay(new Date()), 6).getTime()
+  const longest = sleeps
+    .filter((r) => new Date(r.at).getTime() >= weekAgo)
+    .sort((a, b) => sleepSec(b) - sleepSec(a))[0]
+  const sel = sleeps.find((r) => r.id === selId)
+
+  if (sleeps.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed px-6 py-10 text-center">
+        <p className="text-[15px] font-medium">아직 수면 기록이 없어요</p>
+        <p className="mt-1 text-[13px] text-muted-foreground">오늘 탭의 수면 버튼으로 재울 때 눌러 보세요</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 divide-x rounded-xl border bg-card py-3">
+        <div className="flex flex-col items-center">
+          <span className="text-[12px] text-muted-foreground">하루 평균</span>
+          <span className="tnum text-[20px] font-semibold">{avg ? hm(avg) : '—'}</span>
+        </div>
+        <button type="button" className="flex flex-col items-center" onClick={() => longest && setSelId(longest.id)}>
+          <span className="text-[12px] text-muted-foreground">가장 길게 잔 잠</span>
+          <span className="tnum text-[20px] font-semibold">{longest ? hm(sleepSec(longest)) : '—'}</span>
+        </button>
+      </div>
+
+      <figure className="rounded-xl border bg-card px-3 pt-3 pb-3">
+        <figcaption className="flex items-center justify-between px-1 text-[12px] text-muted-foreground">
+          <span>최근 7일</span>
+          <span className="flex items-center gap-3">
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-4 rounded-sm bg-sleep" />
+              수면
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-0.5 rounded-full bg-feed" />
+              수유
+            </span>
+          </span>
+        </figcaption>
+
+        <div className="mt-3 grid grid-cols-[28px_1fr_44px] items-center gap-x-2 gap-y-2">
+          <span />
+          <div className="relative h-3 text-[10px] text-muted-foreground">
+            {[0, 6, 12, 18, 24].map((h) => (
+              <span
+                key={h}
+                className="tnum absolute whitespace-nowrap"
+                style={{
+                  left: `${(h / 24) * 100}%`,
+                  transform: h === 0 ? 'none' : h === 24 ? 'translateX(-100%)' : 'translateX(-50%)',
+                }}
+              >
+                {h === 24 ? '24시' : h}
+              </span>
+            ))}
+          </div>
+          <span />
+
+          {days.map((day, i) => (
+            <div key={i} className="contents">
+              <span className={cn('text-[12px]', i === 0 ? 'font-semibold' : 'text-muted-foreground')}>
+                {i === 0 ? '오늘' : format(day.d, 'EEEEE', { locale: ko })}
+              </span>
+              <div className="relative h-7 overflow-hidden rounded-md bg-muted">
+                {/* 밤(0~6시, 18~24시) 표시: 아주 옅게 */}
+                <span className="absolute inset-y-0 left-0 w-1/4 bg-foreground/[0.04]" />
+                <span className="absolute inset-y-0 right-0 w-1/4 bg-foreground/[0.04]" />
+                {[6, 12, 18].map((h) => (
+                  <span key={h} className="absolute inset-y-0 w-px bg-background" style={{ left: `${(h / 24) * 100}%` }} />
+                ))}
+                {day.spans.map(({ r, from, to }) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    aria-label={`${hhmm(r.at)}부터 ${hm(sleepSec(r))}`}
+                    onClick={() => setSelId(r.id)}
+                    className={cn(
+                      'absolute inset-y-1 rounded-[3px] transition-opacity',
+                      selId && selId !== r.id ? 'bg-sleep/45' : 'bg-sleep',
+                    )}
+                    style={{ left: `${from * 100}%`, width: `max(3px, ${(to - from) * 100}%)` }}
+                  />
+                ))}
+                {day.ticks.map((t, j) => (
+                  <span
+                    key={j}
+                    className="pointer-events-none absolute top-0 h-2 w-0.5 -translate-x-1/2 rounded-b-full bg-feed"
+                    style={{ left: `${t * 100}%` }}
+                  />
+                ))}
+              </div>
+              <span className="tnum text-right text-[12px] font-medium">
+                {day.total ? `${Math.floor(day.total / 3600)}:${String(Math.round((day.total % 3600) / 60)).padStart(2, '0')}` : '—'}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-3 flex min-h-10 items-center justify-between rounded-lg bg-muted px-3 py-2 text-[13px]">
+          {sel ? (
+            <>
+              <span className="tnum">
+                <span className="font-semibold">
+                  {hhmm(sel.at)} – {hhmm(sel.endAt)}
+                </span>
+                <span className="ml-2 text-muted-foreground">{hm(sleepSec(sel))}</span>
+              </span>
+              <button type="button" className="text-[13px] font-medium underline underline-offset-4" onClick={() => open({ record: sel })}>
+                고치기
+              </button>
+            </>
+          ) : (
+            <span className="text-muted-foreground">막대를 누르면 자세히 볼 수 있어요</span>
+          )}
         </div>
       </figure>
     </div>

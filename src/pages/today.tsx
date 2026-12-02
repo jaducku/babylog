@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { FeedingBanner } from '@/components/feeding-banner'
+import { SleepBanner } from '@/components/sleep-banner'
 import { KIND_META } from '@/components/kind'
 import { MemberChip } from '@/components/member-chip'
 import { useRecordSheet } from '@/components/record-sheet'
@@ -16,14 +17,16 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer'
 import { actions, useCurrent } from '@/data/store'
-import type { BabyRecord, DiaperRecord, FeedRecord } from '@/data/types'
+import type { BabyRecord, DiaperRecord, FeedRecord, SleepRecord } from '@/data/types'
 import { useNow } from '@/hooks/use-now'
 import {
   ageLabel,
   babyAge,
   dayLabel,
   hhmm,
+  hm,
   minutes,
+  overlapSec,
   nextMilestone,
   recordDetail,
   recordTitle,
@@ -72,8 +75,10 @@ export function TodayPage() {
       </header>
 
       <div className="flex flex-col gap-3 px-4">
+        <SleepBanner />
         <FeedingBanner />
         <SinceStrip records={records} now={now} />
+        <AwakeLine records={records} now={now} />
       </div>
 
       {/* 날짜 이동 */}
@@ -102,7 +107,7 @@ export function TodayPage() {
           </button>
         </div>
 
-        <DaySummary records={dayRecords} />
+        <DaySummary records={dayRecords} sleeps={records} day={day} />
         <Timeline records={dayRecords} all={records} />
       </section>
 
@@ -156,7 +161,33 @@ function SinceStrip({ records, now }: { records: BabyRecord[]; now: number }) {
 
 // ─────────────────────────────────────────────────────────
 
-function DaySummary({ records }: { records: BabyRecord[] }) {
+/** 신생아는 "깨어 있은 시간"이 다음 잠의 신호라서 따로 보여 준다 */
+function AwakeLine({ records, now }: { records: BabyRecord[]; now: number }) {
+  const { state } = useCurrent()
+  if (state.activeSleep) return null
+  const last = records.find((r): r is SleepRecord => r.kind === 'sleep')
+  if (!last) return null
+  const awakeSec = Math.max(0, Math.round((now - new Date(last.endAt).getTime()) / 1000))
+  if (awakeSec > 12 * 3600) return null
+  return (
+    <p className="tnum flex items-center gap-2 px-1 text-[13px] text-muted-foreground">
+      <span className="size-1.5 rounded-full bg-sleep" />
+      깨어 있은 지 <span className="font-semibold text-foreground">{hm(awakeSec)}</span>
+      <span className="text-border">|</span>
+      지난 잠 {hm(Math.round((new Date(last.endAt).getTime() - new Date(last.at).getTime()) / 1000))}
+    </p>
+  )
+}
+
+// ─────────────────────────────────────────────────────────
+
+function DaySummary({ records, sleeps, day }: { records: BabyRecord[]; sleeps: BabyRecord[]; day: Date }) {
+  // 자정을 넘긴 잠도 그날에 걸친 만큼만 센다
+  const sleepTotal = sleeps
+    .filter((r): r is SleepRecord => r.kind === 'sleep')
+    .reduce((s, r) => s + overlapSec(r.at, r.endAt, day), 0)
+  const sleepH = Math.floor(sleepTotal / 3600)
+  const sleepM = Math.round((sleepTotal % 3600) / 60)
   const feeds = records.filter((r): r is FeedRecord => r.kind === 'feed')
   const diapers = records.filter((r): r is DiaperRecord => r.kind === 'diaper')
   const ml = feeds.reduce((s, r) => s + (r.method !== 'breast' && r.method !== 'solid' ? r.amountMl ?? 0 : 0), 0)
@@ -166,17 +197,18 @@ function DaySummary({ records }: { records: BabyRecord[] }) {
     { k: '수유', v: feeds.length, u: '회' },
     { k: '분유·유축', v: ml, u: 'ml' },
     { k: '모유', v: breastMin, u: '분' },
+    { k: '수면', v: sleepTotal ? `${sleepH}:${String(sleepM).padStart(2, '0')}` : 0, u: sleepTotal ? '' : '시간' },
     { k: '소변', v: diapers.filter((d) => d.pee).length, u: '회' },
     { k: '대변', v: diapers.filter((d) => d.poo).length, u: '회' },
   ]
 
   return (
-    <dl className="grid grid-cols-5 border-b px-2 py-3">
+    <dl className="grid grid-cols-6 border-b px-1 py-3">
       {items.map((i) => (
         <div key={i.k} className="flex flex-col items-center gap-0.5">
           <dt className="text-[11px] whitespace-nowrap text-muted-foreground">{i.k}</dt>
           <dd className="tnum flex items-baseline">
-            <span className="text-[17px] font-semibold">{i.v}</span>
+            <span className="text-[16px] font-semibold">{i.v}</span>
             <span className="text-[11px] text-muted-foreground">{i.u}</span>
           </dd>
         </div>
@@ -278,6 +310,20 @@ function QuickBar({ records }: { records: BabyRecord[] }) {
     })
   }
 
+  const sleep = () => {
+    if (!state.activeSleep) {
+      actions.startSleep()
+      return
+    }
+    const startedAt = state.activeSleep.startedAt
+    const rec = actions.stopSleep()
+    if (rec) {
+      toast(`${hm((Date.now() - new Date(startedAt).getTime()) / 1000)} 잤어요`, {
+        action: { label: '고치기', onClick: () => open({ record: rec }) },
+      })
+    } else toast('1분이 안 돼서 기록하지 않았어요')
+  }
+
   const breast = () => {
     if (state.activeFeeding) {
       toast('이미 수유 타이머가 돌고 있어요')
@@ -287,15 +333,15 @@ function QuickBar({ records }: { records: BabyRecord[] }) {
   }
 
   const btn =
-    'relative flex h-[60px] flex-col items-start justify-center rounded-lg border bg-card px-3 text-left transition-transform active:scale-[0.97] before:absolute before:top-2.5 before:bottom-2.5 before:left-0 before:w-[3px] before:rounded-r-full'
+    'relative flex h-[60px] flex-col items-start justify-center rounded-lg border bg-card px-2 whitespace-nowrap text-left transition-transform active:scale-[0.97] before:absolute before:top-2.5 before:bottom-2.5 before:left-0 before:w-[3px] before:rounded-r-full'
 
   return (
     <>
       <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+56px)] z-30 mx-auto max-w-md px-3 pb-2">
-        <div className="grid grid-cols-[1fr_1fr_1fr_1fr_44px] gap-1.5 rounded-xl border bg-background/95 p-1.5 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.25)] backdrop-blur">
+        <div className="grid grid-cols-[1fr_1fr_1fr_1fr_1fr_36px] gap-1 rounded-xl border bg-background/95 p-1.5 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.25)] backdrop-blur">
           <button type="button" className={cn(btn, KIND_META.feed.bar)} onClick={breast}>
             <span className="text-[15px] font-semibold">모유</span>
-            <span className="text-[11px] text-muted-foreground">{nextSide === 'left' ? '왼쪽' : '오른쪽'}부터</span>
+            <span className="text-[11px] text-muted-foreground">{nextSide === 'left' ? '왼쪽' : '오른쪽'}</span>
           </button>
           <button
             type="button"
@@ -307,11 +353,15 @@ function QuickBar({ records }: { records: BabyRecord[] }) {
           </button>
           <button type="button" className={cn(btn, KIND_META.diaper.bar)} onClick={() => quickDiaper('pee')}>
             <span className="text-[15px] font-semibold">소변</span>
-            <span className="text-[11px] text-muted-foreground">바로 기록</span>
+            <span className="text-[11px] text-muted-foreground">바로</span>
           </button>
           <button type="button" className={cn(btn, KIND_META.diaper.bar)} onClick={() => quickDiaper('poo')}>
             <span className="text-[15px] font-semibold">대변</span>
-            <span className="text-[11px] text-muted-foreground">바로 기록</span>
+            <span className="text-[11px] text-muted-foreground">바로</span>
+          </button>
+          <button type="button" className={cn(btn, KIND_META.sleep.bar, state.activeSleep && 'border-sleep/40 bg-sleep-soft')} onClick={sleep}>
+            <span className="text-[15px] font-semibold">{state.activeSleep ? '깼어요' : '수면'}</span>
+            <span className="text-[11px] text-muted-foreground">{state.activeSleep ? '자는 중' : '잠들면'}</span>
           </button>
           <button
             type="button"
@@ -335,6 +385,7 @@ function QuickBar({ records }: { records: BabyRecord[] }) {
               [
                 ['feed', '수유', '모유 직접 입력, 유축, 이유식', { method: 'breast', amountMl: undefined }],
                 ['diaper', '기저귀', '소변·대변, 대변 색과 상태', undefined],
+                ['sleep', '수면', '이미 깬 잠을 시각으로 입력', undefined],
                 ['growth', '키 · 몸무게', '몸무게, 키, 머리둘레', undefined],
                 ['hospital', '병원', '진료, 예방접종, 검진', undefined],
               ] as const

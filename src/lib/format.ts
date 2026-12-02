@@ -1,7 +1,7 @@
 import { differenceInCalendarDays, format, isToday, isYesterday } from 'date-fns'
 import { ko } from 'date-fns/locale'
 
-import type { BabyRecord, PooColor, PooTexture } from '@/data/types'
+import type { BabyRecord, PooColor, PooTexture, SleepPlace } from '@/data/types'
 
 /** 태어난 날을 1일째로 센다 (백일 계산과 같은 방식) */
 export function babyAge(birthDate: string, on = new Date()) {
@@ -64,6 +64,43 @@ export function duration(sec: number) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+/** "1시간 20분" / "45분" */
+export function hm(sec: number) {
+  const total = Math.round(sec / 60)
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  if (!h) return `${m}분`
+  return m ? `${h}시간 ${m}분` : `${h}시간`
+}
+
+/** 진행 중 타이머용 "1:23:45" / "23:45" */
+export function clock(sec: number) {
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  const mm = String(m).padStart(2, '0')
+  const ss = String(s).padStart(2, '0')
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
+/** [from, to) 구간이 하루(dayStart~+24h)와 겹치는 초 */
+export function overlapSec(fromIso: string, toIso: string, dayStart: Date) {
+  const a = Math.max(new Date(fromIso).getTime(), dayStart.getTime())
+  const b = Math.min(new Date(toIso).getTime(), dayStart.getTime() + 86400000)
+  return Math.max(0, Math.round((b - a) / 1000))
+}
+
+export function sleepSec(r: { at: string; endAt: string }) {
+  return Math.max(0, Math.round((new Date(r.endAt).getTime() - new Date(r.at).getTime()) / 1000))
+}
+
+export const SLEEP_PLACES: { id: SleepPlace; label: string }[] = [
+  { id: 'bed', label: '침대' },
+  { id: 'arms', label: '품에서' },
+  { id: 'stroller', label: '유모차' },
+  { id: 'car', label: '카시트' },
+]
+
 export function minutes(sec: number) {
   return Math.round(sec / 60)
 }
@@ -112,6 +149,8 @@ export function recordTitle(r: BabyRecord): string {
       return FEED_METHOD_LABEL[r.method]
     case 'diaper':
       return r.pee && r.poo ? '소변 + 대변' : r.poo ? '대변' : '소변'
+    case 'sleep':
+      return '수면'
     case 'growth':
       return '성장 기록'
     case 'hospital':
@@ -135,6 +174,10 @@ export function recordDetail(r: BabyRecord): string {
       const c = POO_COLORS.find((p) => p.id === r.pooColor)?.label
       const t = POO_TEXTURES.find((p) => p.id === r.pooTexture)?.label
       return [c, t].filter(Boolean).join(' · ')
+    }
+    case 'sleep': {
+      const place = SLEEP_PLACES.find((p) => p.id === r.place)?.label
+      return [`${hm(sleepSec(r))}`, `${hhmm(r.endAt)} 깸`, place].filter(Boolean).join(' · ')
     }
     case 'growth': {
       const parts = []

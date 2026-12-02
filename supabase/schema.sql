@@ -38,9 +38,9 @@ create table public.records (
   id          uuid primary key default gen_random_uuid(),
   family_id   uuid not null references public.families on delete cascade,
   baby_id     uuid not null references public.babies on delete cascade,
-  kind        text not null check (kind in ('feed', 'diaper', 'growth', 'hospital')),
+  kind        text not null check (kind in ('feed', 'diaper', 'sleep', 'growth', 'hospital')),
   at          timestamptz not null,
-  data        jsonb not null default '{}',   -- method, amountMl, leftSec, pee, poo, weightKg …
+  data        jsonb not null default '{}',   -- method, amountMl, leftSec, pee, poo, endAt, place, weightKg …
   memo        text,
   created_by  uuid references public.family_members on delete set null,
   created_at  timestamptz not null default now(),
@@ -58,6 +58,14 @@ create table public.active_feedings (
   side_started_at timestamptz,
   left_sec        int not null default 0,
   right_sec       int not null default 0
+);
+
+-- 진행 중인 잠 (아기당 1개)
+create table public.active_sleeps (
+  baby_id     uuid primary key references public.babies on delete cascade,
+  family_id   uuid not null references public.families on delete cascade,
+  started_by  uuid references public.family_members on delete set null,
+  started_at  timestamptz not null
 );
 
 create table public.invites (
@@ -91,6 +99,7 @@ alter table public.family_members  enable row level security;
 alter table public.babies          enable row level security;
 alter table public.records         enable row level security;
 alter table public.active_feedings enable row level security;
+alter table public.active_sleeps   enable row level security;
 alter table public.invites         enable row level security;
 
 create policy "family read"   on public.families       for select using (id in (select my_family_ids()));
@@ -101,10 +110,12 @@ create policy "records read"  on public.records        for select using (family_
 create policy "records write" on public.records        for all    using (can_write(family_id)) with check (can_write(family_id));
 create policy "feeding read"  on public.active_feedings for select using (family_id in (select my_family_ids()));
 create policy "feeding write" on public.active_feedings for all    using (can_write(family_id)) with check (can_write(family_id));
+create policy "sleep read"    on public.active_sleeps  for select using (family_id in (select my_family_ids()));
+create policy "sleep write"   on public.active_sleeps  for all    using (can_write(family_id)) with check (can_write(family_id));
 create policy "invites owner" on public.invites        for all    using (
   exists (select 1 from family_members where family_id = invites.family_id and user_id = auth.uid() and role = 'owner')
 );
 -- 가족 생성과 초대 수락은 RPC(security definer 함수)로 처리한다.
 
 -- 실시간 동기화
-alter publication supabase_realtime add table public.records, public.active_feedings;
+alter publication supabase_realtime add table public.records, public.active_feedings, public.active_sleeps;

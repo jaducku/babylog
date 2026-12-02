@@ -60,7 +60,7 @@ export function buildSample(): { state: AppState; prefs: Partial<DevicePrefs> } 
       const poo = rand() < 0.38
       push({
         kind: 'diaper',
-        at: addMinutes(t, 15 + Math.round(rand() * 40)).toISOString(),
+        at: addMinutes(t, 10 + Math.round(rand() * 15)).toISOString(),
         createdBy: who.id,
         pee: !poo || rand() < 0.6,
         poo,
@@ -72,7 +72,20 @@ export function buildSample(): { state: AppState; prefs: Partial<DevicePrefs> } 
           : {}),
       })
     }
-    t = addMinutes(t, 150 + Math.round(rand() * 60))
+    const next = addMinutes(t, 150 + Math.round(rand() * 60) + (hour >= 22 || hour < 4 ? 50 : 0))
+    // 수유 끝나고 잠들었다가 다음 수유 조금 전에 깬다. 밤잠이 더 길게 이어진다.
+    const sleepStart = addMinutes(t, 30 + Math.round(rand() * 25))
+    const sleepEnd = addMinutes(next, -(5 + Math.round(rand() * 25)))
+    if (sleepEnd.getTime() - sleepStart.getTime() > 20 * 60000 && sleepEnd.getTime() < nowMs) {
+      push({
+        kind: 'sleep',
+        at: sleepStart.toISOString(),
+        endAt: sleepEnd.toISOString(),
+        createdBy: who.id,
+        ...(rand() < 0.3 ? { place: pick(['arms', 'stroller'] as const) } : { place: 'bed' as const }),
+      })
+    }
+    t = next
   }
 
   // 성장
@@ -132,6 +145,7 @@ export function buildSample(): { state: AppState; prefs: Partial<DevicePrefs> } 
       babies: [{ id: babyId, name: '하린', birthDate: format(birth, 'yyyy-MM-dd'), sex: 'girl' }],
       records,
       activeFeeding: null,
+      activeSleep: null,
     },
     prefs: { currentBabyId: babyId, currentMemberId: dad.id },
   }

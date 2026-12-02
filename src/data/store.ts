@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react'
 import { uid } from './id'
 import type {
   ActiveFeeding,
+  ActiveSleep,
   AppState,
   Baby,
   BabyRecord,
@@ -32,6 +33,7 @@ const emptyState: AppState = {
   babies: [],
   records: [],
   activeFeeding: null,
+  activeSleep: null,
 }
 
 const defaultPrefs: DevicePrefs = {
@@ -253,6 +255,34 @@ export const actions = {
     setState({ ...state, activeFeeding: null })
   },
 
+  // ── 수면 타이머 ─────────────────────────────
+
+  startSleep(at = new Date().toISOString()) {
+    const { baby, me } = currentIds()
+    const as: ActiveSleep = { babyId: baby, startedBy: me, startedAt: at }
+    setState({ ...state, activeSleep: as })
+  },
+
+  /** 깬 시각을 기록하고 수면 기록을 만든다. 1분 미만이면 버린다. */
+  stopSleep(): BabyRecord | null {
+    const as = state.activeSleep
+    if (!as) return null
+    setState({ ...state, activeSleep: null })
+    const endAt = now()
+    if (elapsedSec(as.startedAt) < 60) return null
+    return actions.addRecord({ kind: 'sleep', at: as.startedAt, endAt })
+  },
+
+  /** 잠든 시각을 고친다 (늦게 누른 경우) */
+  adjustSleepStart(at: string) {
+    if (!state.activeSleep) return
+    setState({ ...state, activeSleep: { ...state.activeSleep, startedAt: at } })
+  },
+
+  cancelSleep() {
+    setState({ ...state, activeSleep: null })
+  },
+
   // ── 데이터 관리 ─────────────────────────────
 
   exportJson(): string {
@@ -264,7 +294,7 @@ export const actions = {
     if (parsed.version !== 1 || !Array.isArray(parsed.records)) {
       throw new Error('형식이 맞지 않는 파일이에요')
     }
-    setState(parsed)
+    setState({ ...emptyState, ...parsed })
     setPrefs({
       currentBabyId: parsed.babies[0]?.id ?? null,
       currentMemberId: parsed.members[0]?.id ?? null,
