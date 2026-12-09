@@ -39,7 +39,7 @@ if (kind !== 'supabase') {
   process.exit(1)
 }
 // 배포 전에는 내 PC 주소로 만든다. URL 의 토큰은 주소가 바뀌어도 그대로 쓸 수 있다.
-const baseUrl = process.env.PUBLIC_BASE_URL ?? `http://localhost:${process.env.PORT ?? 8787}`
+const baseUrl = process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT ?? 8787}`
 
 const r = await createFamily(store, baseUrl, {
   babyName: values.baby,

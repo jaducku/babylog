@@ -99,10 +99,50 @@ cloudflared tunnel --url http://localhost:8787   # 계정 없이 https://xxxx.tr
 PC 와 터널이 켜져 있는 동안만 동작하고, 터널을 다시 켜면 주소가 바뀐다.
 `invite_member` 가 만드는 URL 도 터널 주소로 나오게 하려면 `.env` 에 `PUBLIC_BASE_URL=https://xxxx.trycloudflare.com` 를 넣고 서버를 다시 켠다.
 
-### 배포
+## 엄브렐(Umbrel)에 배포 + Cloudflare Tunnel
 
-Claude 앱에 붙이려면 **인터넷에서 HTTPS 로 접근 가능한 주소**가 필요하다. 상태 없는(stateless) Streamable HTTP 서버라
-어느 Node 호스팅에서나 돈다. `Dockerfile` 이 있으니 Fly.io, Render, Railway, Cloud Run 등에 그대로 올리면 된다.
+집에 있는 엄브렐에서 서버를 돌리고, Cloudflare Tunnel 로 `https://babylog.<내 도메인>` 주소를 붙인다.
+공유기 포트를 열 필요가 없다. 필요한 것: Supabase 프로젝트(위 3번), Cloudflare 계정과 Cloudflare 에 연결된 도메인.
+
+### 1. 서버 띄우기 (SSH)
+
+```bash
+ssh umbrel@umbrel.local            # 비밀번호는 엄브렐 대시보드 비밀번호
+git clone -b claude/tender-hawking-e8blgc https://github.com/jaducku/babylog.git   # main 에 합친 뒤에는 -b 생략. 비공개 저장소면 GitHub 토큰으로 로그인
+cd babylog/mcp
+cp .env.example .env && nano .env  # SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PUBLIC_BASE_URL=https://babylog.<내 도메인>
+docker compose up -d --build
+docker compose logs -f             # "저장소: supabase" 가 보이면 OK
+```
+
+- `restart: unless-stopped` 라서 엄브렐을 재부팅해도 다시 뜬다.
+- 포트 8787 이 다른 엄브렐 앱과 겹치면 `.env` 의 `PORT` 를 바꾼다.
+- 업데이트: `git pull && docker compose up -d --build`
+- SSH 대신 엄브렐 앱스토어의 Portainer(Stacks)에 `docker-compose.yml` 을 올려도 된다.
+
+### 2. 가족 만들기 (처음 한 번)
+
+```bash
+docker compose run --rm babylog-mcp node dist/cli/create-family.js \
+  --baby 하린 --birth 2026-11-16 --sex girl --me 엄마 --feed-interval 180
+```
+
+출력된 커넥터 URL 은 다시 볼 수 없으니 저장해 둔다.
+
+### 3. Cloudflare Tunnel
+
+1. 엄브렐 앱스토어에서 **Cloudflare Tunnel** 앱을 설치하고, 앱 안내대로 Cloudflare Zero Trust 에서 만든 터널 토큰을 넣는다.
+2. Cloudflare Zero Trust → Networks → Tunnels → 그 터널 → **Public Hostname** 추가
+   - Subdomain `babylog`, Domain `<내 도메인>`
+   - Service: `HTTP` / `<엄브렐 내부 IP>:8787` (예: `192.168.0.10:8787`)
+3. 확인: 브라우저에서 `https://babylog.<내 도메인>/` → `"ok":true` 가 보이면 연결된 것
+
+이제 커넥터 URL(`https://babylog.<내 도메인>/mcp/<토큰>`)을 휴대폰 Claude 앱에 추가하면 된다.
+주소는 공개되지만 토큰 없이는 401 이 난다. 토큰이 든 URL 은 비밀번호처럼 다룬다.
+
+### 다른 곳에 배포
+
+상태 없는(stateless) Streamable HTTP 서버라 `Dockerfile` 로 Fly.io, Render, Cloud Run 같은 어느 Docker 호스팅에도 올릴 수 있다.
 
 ### Claude 앱에 연결
 
