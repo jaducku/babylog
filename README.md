@@ -46,6 +46,12 @@ supabase/schema.sql  가족 단위 RLS 포함 스키마 (연결 전 설계)
 3. `src/data/store.ts`의 `actions`가 Supabase를 호출하도록 바꾸고, `records`·`active_feedings`·`active_sleeps` Realtime 구독으로 들어온 변경을 상태에 반영 (화면 컴포넌트는 그대로)
 4. 오프라인일 때는 지금의 localStorage를 큐로 쓰고 온라인이 되면 밀어넣기
 5. `invites` 테이블로 초대 링크
+6. 수유 알림 서버 푸시: `push_subscriptions`에 기기 구독을 저장하고, pg_cron으로 1분마다 Edge Function을 돌려 알림 시각이 된 가족 기기에 Web Push 발송 (`public/sw.js`의 `push` 핸들러가 이미 받을 준비가 되어 있음)
+
+## 수유 알림의 현재 한계
+
+서버 없이 동작하는 지금은 앱이 열려 있거나 백그라운드에 살아 있는 동안만 휴대폰 알림이 온다.
+앱 안에서는 항상 다음 수유 시각과 "수유 시간이에요" 카드가 보인다. 아이폰은 홈 화면에 추가한 앱에서만 알림 권한을 받을 수 있다.
 
 ## shadcn/ui
 

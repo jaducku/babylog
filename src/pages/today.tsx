@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react'
 import { addDays, isSameDay, isToday, startOfDay } from 'date-fns'
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { Bell, BellOff, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { FeedingBanner } from '@/components/feeding-banner'
 import { SleepBanner } from '@/components/sleep-banner'
+import { FeedReminderCard } from '@/components/feed-reminder-card'
+import { ReminderSheet } from '@/components/reminder-sheet'
+import { reminderOf } from '@/lib/reminder'
 import { KIND_META } from '@/components/kind'
 import { MemberChip } from '@/components/member-chip'
 import { useRecordSheet } from '@/components/record-sheet'
@@ -37,6 +40,7 @@ import { cn } from '@/lib/utils'
 export function TodayPage() {
   const { baby, state } = useCurrent()
   const [day, setDay] = useState(() => startOfDay(new Date()))
+  const [reminderOpen, setReminderOpen] = useState(false)
   const now = useNow()
 
   const records = useMemo(
@@ -72,11 +76,21 @@ export function TodayPage() {
             )}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setReminderOpen(true)}
+          className="mb-0.5 flex size-10 items-center justify-center rounded-full border bg-card active:bg-accent"
+          aria-label="수유 알림 설정"
+        >
+          {reminderOf(baby).enabled ? <Bell className="size-[18px]" /> : <BellOff className="size-[18px] text-muted-foreground" />}
+        </button>
       </header>
+      <ReminderSheet open={reminderOpen} onOpenChange={setReminderOpen} />
 
       <div className="flex flex-col gap-3 px-4">
         <SleepBanner />
         <FeedingBanner />
+        <FeedReminderCard onOpenSettings={() => setReminderOpen(true)} />
         <SinceStrip records={records} now={now} />
         <AwakeLine records={records} now={now} />
       </div>

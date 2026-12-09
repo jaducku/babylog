@@ -8,6 +8,7 @@ import type {
   Baby,
   BabyRecord,
   DevicePrefs,
+  FeedReminder,
   Member,
   MemberTone,
 } from './types'
@@ -40,6 +41,7 @@ const defaultPrefs: DevicePrefs = {
   currentMemberId: null,
   currentBabyId: null,
   theme: 'system',
+  notify: false,
 }
 
 function read<T>(key: string, fallback: T): T {
@@ -110,6 +112,13 @@ export function useCurrent() {
   return { baby, me, state: s, prefs: p }
 }
 
+export const DEFAULT_REMINDER: FeedReminder = {
+  enabled: false,
+  intervalMin: 180,
+  leadMin: 10,
+  skipWhileSleeping: false,
+}
+
 const TONES: MemberTone[] = ['ink', 'clay', 'moss', 'dusk', 'sand']
 
 function now() {
@@ -172,6 +181,19 @@ export const actions = {
     setPrefs({ theme })
   },
 
+  setNotify(notify: boolean) {
+    setPrefs({ notify })
+  },
+
+  setFeedReminder(babyId: string, patch: Partial<FeedReminder>) {
+    setState({
+      ...state,
+      babies: state.babies.map((b) =>
+        b.id === babyId ? { ...b, feedReminder: { ...DEFAULT_REMINDER, ...b.feedReminder, ...patch } } : b,
+      ),
+    })
+  },
+
   addRecord(input: NewRecord): BabyRecord {
     const { baby, me } = currentIds()
     const t = now()
@@ -183,7 +205,16 @@ export const actions = {
       createdAt: t,
       updatedAt: t,
     } as BabyRecord
-    setState({ ...state, records: [...state.records, record] })
+    // 새 수유가 들어오면 미뤄 둔 알림은 의미가 없다
+    const babies =
+      record.kind === 'feed'
+        ? state.babies.map((b) =>
+            b.id === record.babyId && b.feedReminder?.snoozedUntil
+              ? { ...b, feedReminder: { ...b.feedReminder, snoozedUntil: undefined } }
+              : b,
+          )
+        : state.babies
+    setState({ ...state, babies, records: [...state.records, record] })
     return record
   },
 

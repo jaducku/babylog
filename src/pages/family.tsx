@@ -5,6 +5,8 @@ import { Check, ChevronRight, Link2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { MemberMark } from '@/components/member-chip'
+import { ReminderSheet } from '@/components/reminder-sheet'
+import { intervalLabel, reminderOf } from '@/lib/reminder'
 import { PageHeader } from '@/components/page-header'
 import {
   AlertDialog,
@@ -44,6 +46,7 @@ export function FamilyPage() {
   const { baby, me, state, prefs } = useCurrent()
   const [editBaby, setEditBaby] = useState(false)
   const [addMember, setAddMember] = useState(false)
+  const [reminder, setReminder] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   if (!baby) return null
@@ -145,6 +148,19 @@ export function FamilyPage() {
         </div>
       </Section>
 
+      <Section title="알림">
+        <Row onClick={() => setReminder(true)}>
+          <span className="flex flex-col">
+            수유 알림
+            <span className="text-[12px] text-muted-foreground">
+              {reminderOf(baby).enabled
+                ? `${intervalLabel(reminderOf(baby).intervalMin)}마다${prefs.notify ? ' · 이 기기 알림 켜짐' : ''}`
+                : '꺼져 있어요'}
+            </span>
+          </span>
+        </Row>
+      </Section>
+
       <Section title="화면">
         <div className="px-4 py-3">
           <ToggleGroup type="single" value={prefs.theme} onValueChange={(v) => v && actions.setTheme(v as typeof prefs.theme)}>
@@ -190,6 +206,7 @@ export function FamilyPage() {
 
       <BabyDrawer open={editBaby} onOpenChange={setEditBaby} />
       <MemberDrawer open={addMember} onOpenChange={setAddMember} />
+      <ReminderSheet open={reminder} onOpenChange={setReminder} />
     </div>
   )
 }

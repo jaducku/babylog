@@ -4,6 +4,7 @@ import { AppShell } from '@/components/app-shell'
 import { RecordSheetProvider } from '@/components/record-sheet'
 import { Toaster } from '@/components/ui/sonner'
 import { useAppState } from '@/data/store'
+import { useFeedReminderNotifier } from '@/hooks/use-feed-reminder'
 import { useApplyTheme } from '@/hooks/use-theme'
 import { FamilyPage } from '@/pages/family'
 import { GrowthPage } from '@/pages/growth'
@@ -18,6 +19,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      {ready && <ReminderNotifier />}
       <RecordSheetProvider>
         {ready ? (
           <Routes>
@@ -36,4 +38,9 @@ export default function App() {
       </RecordSheetProvider>
     </BrowserRouter>
   )
+}
+
+function ReminderNotifier() {
+  useFeedReminderNotifier()
+  return null
 }

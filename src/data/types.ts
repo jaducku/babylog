@@ -22,12 +22,25 @@ export interface Member {
 
 export type MemberTone = 'ink' | 'clay' | 'moss' | 'dusk' | 'sand'
 
+export interface FeedReminder {
+  enabled: boolean
+  /** 마지막 수유 '시작'부터 다음 수유까지 (분) */
+  intervalMin: number
+  /** 미리 알림 (분). 0이면 정각에만 */
+  leadMin: number
+  /** 아기가 자는 중이면 알리지 않기 */
+  skipWhileSleeping: boolean
+  /** "15분 뒤 다시" 누른 경우 — 가족 모두에게 적용 */
+  snoozedUntil?: string
+}
+
 export interface Baby {
   id: string
   name: string
   /** YYYY-MM-DD */
   birthDate: string
   sex: Sex | null
+  feedReminder?: FeedReminder
 }
 
 interface RecordBase {
@@ -132,4 +145,6 @@ export interface DevicePrefs {
   currentMemberId: string | null
   currentBabyId: string | null
   theme: 'system' | 'light' | 'dark'
+  /** 이 기기에서 시스템 알림을 받을지 (권한과 별개로 끌 수 있게) */
+  notify: boolean
 }

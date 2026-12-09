@@ -142,7 +142,15 @@ export function buildSample(): { state: AppState; prefs: Partial<DevicePrefs> } 
       version: 1,
       family: { id: uid(), name: '하린이네' },
       members,
-      babies: [{ id: babyId, name: '하린', birthDate: format(birth, 'yyyy-MM-dd'), sex: 'girl' }],
+      babies: [
+        {
+          id: babyId,
+          name: '하린',
+          birthDate: format(birth, 'yyyy-MM-dd'),
+          sex: 'girl',
+          feedReminder: { enabled: true, intervalMin: 180, leadMin: 10, skipWhileSleeping: false },
+        },
+      ],
       records,
       activeFeeding: null,
       activeSleep: null,

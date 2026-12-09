@@ -68,6 +68,28 @@ create table public.active_sleeps (
   started_at  timestamptz not null
 );
 
+-- 수유 알림 설정 (아기별, 가족 공유)
+create table public.feed_reminders (
+  baby_id             uuid primary key references public.babies on delete cascade,
+  family_id           uuid not null references public.families on delete cascade,
+  enabled             boolean not null default false,
+  interval_min        int not null default 180,
+  lead_min            int not null default 10,
+  skip_while_sleeping boolean not null default false,
+  snoozed_until       timestamptz
+);
+
+-- 기기별 Web Push 구독. 앱이 닫혀 있어도 알림을 보내기 위해 필요하다.
+-- Edge Function을 1분마다 실행(pg_cron)해서 알림 시각이 된 아기의 가족 기기로 푸시를 보낸다.
+create table public.push_subscriptions (
+  id          uuid primary key default gen_random_uuid(),
+  member_id   uuid not null references public.family_members on delete cascade,
+  endpoint    text not null unique,
+  p256dh      text not null,
+  auth        text not null,
+  created_at  timestamptz not null default now()
+);
+
 create table public.invites (
   code        text primary key,                -- 짧은 초대 코드
   family_id   uuid not null references public.families on delete cascade,
@@ -100,6 +122,8 @@ alter table public.babies          enable row level security;
 alter table public.records         enable row level security;
 alter table public.active_feedings enable row level security;
 alter table public.active_sleeps   enable row level security;
+alter table public.feed_reminders  enable row level security;
+alter table public.push_subscriptions enable row level security;
 alter table public.invites         enable row level security;
 
 create policy "family read"   on public.families       for select using (id in (select my_family_ids()));
@@ -112,10 +136,15 @@ create policy "feeding read"  on public.active_feedings for select using (family
 create policy "feeding write" on public.active_feedings for all    using (can_write(family_id)) with check (can_write(family_id));
 create policy "sleep read"    on public.active_sleeps  for select using (family_id in (select my_family_ids()));
 create policy "sleep write"   on public.active_sleeps  for all    using (can_write(family_id)) with check (can_write(family_id));
+create policy "reminder read"  on public.feed_reminders for select using (family_id in (select my_family_ids()));
+create policy "reminder write" on public.feed_reminders for all    using (can_write(family_id)) with check (can_write(family_id));
+create policy "push own"       on public.push_subscriptions for all using (
+  member_id in (select id from family_members where user_id = auth.uid())
+);
 create policy "invites owner" on public.invites        for all    using (
   exists (select 1 from family_members where family_id = invites.family_id and user_id = auth.uid() and role = 'owner')
 );
 -- 가족 생성과 초대 수락은 RPC(security definer 함수)로 처리한다.
 
 -- 실시간 동기화
-alter publication supabase_realtime add table public.records, public.active_feedings, public.active_sleeps;
+alter publication supabase_realtime add table public.records, public.active_feedings, public.active_sleeps, public.feed_reminders;
