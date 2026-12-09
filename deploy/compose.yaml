@@ -1,0 +1,24 @@
+# Dockge(또는 docker compose)에 그대로 붙여 넣는 babylog MCP 스택.
+# 소스를 GitHub 에서 받아 빌드하므로 이 파일과 .env 만 있으면 된다.
+#
+# Dockge: + Compose → 스택 이름 babylog → 아래 내용을 붙여 넣기 → 아래쪽 .env 칸에 값 입력 → Deploy
+# 터미널: 이 파일과 .env 를 한 폴더에 두고 `docker compose up -d --build`
+services:
+  babylog-mcp:
+    build:
+      # 브랜치를 main 에 합치면 #main:mcp 로 바꾼다
+      context: https://github.com/jaducku/babylog.git#claude/tender-hawking-e8blgc:mcp
+    image: babylog-mcp:local
+    container_name: babylog-mcp
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8787}:8787"
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8787/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

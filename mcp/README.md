@@ -99,46 +99,53 @@ cloudflared tunnel --url http://localhost:8787   # 계정 없이 https://xxxx.tr
 PC 와 터널이 켜져 있는 동안만 동작하고, 터널을 다시 켜면 주소가 바뀐다.
 `invite_member` 가 만드는 URL 도 터널 주소로 나오게 하려면 `.env` 에 `PUBLIC_BASE_URL=https://xxxx.trycloudflare.com` 를 넣고 서버를 다시 켠다.
 
-## 엄브렐(Umbrel)에 배포 + Cloudflare Tunnel
+## Dockge 로 실행 (내 PC → 엄브렐)
 
-집에 있는 엄브렐에서 서버를 돌리고, Cloudflare Tunnel 로 `https://babylog.<내 도메인>` 주소를 붙인다.
-공유기 포트를 열 필요가 없다. 필요한 것: Supabase 프로젝트(위 3번), Cloudflare 계정과 Cloudflare 에 연결된 도메인.
+[`../deploy/compose.yaml`](../deploy/compose.yaml) 하나로 PC 와 엄브렐에서 똑같이 띄운다.
+소스는 GitHub 에서 받아 빌드하므로 저장소를 내려받을 필요가 없다.
 
-### 1. 서버 띄우기 (SSH)
+### 1. 스택 만들기
 
-```bash
-ssh umbrel@umbrel.local            # 비밀번호는 엄브렐 대시보드 비밀번호
-git clone -b claude/tender-hawking-e8blgc https://github.com/jaducku/babylog.git   # main 에 합친 뒤에는 -b 생략. 비공개 저장소면 GitHub 토큰으로 로그인
-cd babylog/mcp
-cp .env.example .env && nano .env  # SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PUBLIC_BASE_URL=https://babylog.<내 도메인>
-docker compose up -d --build
-docker compose logs -f             # "저장소: supabase" 가 보이면 OK
+Dockge → **+ Compose** → 스택 이름 `babylog` → `deploy/compose.yaml` 내용을 붙여 넣기 → 아래 **.env** 칸에:
+
+```
+SUPABASE_URL=https://<프로젝트>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<service_role 또는 secret 키>
+PUBLIC_BASE_URL=
+PORT=8787
 ```
 
-- `restart: unless-stopped` 라서 엄브렐을 재부팅해도 다시 뜬다.
-- 포트 8787 이 다른 엄브렐 앱과 겹치면 `.env` 의 `PORT` 를 바꾼다.
-- 업데이트: `git pull && docker compose up -d --build`
-- SSH 대신 엄브렐 앱스토어의 Portainer(Stacks)에 `docker-compose.yml` 을 올려도 된다.
+→ **Deploy**. 첫 빌드는 몇 분 걸린다. 로그에 `저장소: supabase` 가 보이면 연결된 것.
+Supabase 값을 비워 두면 메모리 저장소로 뜨고 로그에 체험용 커넥터 URL 이 찍힌다.
+
+Dockge 없이 터미널로: `deploy/` 폴더에서 `cp .env.example .env` 후 `docker compose up -d --build`.
 
 ### 2. 가족 만들기 (처음 한 번)
 
+Dockge 의 babylog-mcp 컨테이너 터미널(또는 `docker exec -it babylog-mcp bash`)에서:
+
 ```bash
-docker compose run --rm babylog-mcp node dist/cli/create-family.js \
-  --baby 하린 --birth 2026-11-16 --sex girl --me 엄마 --feed-interval 180
+node dist/cli/create-family.js --baby 하린 --birth 2026-11-16 --sex girl --me 엄마 --feed-interval 180
 ```
 
-출력된 커넥터 URL 은 다시 볼 수 없으니 저장해 둔다.
+출력된 커넥터 URL 은 다시 볼 수 없으니 저장해 둔다. URL 앞부분(주소)은 나중에 바뀌어도 되고, 토큰만 그대로 쓰면 된다.
 
-### 3. Cloudflare Tunnel
+### 3. 확인
 
-1. 엄브렐 앱스토어에서 **Cloudflare Tunnel** 앱을 설치하고, 앱 안내대로 Cloudflare Zero Trust 에서 만든 터널 토큰을 넣는다.
-2. Cloudflare Zero Trust → Networks → Tunnels → 그 터널 → **Public Hostname** 추가
-   - Subdomain `babylog`, Domain `<내 도메인>`
-   - Service: `HTTP` / `<엄브렐 내부 IP>:8787` (예: `192.168.0.10:8787`)
-3. 확인: 브라우저에서 `https://babylog.<내 도메인>/` → `"ok":true` 가 보이면 연결된 것
+- 브라우저에서 `http://localhost:8787/` (엄브렐이면 `http://umbrel.local:8787/`) → `"ok":true`
+- MCP Inspector 나 Claude Code 로 붙여 보기 (위 "2. 붙여서 써 보기")
 
-이제 커넥터 URL(`https://babylog.<내 도메인>/mcp/<토큰>`)을 휴대폰 Claude 앱에 추가하면 된다.
+### 4. 엄브렐로 옮길 때 + Cloudflare Tunnel
+
+1. 엄브렐 Dockge 에 같은 스택을 만든다. Supabase 에 기록이 있으므로 가족을 다시 만들 필요 없이 같은 커넥터 URL 을 쓴다.
+2. 엄브렐 앱스토어의 **Cloudflare Tunnel** 앱 설치 → Cloudflare Zero Trust 의 터널에 **Public Hostname** 추가
+   - Subdomain `babylog`, Domain `<내 도메인>`, Service `HTTP` / `<엄브렐 내부 IP>:8787`
+3. `.env` 의 `PUBLIC_BASE_URL=https://babylog.<내 도메인>` 으로 바꾸고 다시 Deploy (초대 URL 이 이 주소로 나온다)
+4. 커넥터 URL 의 앞부분을 `https://babylog.<내 도메인>` 으로 바꿔 휴대폰 Claude 앱에 추가
+
 주소는 공개되지만 토큰 없이는 401 이 난다. 토큰이 든 URL 은 비밀번호처럼 다룬다.
+
+업데이트: Dockge 에서 스택을 **Update**(다시 빌드). 브랜치를 main 에 합치면 compose 의 `#claude/...:mcp` 를 `#main:mcp` 로 바꾼다.
 
 ### 다른 곳에 배포
 
