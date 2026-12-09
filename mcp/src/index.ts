@@ -1,3 +1,4 @@
+import './env.js'
 import { buildApp } from './server.js'
 import { storeFromEnv } from './store/index.js'
 

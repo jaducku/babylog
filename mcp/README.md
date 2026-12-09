@@ -39,25 +39,65 @@
 - DB 에는 토큰의 SHA-256 해시만 저장한다. URL 은 비밀번호처럼 다룬다.
 - `Authorization: Bearer <토큰>` 헤더도 받는다 (헤더를 넣을 수 있는 클라이언트용).
 
-## 실행
+## 내 PC에서 실행·테스트
+
+Node.js 22 이상이 필요하다.
+
+### 1. 메모리 저장소로 바로 띄우기
 
 ```bash
+cd mcp
 npm install
-npm run dev          # Supabase 설정이 없으면 메모리 저장소 + 체험용 가족으로 뜬다 (URL 이 로그에 찍힘)
-npm test             # MCP 클라이언트로 붙어서 15개 시나리오 확인
+npm run dev
 ```
 
-### Supabase 연결
+Supabase 설정이 없으면 메모리 저장소로 뜨고, 체험용 가족(하린)과 커넥터 URL 을 로그에 찍는다.
+서버를 끄면 기록이 사라진다.
 
-1. Supabase SQL Editor 에서 [`../supabase/schema.sql`](../supabase/schema.sql) 실행
-2. `.env.example` 을 참고해 `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `PUBLIC_BASE_URL` 설정
-3. 가족 만들기 — 관리자 커넥터 URL 이 출력된다
+```
+체험용 커넥터 URL: http://localhost:8787/mcp/xxxxxxxx
+```
+
+### 2. 붙여서 써 보기
+
+- **MCP Inspector** (도구를 하나씩 눌러 보기): `npx @modelcontextprotocol/inspector` → Transport 를 *Streamable HTTP* 로, URL 에 위 커넥터 URL
+- **Claude Code**: `claude mcp add --transport http babylog <커넥터 URL>`
+- **Claude Desktop**: 설정의 "커넥터" 는 Anthropic 서버를 거쳐 접속하므로 `localhost` 에 닿지 않는다.
+  대신 `claude_desktop_config.json` 에 로컬 브리지로 넣는다.
+  ```json
+  { "mcpServers": { "babylog": { "command": "npx", "args": ["-y", "mcp-remote", "<커넥터 URL>"] } } }
+  ```
+- `npm test` — 실제 MCP 클라이언트로 붙어서 15개 시나리오를 확인한다.
+
+### 3. Supabase 연결
+
+1. supabase.com 에서 프로젝트를 만든다 (리전: Northeast Asia (Seoul))
+2. SQL Editor 에서 [`../supabase/schema.sql`](../supabase/schema.sql) 전체를 실행
+3. `mcp/.env` 를 만든다 (`.env.example` 참고, git 에 올라가지 않는다)
+   ```
+   SUPABASE_URL=https://<프로젝트>.supabase.co
+   SUPABASE_SERVICE_ROLE_KEY=<Project Settings → API Keys 의 service_role 또는 secret 키>
+   ```
+4. 가족 만들기 — 관리자 커넥터 URL 이 출력된다 (한 번만 보이니 저장)
    ```bash
    npm run create-family -- --baby 하린 --birth 2026-11-16 --sex girl --me 엄마 --feed-interval 180
    ```
+5. `npm run dev` — 로그에 `저장소: supabase` 가 보이면 연결된 것. Supabase Table Editor 의 `records` 에서 기록을 확인할 수 있다.
 
 서버만 service role 키로 DB 에 접근한다. 모든 테이블에 RLS 를 켜고 정책을 두지 않았으므로 anon 키로는 아무것도 읽을 수 없다.
 대신 서버 코드가 모든 쿼리를 `family_id` 로 좁힌다 (`src/store/supabase.ts`).
+
+### 4. 휴대폰 Claude 앱에서 써 보기 (임시)
+
+휴대폰 앱의 커넥터는 인터넷 주소가 필요하다. 배포 전에는 터널로 PC 를 잠깐 공개할 수 있다.
+
+```bash
+cloudflared tunnel --url http://localhost:8787   # 계정 없이 https://xxxx.trycloudflare.com 주소가 나온다
+```
+
+커넥터 URL 의 `http://localhost:8787` 부분을 그 주소로 바꿔 붙여 넣으면 된다 (토큰은 그대로).
+PC 와 터널이 켜져 있는 동안만 동작하고, 터널을 다시 켜면 주소가 바뀐다.
+`invite_member` 가 만드는 URL 도 터널 주소로 나오게 하려면 `.env` 에 `PUBLIC_BASE_URL=https://xxxx.trycloudflare.com` 를 넣고 서버를 다시 켠다.
 
 ### 배포
 

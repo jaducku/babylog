@@ -3,8 +3,11 @@
  *
  *   npm run create-family -- --baby 하린 --birth 2026-10-25 --sex girl --me 엄마
  *
- * 필요한 환경 변수: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PUBLIC_BASE_URL
+ * 필요한 환경 변수: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (mcp/.env 에 넣어 두면 자동으로 읽는다)
+ * PUBLIC_BASE_URL 이 없으면 http://localhost:8787 로 URL 을 만든다.
  */
+import '../env.js'
+
 import { parseArgs } from 'node:util'
 
 import { storeFromEnv } from '../store/index.js'
@@ -35,11 +38,8 @@ if (kind !== 'supabase') {
   console.error('SUPABASE_URL 과 SUPABASE_SERVICE_ROLE_KEY 를 설정해 주세요.')
   process.exit(1)
 }
-const baseUrl = process.env.PUBLIC_BASE_URL
-if (!baseUrl) {
-  console.error('PUBLIC_BASE_URL 을 설정해 주세요 (예: https://babylog.example.com)')
-  process.exit(1)
-}
+// 배포 전에는 내 PC 주소로 만든다. URL 의 토큰은 주소가 바뀌어도 그대로 쓸 수 있다.
+const baseUrl = process.env.PUBLIC_BASE_URL ?? `http://localhost:${process.env.PORT ?? 8787}`
 
 const r = await createFamily(store, baseUrl, {
   babyName: values.baby,
