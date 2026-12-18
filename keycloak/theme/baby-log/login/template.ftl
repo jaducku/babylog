@@ -8,7 +8,8 @@
     <meta name="color-scheme" content="light dark">
     <meta name="robots" content="noindex, nofollow">
     <title>${msg("loginTitle",(realm.displayName!''))}</title>
-    <link rel="icon" href="${url.resourcesPath}/img/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="${url.resourcesPath}/img/favicon.ico" sizes="48x48">
+    <link rel="icon" href="${url.resourcesPath}/img/icon-192.png" type="image/png" sizes="192x192">
     <#if properties.styles?has_content>
         <#list properties.styles?split(' ') as style>
             <link href="${url.resourcesPath}/${style}" rel="stylesheet">
@@ -36,10 +37,8 @@
 
 <body class="bg-muted/40 dark:bg-background min-h-dvh ${bodyClass}" data-page-id="login-${pageId}">
 <div class="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pt-8 pb-6 sm:justify-center sm:pt-6">
-    <div class="mb-6 flex items-center justify-center gap-2 text-lg font-semibold">
-        <span class="bg-primary text-primary-foreground flex size-8 items-center justify-center rounded-md">
-            <svg xmlns="http://www.w3.org/2000/svg" class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5"/><path d="M15 12h.01"/><path d="M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"/><path d="M9 12h.01"/></svg>
-        </span>
+    <div class="mb-6 flex flex-col items-center gap-1.5 text-lg font-semibold">
+        <img src="${url.resourcesPath}/img/mark.png" alt="" width="74" height="64" class="h-16 w-auto">
         ${kcSanitize(msg("loginTitleHtml",(realm.displayNameHtml!'')))?no_esc}
     </div>
 

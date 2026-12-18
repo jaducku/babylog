@@ -59,7 +59,7 @@ async function api<T = any>(method: string, path: string, body?: unknown): Promi
 // ----------------------------------------------------------------- desired state
 
 const REALM_SETTINGS = {
-  displayName: "Baby Log",
+  displayName: "베이비로그",
   // keycloak/theme/baby-log: the shadcn zinc login pages. The account console keeps the stock theme.
   loginTheme: "baby-log",
   registrationAllowed: true,
@@ -171,7 +171,7 @@ async function syncPortalClient() {
   if (!url || !secret) return log("portal client skipped (PORTAL_URL / PORTAL_CLIENT_SECRET not set)");
   const rep = {
     clientId: "baby-log-portal",
-    name: "Baby Log",
+    name: "베이비로그",
     enabled: true,
     protocol: "openid-connect",
     publicClient: false,

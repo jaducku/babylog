@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Response } from "express";
-import { Baby, Check, Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../components/ui/button.js";
@@ -50,7 +50,10 @@ export function Page({ title, session, area = "site", nav, children }: PageProps
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
-        <title>{`${title} · Baby Log`}</title>
+        <title>{`${title} · 베이비로그`}</title>
+        <link rel="icon" href="/favicon.ico" sizes="48x48" />
+        <link rel="icon" href="/static/brand/icon-192.png" type="image/png" sizes="192x192" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="stylesheet" href="/static/site.css" />
         <script src="/static/site.js" defer />
       </head>
@@ -58,10 +61,8 @@ export function Page({ title, session, area = "site", nav, children }: PageProps
         <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
           <div className={cn(container(area), "flex h-14 items-center justify-between gap-4")}>
             <a href={session ? "/app" : "/"} className="flex items-center gap-2 font-semibold">
-              <span className="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-md">
-                <Baby className="size-4" />
-              </span>
-              Baby Log
+              <img src="/static/brand/mark.png" alt="" width={37} height={32} className="h-8 w-auto" />
+              베이비로그
               {area === "admin" && <span className="text-muted-foreground font-normal">운영</span>}
             </a>
             <nav className="flex items-center gap-1">

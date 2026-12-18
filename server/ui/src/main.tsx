@@ -28,6 +28,7 @@ import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, 
 import { Report, type ReportArgs } from "./report";
 import type { Dashboard, DiaperKind, FeedKind, Ready, RecordRow, RecordsView, Side } from "./types";
 import "./index.css";
+import markUrl from "./mark.png";
 
 const app = new App({ name: "Baby Log", version: "0.2.0" }, {}, { autoResize: true });
 
@@ -66,7 +67,7 @@ function noteAction(text: string) {
 
 function syncModelContext(d: Dashboard) {
   if (!app.getHostCapabilities()?.updateModelContext || actions.length === 0 || !d.family) return;
-  const lines = ["사용자가 Baby Log 기록 화면에서 직접 한 일 (이미 저장됨, 다시 기록하지 말 것):", ...actions.map((a) => `- ${a}`)];
+  const lines = ["사용자가 베이비로그 기록 화면에서 직접 한 일 (이미 저장됨, 다시 기록하지 말 것):", ...actions.map((a) => `- ${a}`)];
   if (d.baby) {
     const last = (r: RecordRow | null) => (r ? `${r.local_date} ${r.local_time} ${recordText(r)}` : "없음");
     lines.push("", `현재 ${d.baby.name}: 마지막 수유 ${last(d.last.feeding)}, 마지막 기저귀 ${last(d.last.diaper)}`);
@@ -199,8 +200,9 @@ function Setup({ name, run }: { name: string | null; run: Run }) {
   const [code, setCode] = useState("");
   return (
     <>
-      <header className="grid gap-1 pt-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Baby Log</h1>
+      <header className="grid justify-items-center gap-2 pt-2 text-center">
+        <img src={markUrl} alt="" width={74} height={64} className="h-16 w-auto" />
+        <h1 className="text-2xl font-semibold tracking-tight">베이비로그</h1>
         <p className="text-muted-foreground text-sm">{name ? `${name}님, ` : ""}수유와 기저귀를 가족과 함께 기록해요.</p>
       </header>
 

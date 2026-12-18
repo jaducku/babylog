@@ -1,4 +1,6 @@
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express, { type Request, type Response } from "express";
 import { CallAudit, clientName, logError, startRetention } from "./audit.js";
 import { AuthError, userFromToken, verifyToken } from "./auth.js";
@@ -34,7 +36,7 @@ const protectedResource = {
   // rejects "openid" (not a client scope); profile/email put name and email in the token.
   scopes_supported: SCOPES,
   bearer_methods_supported: ["header"],
-  resource_name: "Baby Log",
+  resource_name: "베이비로그",
 };
 // RFC 9728: path-inserted form for /mcp, plus the root form some clients try.
 app.get(["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"], (_req, res) => {
@@ -123,6 +125,11 @@ const webHeaders = (_req: Request, res: Response, next: () => void) => {
 const web = express.Router();
 web.use(webHeaders);
 web.get("/static/site.css", (_req, res) => void res.type("text/css").set("Cache-Control", "public, max-age=3600").send(siteCss()));
+// Brand images (brand/make-assets.py). <server>/public works from dist/ and from src/ (tsx).
+const BRAND_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "brand");
+web.use("/static/brand", express.static(BRAND_DIR, { maxAge: "1d" }));
+web.get("/favicon.ico", (_req, res) => res.set("Cache-Control", "public, max-age=86400").sendFile(path.join(BRAND_DIR, "favicon.ico")));
+web.get("/apple-touch-icon.png", (_req, res) => res.set("Cache-Control", "public, max-age=86400").sendFile(path.join(BRAND_DIR, "apple-touch-icon.png")));
 web.get("/static/site.js", (_req, res) => void res.type("text/javascript").set("Cache-Control", "public, max-age=3600").send(SITE_JS));
 web.use(loadSession);
 web.get("/login", (req, res) => startLogin(req, res, "login"));

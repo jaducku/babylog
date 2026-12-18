@@ -76,7 +76,16 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
   }
 
   const server = new McpServer(
-    { name: "baby-log", version: "0.1.0" },
+    {
+      name: "baby-log",
+      title: "베이비로그",
+      version: "0.1.0",
+      websiteUrl: config.publicUrl,
+      icons: [
+        { src: `${config.publicUrl}/static/brand/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] },
+        { src: `${config.publicUrl}/static/brand/icon-192.png`, mimeType: "image/png", sizes: ["192x192"] },
+      ],
+    },
     {
       instructions:
         "아기 수유·기저귀 기록 서비스. 가족이 함께 기록을 공유한다. " +
@@ -333,7 +342,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
           const ctx = await repo.requireFamily(user);
           const invite = await repo.createInvite(ctx, user);
           return ok(
-            `초대 코드: ${invite.code} (${invite.expires_at}까지, 1회용). 상대방이 Baby Log 커넥터에서 이 코드로 참여하면 됩니다.`,
+            `초대 코드: ${invite.code} (${invite.expires_at}까지, 1회용). 상대방이 베이비로그 커넥터에서 이 코드로 참여하면 됩니다.`,
             invite,
           );
         }

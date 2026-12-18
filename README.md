@@ -66,6 +66,9 @@ MCP 도구 (모델이 쓰는 것):
 | 포털·운영 콘솔 (`server/src/web/*.tsx`) | 같은 컴포넌트를 서버에서 `renderToStaticMarkup`으로 그린다(클라이언트 React 없음, CSP `script-src 'self'`) | `npm run build:css` → `dist/web/site.css` |
 | Keycloak 로그인 (`keycloak/theme/baby-log/login`) | FreeMarker 템플릿(부모 테마 `base`), 클래스는 `server/src/kc/login.css` | `npm run build:kc-css` → 테마의 `resources/css/login.css`(커밋한다) |
 
+브랜드(베이비로그) 이미지는 `brand/source.png`에서 `python3 brand/make-assets.py`로 만든다(Pillow, numpy 필요). 결과는
+`server/public/brand`(포털 헤더·파비콘·MCP 서버 아이콘), Keycloak 테마 `resources/img`, `server/ui/src/mark.png`(MCP App)에 커밋한다.
+
 shadcn 컴포넌트는 레지스트리 없이 `server/src/components/ui`에 직접 둔다. 다크 모드는 MCP 호스트의 `data-theme` 또는
 브라우저의 `prefers-color-scheme`을 따른다. 테마 CSS를 바꾸면 `npm run build:kc-css`로 로그인 테마 CSS도 다시 만들어
 커밋한다(CI가 확인한다). 로그인 테마는 kc-sync가 렐름 `loginTheme`으로 지정하고, 계정 콘솔은 기본 테마를 쓴다.

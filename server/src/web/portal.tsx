@@ -47,6 +47,7 @@ portal.get("/", (req, res) => {
     res,
     <Page title="아기 수유·기저귀 기록" session={s}>
       <section className="mx-auto flex max-w-2xl flex-col items-center gap-6 py-6 text-center sm:py-12">
+        <img src="/static/brand/logo.png" alt="베이비로그 BabyLog" width={144} height={144} className="size-36 drop-shadow-sm sm:size-44" />
         <Badge variant="outline" className="gap-1.5 px-3 py-1">
           <MessageSquareText />
           Claude 커넥터
@@ -164,8 +165,8 @@ portal.get("/connect", (req, res) => {
             <ol className="grid grid-cols-1 gap-4">
               {[
                 <>claude.ai 또는 Claude 데스크톱 앱에서 <b>설정 → 커넥터</b>를 엽니다.</>,
-                <><b>사용자 지정 커넥터 추가</b>를 누르고 이름(예: Baby Log)과 위 주소를 넣습니다.</>,
-                <><b>연결</b>을 누르면 Baby Log 로그인 창이 열립니다. 로그인하고 권한을 허용합니다.</>,
+                <><b>사용자 지정 커넥터 추가</b>를 누르고 이름(예: 베이비로그)과 위 주소를 넣습니다.</>,
+                <><b>연결</b>을 누르면 베이비로그 로그인 창이 열립니다. 로그인하고 권한을 허용합니다.</>,
                 <>새 대화에서 “아기 기록 보여줘”라고 말해 보세요. 처음이면 아기 이름을 묻고 가족을 만듭니다.</>,
               ].map((step, i) => (
                 <li key={i} className="flex gap-3 text-sm leading-relaxed">
@@ -242,7 +243,7 @@ portal.get("/terms", (req, res) => {
     res,
     <Prose title="이용약관" session={req.session}>
       <ul>
-        <li>Baby Log는 육아 기록을 돕는 도구이며 의료 조언을 제공하지 않습니다. 아기 건강이 걱정되면 의료진과 상담하세요.</li>
+        <li>베이비로그는 육아 기록을 돕는 도구이며 의료 조언을 제공하지 않습니다. 아기 건강이 걱정되면 의료진과 상담하세요.</li>
         <li>기록은 사용자가 입력한 그대로 저장되며, 정확성은 사용자에게 책임이 있습니다.</li>
         <li>서비스는 예고 없이 바뀌거나 중단될 수 있습니다. 중요한 기록은 CSV로 내려받아 보관하세요.</li>
         <li>다른 사람의 계정을 쓰거나 서비스를 방해하는 행위는 금지되며, 이 경우 이용을 제한할 수 있습니다.</li>
@@ -297,7 +298,7 @@ portal.get("/app", async (req, res) => {
           <div className="grid grid-cols-1 gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">아직 기록이 없어요</h1>
             <p className="text-muted-foreground text-sm leading-relaxed">
-              기록은 Claude에서 시작합니다. 커넥터를 연결한 뒤 “Baby Log 시작해줘”라고 말하거나, 가족에게 받은 초대 코드로 참여하세요.
+              기록은 Claude에서 시작합니다. 커넥터를 연결한 뒤 “베이비로그 시작해줘”라고 말하거나, 가족에게 받은 초대 코드로 참여하세요.
             </p>
           </div>
           <Button asChild size="xl" className="mx-auto">
