@@ -64,6 +64,9 @@ const REALM_SETTINGS = {
   registrationEmailAsUsername: true,
   loginWithEmailAllowed: true,
   duplicateEmailsAllowed: false,
+  // No mail server: no email verification, no "forgot password" link that could never deliver.
+  verifyEmail: false,
+  resetPasswordAllowed: false,
   rememberMe: true,
   internationalizationEnabled: true,
   supportedLocales: ["ko", "en"],
