@@ -6,10 +6,12 @@
  *
  * New account → start a family → log feedings and a diaper → the next feeding form
  * starts from the last one (other breast) → edit, delete → invite code → Claude
- * receives what was done in the screen through updateModelContext.
+ * receives what was done in the screen through updateModelContext → the feeding and
+ * diaper report screens (from the home cards and from a get_records call), with charts.
  */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { chromium, type Frame, type Page } from "playwright";
 import { createServer } from "vite";
 
@@ -39,10 +41,10 @@ await vite.listen();
 
 const browser = await chromium.launch();
 const shots: [string, string][] = [];
-async function open(theme: "light" | "dark"): Promise<{ page: Page; app: Frame }> {
+async function open(theme: "light" | "dark", extra = ""): Promise<{ page: Page; app: Frame }> {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, locale: "ko-KR" });
   page.on("pageerror", (e) => console.error("page error:", e.message));
-  await page.goto(`http://localhost:5174/#token=${token}&theme=${theme}&mcp=${encodeURIComponent(MCP_URL)}`);
+  await page.goto(`http://localhost:5174/#token=${token}&theme=${theme}&mcp=${encodeURIComponent(MCP_URL)}${extra}`);
   await page.waitForFunction(() => (window as { ready?: boolean }).ready === true, null, { timeout: 20_000 });
   const app = page.frames().find((f) => f !== page.mainFrame())!;
   return { page, app };
@@ -118,6 +120,50 @@ try {
   check(/^[A-Z0-9]{8}$/.test((await app.textContent(".invite strong"))!.trim()), "invite code shown");
   await shot(page, "5-family");
 
+  // a week of past records over MCP, so the report charts have days to draw
+  const mcp = new Client({ name: "ui-smoke", version: "0" });
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(MCP_URL), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+  const seoul = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(d);
+  for (let i = 1; i <= 6; i++) {
+    const day = seoul(new Date(Date.now() - i * 86_400_000));
+    for (const [h, ml] of [["03:00", 90 + i * 10], ["09:00", 120], ["15:00", 110 + (i % 3) * 20]] as const)
+      await mcp.callTool({ name: "log_feeding", arguments: { kind: "formula", amount_ml: ml, at: `${day}T${h}` } });
+    for (let k = 0; k < 3 + (i % 3); k++)
+      await mcp.callTool({ name: "log_diaper", arguments: { kind: (["wet", "dirty", "both"] as const)[(k + i) % 3], at: `${day}T${String(8 + k * 3).padStart(2, "0")}:30` } });
+  }
+  await mcp.close();
+
+  // report screens: feeding (7 days) from the home card, then diaper, then one day
+  await app.click("button:has-text('가족')");
+  await app.click(".last:has-text('마지막 수유')");
+  await app.waitForSelector("h1:has-text('수유 기록')");
+  check(await app.locator("svg[role=img]").count(), "feeding report draws a 7-day chart");
+  check(await app.locator("[role=tab][data-state=active]:has-text('양')").count(), "feeding chart starts on amount (ml)");
+  await app.click("svg[role=img] >> nth=0", { position: { x: 300, y: 100 } });
+  check(/ml/.test((await app.textContent("[aria-live=polite]")) ?? ""), "tapping a day reads its value");
+  await shot(page, "6-feeding-report");
+  await app.click("[role=tab]:has-text('기저귀')");
+  await app.waitForSelector("h1:has-text('기저귀 기록')");
+  check(await app.locator("text=소변만").count() && (await app.locator("text=대변만").count()), "diaper chart separates pee and poop");
+  await shot(page, "7-diaper-report");
+  await app.click("button[aria-pressed]:has-text('오늘')");
+  await app.waitForSelector("text=양 많음");
+  check(true, "one-day diaper report lists the records");
+  await app.click("button[aria-label='기록 화면으로']");
+  await app.waitForSelector("h1:has-text('하율')");
+  check(true, "back to the record screen");
+
+  const viaTool = await open("light", `&tool=get_records&args=${encodeURIComponent(JSON.stringify({ type: "feeding", days: 7 }))}`);
+  await viaTool.app.waitForSelector("h1:has-text('수유 기록')");
+  check(await viaTool.app.locator("svg[role=img]").count(), "get_records opens the feeding report with a chart");
+  const small2 = await viaTool.app.$$eval("button, [role=tab]", (els) =>
+    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent),
+  );
+  check(small2.length === 0, `report tap targets are at least 40px tall${small2.length ? `: ${small2.join(", ")}` : ""}`);
+  check(!(await viaTool.app.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), "report has no horizontal overflow");
+  await viaTool.page.close();
+
+  await app.click("button:has-text('가족')");
   const small = await app.$$eval("button", (els) =>
     els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),
   );
@@ -128,7 +174,10 @@ try {
   if (SHOTS) {
     const dark = await open("dark");
     await dark.app.waitForSelector("button.row");
-    await shot(dark.page, "6-home-dark");
+    await shot(dark.page, "8-home-dark");
+    const darkReport = await open("dark", `&tool=get_records&args=${encodeURIComponent(JSON.stringify({ type: "diaper", days: 7 }))}`);
+    await darkReport.app.waitForSelector("svg[role=img]");
+    await shot(darkReport.page, "9-diaper-report-dark");
   }
   console.log("\nui smoke passed");
 } finally {

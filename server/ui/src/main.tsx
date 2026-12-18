@@ -25,7 +25,8 @@ import { Tabs, TabsList, TabsTrigger } from "../../src/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "../../src/components/ui/toggle-group";
 import { cn } from "../../src/lib/utils";
 import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, shiftDate } from "./labels";
-import type { Dashboard, DiaperKind, FeedKind, Ready, RecordRow, Side } from "./types";
+import { Report, type ReportArgs } from "./report";
+import type { Dashboard, DiaperKind, FeedKind, Ready, RecordRow, RecordsView, Side } from "./types";
 import "./index.css";
 
 const app = new App({ name: "Baby Log", version: "0.2.0" }, {}, { autoResize: true });
@@ -46,7 +47,7 @@ async function call(name: string, args: Record<string, unknown>): Promise<Record
   const res = await app.callServerTool({ name, arguments: args });
   const text = res.content?.find((c) => c.type === "text")?.text ?? "";
   if (res.isError) throw new ToolError(text || "요청에 실패했습니다.");
-  if (name !== "get_dashboard" && text) noteAction(text);
+  if (name !== "get_dashboard" && name !== "get_records" && text) noteAction(text);
   return (res.structuredContent ?? {}) as Record<string, unknown>;
 }
 
@@ -76,10 +77,16 @@ function syncModelContext(d: Dashboard) {
 // ------------------------------------------------------------------ root
 
 let pushData: (d: Dashboard) => void = () => {};
+let pushReport: (v: RecordsView) => void = () => {};
 let pendingData: Dashboard | null = null;
+let pendingReport: RecordsView | null = null;
 app.ontoolresult = (result) => {
   const sc = result.structuredContent as Record<string, unknown> | undefined;
-  if (sc && "now" in sc) {
+  if (sc?.view === "records") {
+    // get_records opens the feeding / diaper report
+    pendingReport = sc as unknown as RecordsView;
+    pushReport(pendingReport);
+  } else if (sc && "now" in sc) {
     pendingData = sc as unknown as Dashboard;
     pushData(pendingData);
   }
@@ -90,6 +97,7 @@ type Run = (fn: () => Promise<unknown>, after?: { baby?: string; date?: string }
 
 function Root() {
   const [data, setData] = useState<Dashboard | null>(pendingData);
+  const [report, setReport] = useState<RecordsView | null>(pendingReport);
   const [babyId, setBabyId] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,7 +107,9 @@ function Root() {
       setData(d);
       if ("baby" in d && d.baby) setBabyId(d.baby.id);
     };
+    pushReport = setReport;
     if (pendingData) pushData(pendingData);
+    if (pendingReport) setReport(pendingReport);
   }, []);
 
   async function reload(opts: { baby?: string; date?: string } = {}) {
@@ -127,6 +137,25 @@ function Root() {
     }
   };
 
+  async function openReport(args: ReportArgs) {
+    setBusy(true);
+    setError(null);
+    try {
+      setReport((await call("get_records", args)) as unknown as RecordsView);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function closeReport() {
+    setReport(null);
+    if (!data) run(async () => {});
+  }
+
+  const shared = !!data?.family && data.family.members.length > 1;
+
   return (
     <main
       className={cn(
@@ -140,10 +169,12 @@ function Root() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {!data ? (
+      {report ? (
+        <Report v={report} shared={shared} open={openReport} onBack={closeReport} />
+      ) : !data ? (
         <p className="text-muted-foreground py-10 text-center text-sm">불러오는 중…</p>
       ) : data.family ? (
-        <Home data={data} run={run} reload={reload} />
+        <Home data={data} run={run} reload={reload} openReport={openReport} />
       ) : (
         <Setup name={data.me.name} run={run} />
       )}
@@ -248,7 +279,17 @@ function summaryParts(s: Ready["summary"]): string[] {
   ];
 }
 
-function Home({ data, run, reload }: { data: Ready; run: Run; reload: (o?: { baby?: string; date?: string }) => Promise<void> }) {
+function Home({
+  data,
+  run,
+  reload,
+  openReport,
+}: {
+  data: Ready;
+  run: Run;
+  reload: (o?: { baby?: string; date?: string }) => Promise<void>;
+  openReport: (a: ReportArgs) => void;
+}) {
   const [now, setNow] = useState(Date.now());
   const [sheet, setSheet] = useState<Sheet>(null);
   const [showFamily, setShowFamily] = useState(false);
@@ -294,8 +335,8 @@ function Home({ data, run, reload }: { data: Ready; run: Run; reload: (o?: { bab
       {showFamily && <FamilyPanel data={data} run={run} />}
 
       <div className="grid grid-cols-2 gap-3">
-        <LastCard icon={<Milk />} label="마지막 수유" rec={last.feeding} now={now} />
-        <LastCard icon={<Droplets />} label="마지막 기저귀" rec={last.diaper} now={now} />
+        <LastCard icon={<Milk />} label="마지막 수유" rec={last.feeding} now={now} onOpen={() => openReport({ type: "feeding", days: 7, baby: baby.id })} />
+        <LastCard icon={<Droplets />} label="마지막 기저귀" rec={last.diaper} now={now} onOpen={() => openReport({ type: "diaper", days: 7, baby: baby.id })} />
       </div>
 
       {sheet ? (
@@ -391,12 +432,22 @@ function Home({ data, run, reload }: { data: Ready; run: Run; reload: (o?: { bab
   );
 }
 
-function LastCard({ icon, label, rec, now }: { icon: ReactNode; label: string; rec: RecordRow | null; now: number }) {
+function LastCard({ icon, label, rec, now, onOpen }: { icon: ReactNode; label: string; rec: RecordRow | null; now: number; onOpen: () => void }) {
   return (
-    <Card className="gap-1 px-4 py-4">
-      <div className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium [&_svg]:size-3.5">
-        {icon}
-        {label}
+    <Card
+      className="last hover:bg-muted/40 focus-visible:ring-ring/50 cursor-pointer gap-1 px-4 py-4 text-left outline-none focus-visible:ring-[3px]"
+      role="button"
+      tabIndex={0}
+      aria-label={`${label} · 일별 기록 보기`}
+      onClick={onOpen}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
+    >
+      <div className="text-muted-foreground flex items-center justify-between gap-1.5 text-xs font-medium [&_svg]:size-3.5">
+        <span className="flex items-center gap-1.5">
+          {icon}
+          {label}
+        </span>
+        <ChevronRight className="opacity-60" />
       </div>
       {rec ? (
         <>
@@ -686,8 +737,8 @@ app
     const ctx = app.getHostContext();
     if (ctx) applyContext(ctx);
     // The host normally sends the show_baby_log result right after connecting; fetch only if it doesn't.
-    for (let i = 0; i < 15 && !pendingData; i++) await new Promise((r) => setTimeout(r, 100));
-    if (!pendingData) {
+    for (let i = 0; i < 15 && !pendingData && !pendingReport; i++) await new Promise((r) => setTimeout(r, 100));
+    if (!pendingData && !pendingReport) {
       const d = (await call("get_dashboard", {})) as unknown as Dashboard;
       pendingData = d;
       pushData(d);

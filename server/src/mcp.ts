@@ -183,35 +183,54 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     }),
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "get_records",
     {
       title: "기록 조회",
-      description: "기간별 수유·기저귀 기록과 날짜별 요약을 조회한다. 마지막 수유/기저귀 시각도 함께 준다.",
+      description:
+        "수유·기저귀 기록을 기간으로 조회하고 화면으로 보여준다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수 같은 질문에 쓴다. " +
+        "type=feeding 이면 수유 화면(양·횟수·직수 시간, 기간이면 일별 차트), type=diaper 면 기저귀 화면(소변·대변 구분, 기간이면 일별 차트), " +
+        "없으면 둘 다. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다.",
       inputSchema: z.object({
-        date: dateSchema.optional().describe("시작 날짜. 기본 오늘"),
+        date: dateSchema.optional().describe("시작 날짜. 없으면 오늘로 끝나는 days일 (예: days=7 은 최근 7일)"),
         days: z.number().int().min(1).max(31).default(1).describe("date 부터 며칠"),
-        type: z.enum(["feeding", "diaper"]).optional(),
+        type: z.enum(["feeding", "diaper"]).optional().describe("feeding=수유만, diaper=기저귀만, 없으면 둘 다"),
         baby: babySchema.optional(),
       }),
       annotations: { readOnlyHint: true },
+      _meta: { ui: { resourceUri: UI_URI } },
     },
     guard(async (a) => {
       const ctx = await repo.requireFamily(user);
       const baby = a.baby || ctx.babies.length === 1 ? repo.resolveBaby(ctx, a.baby) : undefined;
-      const from = a.date ?? (await repo.today(ctx.timezone));
+      const today = await repo.today(ctx.timezone);
+      const from = a.date ?? repo.shiftDate(today, 1 - a.days);
       const records = await repo.listRecords(ctx, { babyId: baby?.id, from, days: a.days, type: a.type });
       const summary = repo.summarize(records);
       const last = baby ? await repo.lastRecords(ctx, baby.id) : null;
+      const to = repo.shiftDate(from, a.days - 1);
       const lines = [
-        `기간: ${from}부터 ${a.days}일 (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
+        `기간: ${a.days === 1 ? from : `${from} ~ ${to}`} (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
         ...(last?.feeding ? [`마지막 수유: ${ago(last.feeding.at)}`] : []),
         ...(last?.diaper ? [`마지막 기저귀: ${ago(last.diaper.at)}`] : []),
         "",
         ...(summary.length ? summary.map(describeSummary) : ["기록 없음"]),
         ...(records.length ? ["", ...records.map(describeRecord)] : []),
       ];
-      return ok(lines.join("\n"), { from, days: a.days, summary, records, last });
+      return ok(lines.join("\n"), {
+        view: "records",
+        type: a.type ?? null,
+        from,
+        days: a.days,
+        today,
+        timezone: ctx.timezone,
+        baby: baby ? { id: baby.id, name: baby.name } : null,
+        babies: ctx.babies.map((b) => ({ id: b.id, name: b.name })),
+        summary,
+        records,
+        last,
+      });
     }),
   );
 

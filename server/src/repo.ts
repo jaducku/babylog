@@ -219,6 +219,13 @@ async function resolveTime(at: string | undefined, tz: string): Promise<Date> {
 }
 
 /** Today's date (YYYY-MM-DD) in the family's time zone. */
+/** "YYYY-MM-DD" moved by whole days. */
+export function shiftDate(date: string, days: number): string {
+  const t = new Date(`${date}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+}
+
 export async function today(tz: string): Promise<string> {
   const [row] = await sql<{ d: string }[]>`select to_char(now() at time zone ${tz}, 'YYYY-MM-DD') as d`;
   return row!.d;

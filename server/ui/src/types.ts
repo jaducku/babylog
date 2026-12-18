@@ -52,3 +52,18 @@ export type Dashboard =
     };
 
 export type Ready = Extract<Dashboard, { family: object }>;
+
+/** get_records result: the feeding / diaper report screen. */
+export interface RecordsView {
+  view: "records";
+  type: "feeding" | "diaper" | null;
+  from: string;
+  days: number;
+  today: string;
+  timezone: string;
+  baby: { id: string; name: string } | null;
+  babies: { id: string; name: string }[];
+  summary: Summary[];
+  records: RecordRow[];
+  last: { feeding: RecordRow | null; diaper: RecordRow | null } | null;
+}

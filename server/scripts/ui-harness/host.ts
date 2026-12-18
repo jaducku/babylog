@@ -1,7 +1,7 @@
 /**
  * A minimal MCP Apps host for tests: loads the Baby Log UI resource into an iframe,
  * bridges it to the MCP server, and exposes what the app tells the host on `window`.
- * Opened by scripts/ui-smoke.ts as  index.html#token=...&theme=light|dark
+ * Opened by scripts/ui-smoke.ts as  index.html#token=...&theme=light|dark[&tool=get_records&args={...}]
  */
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -44,6 +44,9 @@ iframe.srcdoc = html.text;
 await new Promise((r) => (iframe.onload = r));
 await bridge.connect(new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!));
 await initialized;
-bridge.sendToolInput({ arguments: {} });
-bridge.sendToolResult((await client.callTool({ name: "show_baby_log", arguments: {} })) as never);
+// #tool=get_records&args={...} opens the screen the way that tool call would; default show_baby_log.
+const tool = params.get("tool") ?? "show_baby_log";
+const args = JSON.parse(params.get("args") ?? "{}") as Record<string, unknown>;
+bridge.sendToolInput({ arguments: args });
+bridge.sendToolResult((await client.callTool({ name: tool, arguments: args })) as never);
 w.ready = true;

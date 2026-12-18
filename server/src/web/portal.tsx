@@ -25,6 +25,7 @@ import {
   lastRecords,
   listMembers,
   listRecords,
+  shiftDate,
   summarize,
   today,
   type DaySummary,
@@ -259,12 +260,6 @@ function requireLogin(req: Request, res: Response): boolean {
 }
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
-
-function shiftDate(date: string, days: number): string {
-  const t = new Date(`${date}T12:00:00Z`);
-  t.setUTCDate(t.getUTCDate() + days);
-  return t.toISOString().slice(0, 10);
-}
 
 function dayLabel(date: string, todayStr: string): string {
   const [, m, d] = date.split("-").map(Number);
