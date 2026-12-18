@@ -45,6 +45,13 @@ MCP 도구 (모델이 쓰는 것):
 
 `get_dashboard`는 화면 전용 도구(`visibility: ["app"]`)라 모델에게는 보이지 않는다.
 
+기록 화면(MCP App):
+
+- 휴대폰 폭 기준의 한 화면: 마지막 수유·기저귀 경과, 큰 기록 버튼 두 개, 날짜별 목록. 행을 누르면 수정·삭제.
+- 새 수유는 직전 수유를 기본값으로 연다(같은 종류·양, 직수는 반대쪽). 대부분 시각만 보고 저장하면 된다.
+- 화면에서 기록·수정하면 `updateModelContext`로 Claude에게 알려서, 이어지는 대화에서 같은 기록을 또 남기지 않게 한다.
+- 호스트 테마(라이트/다크)·글꼴·안전 영역(safe area)을 따른다.
+
 - 계정 1개는 가족 1개에 속한다. 초대 코드(8자, 7일, 1회용)로 배우자·조부모가 합류해 같은 기록을 본다.
 - 시각은 가족 시간대(기본 `Asia/Seoul`) 기준. `at`은 `HH:MM` 또는 ISO 8601.
 
@@ -59,7 +66,11 @@ npm run build:ui                     # MCP App 화면 번들 (dist/ui/index.html
 npm run dev                          # MCP 서버 :3000/mcp
 npm run smoke                        # 회원가입 → 동의 → 토큰 → 도구 호출까지 전체 흐름 점검 (Playwright)
 npm run smoke:web                    # 포털 가입 → 리포트·CSV → admin 역할 부여 → 운영 콘솔에 사용자 데이터가 없는지 점검
+npm run smoke:ui                     # 390px 화면에서 MCP App 흐름(시작·기록·수정·삭제·초대)과 Claude 컨텍스트 전달 점검
 ```
+
+`smoke:ui`는 `scripts/ui-harness/`의 최소 MCP Apps 호스트로 화면을 띄운다. `SHOTS=<폴더>`를 주면 화면을 저장한다.
+GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 타입 검사와 빌드를 돌린다. 스모크 테스트는 로컬 스택이 필요해 CI에 넣지 않았다.
 
 웹 포털은 http://localhost:3000 에서 열린다.
 

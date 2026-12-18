@@ -17,6 +17,12 @@ function applyContext(ctx: McpUiHostContext) {
   if (ctx.theme) applyDocumentTheme(ctx.theme);
   if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
   if (ctx.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
+  // Keep clear of notches and home indicators when the host reports them (mobile, fullscreen).
+  const inset = ctx.safeAreaInsets;
+  if (inset) {
+    const root = document.documentElement.style;
+    for (const side of ["top", "right", "bottom", "left"] as const) root.setProperty(`--safe-${side}`, `${inset[side]}px`);
+  }
 }
 
 class ToolError extends Error {}
@@ -25,7 +31,34 @@ async function call(name: string, args: Record<string, unknown>): Promise<Record
   const res = await app.callServerTool({ name, arguments: args });
   const text = res.content?.find((c) => c.type === "text")?.text ?? "";
   if (res.isError) throw new ToolError(text || "요청에 실패했습니다.");
+  if (name !== "get_dashboard" && text) noteAction(text);
   return (res.structuredContent ?? {}) as Record<string, unknown>;
+}
+
+// ------------------------------------------------------------------ model context
+
+/**
+ * What the person did in this screen, so Claude knows about it on the next turn
+ * ("기저귀 방금 갈았어" right after logging one here shouldn't make a duplicate).
+ * The host keeps only the latest update, so each update carries the recent actions.
+ */
+const actions: string[] = [];
+function noteAction(text: string) {
+  actions.push(text.split("\n")[0]!);
+  if (actions.length > 8) actions.shift();
+}
+
+function syncModelContext(d: Dashboard) {
+  if (!app.getHostCapabilities()?.updateModelContext || actions.length === 0 || !d.family) return;
+  const lines = ["사용자가 Baby Log 기록 화면에서 직접 한 일 (이미 저장됨, 다시 기록하지 말 것):", ...actions.map((a) => `- ${a}`)];
+  if (d.baby) {
+    lines.push(
+      "",
+      `현재 ${d.baby.name}: 마지막 수유 ${d.last.feeding ? `${d.last.feeding.local_date} ${d.last.feeding.local_time} ${recordText(d.last.feeding)}` : "없음"}, ` +
+        `마지막 기저귀 ${d.last.diaper ? `${d.last.diaper.local_date} ${d.last.diaper.local_time} ${recordText(d.last.diaper)}` : "없음"}`,
+    );
+  }
+  app.updateModelContext({ content: [{ type: "text", text: lines.join("\n") }] }).catch(() => {});
 }
 
 // ------------------------------------------------------------------ root
@@ -62,6 +95,7 @@ function Root() {
     const d = (await call("get_dashboard", { ...(baby ? { baby } : {}), ...(date ? { date } : {}) })) as unknown as Dashboard;
     setData(d);
     if ("baby" in d && d.baby) setBabyId(d.baby.id);
+    syncModelContext(d);
   }
 
   /** Run a mutation, then refresh. Errors show in a banner. */
@@ -204,6 +238,7 @@ function Home({ data, run, reload }: { data: Ready; run: Run; reload: (o?: { bab
         <RecordForm
           key={sheet.edit?.id ?? sheet.mode}
           sheet={sheet}
+          last={sheet.mode === "feeding" ? last.feeding : last.diaper}
           tz={tz}
           date={date}
           today={today}
@@ -250,13 +285,15 @@ function Home({ data, run, reload }: { data: Ready; run: Run; reload: (o?: { bab
         <ul class="list">
           {records.length === 0 && <li class="empty muted">기록이 없어요</li>}
           {records.map((r) => (
-            <li onClick={() => setSheet({ mode: r.type, edit: r })}>
-              <time>{r.local_time}</time>
-              <span class="what">
-                <span class="kind">{r.type === "feeding" ? "수유" : "기저귀"}</span> {recordText(r)}
-                {r.memo && <span class="muted"> · {r.memo}</span>}
-              </span>
-              {shared && r.created_by_name && <span class="by muted">{r.created_by_name}</span>}
+            <li>
+              <button class="row" onClick={() => setSheet({ mode: r.type, edit: r })} aria-label={`${r.local_time} 기록 수정`}>
+                <time>{r.local_time}</time>
+                <span class="what">
+                  <span class="kind">{r.type === "feeding" ? "수유" : "기저귀"}</span> {recordText(r)}
+                  {r.memo && <span class="muted"> · {r.memo}</span>}
+                </span>
+                {shared && r.created_by_name && <span class="by muted">{r.created_by_name}</span>}
+              </button>
             </li>
           ))}
         </ul>
@@ -321,8 +358,11 @@ function Stepper({ value, step, unit, onChange }: { value: number; step: number;
   );
 }
 
+const OTHER_SIDE: Record<Side, Side> = { left: "right", right: "left", both: "both" };
+
 function RecordForm(props: {
   sheet: NonNullable<Sheet>;
+  last: RecordRow | null;
   tz: string;
   date: string;
   today: string;
@@ -332,12 +372,15 @@ function RecordForm(props: {
 }) {
   const { sheet, tz, date, today } = props;
   const e = sheet.edit;
+  // A new feeding starts like the last one (same kind and amount, the other breast),
+  // so the usual case is one tap on 저장.
+  const prev = e ? null : props.last;
   const [time, setTime] = useState(e?.local_time ?? nowHM(tz));
   const [memo, setMemo] = useState(e?.memo ?? "");
-  const [feedKind, setFeedKind] = useState<FeedKind>(e?.feed_kind ?? "formula");
-  const [side, setSide] = useState<Side | null>(e?.side ?? null);
-  const [ml, setMl] = useState(e?.amount_ml ?? 120);
-  const [minutes, setMinutes] = useState(e?.duration_min ?? 15);
+  const [feedKind, setFeedKind] = useState<FeedKind>(e?.feed_kind ?? prev?.feed_kind ?? "formula");
+  const [side, setSide] = useState<Side | null>(e ? e.side : prev?.side ? OTHER_SIDE[prev.side] : null);
+  const [ml, setMl] = useState(e?.amount_ml ?? prev?.amount_ml ?? 120);
+  const [minutes, setMinutes] = useState(e?.duration_min ?? prev?.duration_min ?? 15);
   const [diaperKind, setDiaperKind] = useState<DiaperKind>(e?.diaper_kind ?? "wet");
   const [color, setColor] = useState<string | null>(e?.stool_color ?? null);
   const [texture, setTexture] = useState<string | null>(e?.stool_texture ?? null);
@@ -408,6 +451,7 @@ function RecordForm(props: {
                   />
                 ))}
               </div>
+              <p class="swatch-label muted">{color ? COLORS[color as keyof typeof COLORS][0] : "변 색 (선택)"}</p>
               <Seg value={texture} options={TEXTURES} onChange={(v) => setTexture(texture === v ? null : v)} />
             </>
           )}
@@ -508,7 +552,8 @@ app
   .then(async () => {
     const ctx = app.getHostContext();
     if (ctx) applyContext(ctx);
-    // If the host didn't hand us a tool result (or we were opened another way), fetch ourselves.
+    // The host normally sends the show_baby_log result right after connecting; fetch only if it doesn't.
+    for (let i = 0; i < 15 && !pendingData; i++) await new Promise((r) => setTimeout(r, 100));
     if (!pendingData) {
       const d = (await call("get_dashboard", {})) as unknown as Dashboard;
       pendingData = d;

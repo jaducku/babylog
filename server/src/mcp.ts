@@ -6,6 +6,7 @@ import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type CallAudit, logError } from "./audit.js";
 import type { User } from "./auth.js";
+import { config } from "./config.js";
 import { ago, describeRecord, describeSummary } from "./format.js";
 import * as repo from "./repo.js";
 
@@ -80,7 +81,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       instructions:
         "아기 수유·기저귀 기록 서비스. 가족이 함께 기록을 공유한다. " +
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
-        "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다.",
+        "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
+        `긴 기간 그래프·표나 CSV 내려받기는 웹 리포트(${config.publicUrl}/app, 같은 계정으로 로그인)를 안내한다.`,
     },
   );
 

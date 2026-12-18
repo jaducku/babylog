@@ -8,7 +8,8 @@ export const COLOR: Record<string, string> = {
 };
 export const TEXTURE: Record<string, string> = { watery: "물변", loose: "묽음", soft: "보통", formed: "된변", hard: "딱딱함" };
 
-export function describeRecord(r: RecordRow): string {
+/** "분유 · 140ml", "소변+대변 · 노랑 · 보통": what was recorded, without time or memo. */
+export function recordDetail(r: RecordRow): string {
   const parts: string[] = [];
   if (r.type === "feeding") {
     parts.push(FEED[r.feed_kind ?? ""] ?? "수유");
@@ -16,12 +17,18 @@ export function describeRecord(r: RecordRow): string {
     if (r.amount_ml != null) parts.push(`${r.amount_ml}ml`);
     if (r.duration_min != null) parts.push(`${r.duration_min}분`);
   } else {
-    parts.push(`기저귀 ${DIAPER[r.diaper_kind ?? ""] ?? ""}`.trim());
+    parts.push(DIAPER[r.diaper_kind ?? ""] ?? "기저귀");
     if (r.stool_color) parts.push(COLOR[r.stool_color] ?? r.stool_color);
     if (r.stool_texture) parts.push(TEXTURE[r.stool_texture] ?? r.stool_texture);
   }
+  return parts.join(" · ");
+}
+
+/** One record as the model reads it, id included so it can edit the record. */
+export function describeRecord(r: RecordRow): string {
+  const detail = r.type === "diaper" ? `기저귀 ${recordDetail(r)}` : recordDetail(r);
   const memo = r.memo ? ` "${r.memo}"` : "";
-  return `${r.local_date} ${r.local_time} [${r.baby_name}] ${parts.join(" · ")}${memo} (id: ${r.id})`;
+  return `${r.local_date} ${r.local_time} [${r.baby_name}] ${detail}${memo} (id: ${r.id})`;
 }
 
 export function describeSummary(s: DaySummary): string {

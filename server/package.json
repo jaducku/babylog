@@ -14,7 +14,8 @@
     "start": "node dist/index.js",
     "dev": "tsx watch --env-file=.env src/index.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "smoke:web": "tsx scripts/web-smoke.ts"
+    "smoke:web": "tsx scripts/web-smoke.ts",
+    "smoke:ui": "tsx scripts/ui-smoke.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.2.0",

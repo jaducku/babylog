@@ -178,12 +178,14 @@ export function resolveBaby(ctx: FamilyContext, ref?: string): Baby {
     throw new UserError("BABY_AMBIGUOUS", `아기가 여러 명입니다. baby 를 지정하세요: ${ctx.babies.map((b) => b.name).join(", ")}`);
   }
   const needle = ref.trim();
-  const baby =
-    ctx.babies.find((b) => b.id === needle) ??
-    ctx.babies.find((b) => b.name === needle) ??
-    ctx.babies.find((b) => b.name.includes(needle) || needle.includes(b.name));
-  if (!baby) throw new UserError("BABY_NOT_FOUND", `'${ref}' 아기를 찾을 수 없습니다. 등록된 아기: ${ctx.babies.map((b) => b.name).join(", ")}`);
-  return baby;
+  const names = ctx.babies.map((b) => b.name).join(", ");
+  const exact = ctx.babies.find((b) => b.id === needle) ?? ctx.babies.find((b) => b.name === needle);
+  if (exact) return exact;
+  // "하율이" or "율" still find 하율, but only when exactly one baby matches.
+  const partial = ctx.babies.filter((b) => b.name.includes(needle) || needle.includes(b.name));
+  if (partial.length === 1) return partial[0]!;
+  if (partial.length > 1) throw new UserError("BABY_AMBIGUOUS", `'${ref}'에 해당하는 아기가 여럿입니다: ${partial.map((b) => b.name).join(", ")}`);
+  throw new UserError("BABY_NOT_FOUND", `'${ref}' 아기를 찾을 수 없습니다. 등록된 아기: ${names}`);
 }
 
 // ---------------------------------------------------------------- time
@@ -335,7 +337,7 @@ export async function listRecords(
       and r.at < ((${opts.from}::date + ${opts.days}::int)::timestamp at time zone ${tz})
       ${opts.babyId ? sql`and r.baby_id = ${opts.babyId}` : sql``}
       ${opts.type ? sql`and r.type = ${opts.type}` : sql``}
-    order by r.at desc
+    order by r.at desc, r.created_at desc
     limit ${opts.limit ?? 1000}`;
 }
 
@@ -344,15 +346,15 @@ export async function exportRecords(ctx: FamilyContext, babyId?: string): Promis
   return sql<RecordRow[]>`
     ${recordSelect(ctx.timezone)}
     where r.family_id = ${ctx.familyId} ${babyId ? sql`and r.baby_id = ${babyId}` : sql``}
-    order by r.at`;
+    order by r.at, r.created_at`;
 }
 
 export async function lastRecords(ctx: FamilyContext, babyId: string) {
   const rows = await sql<RecordRow[]>`
     select * from (
-      (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'feeding' order by r.at desc limit 1)
+      (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'feeding' order by r.at desc, r.created_at desc limit 1)
       union all
-      (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'diaper' order by r.at desc limit 1)
+      (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'diaper' order by r.at desc, r.created_at desc limit 1)
     ) x`;
   return {
     feeding: rows.find((r) => r.type === "feeding") ?? null,

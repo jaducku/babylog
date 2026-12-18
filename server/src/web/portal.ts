@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { config } from "../config.js";
-import { ago, COLOR, DIAPER, FEED, SIDE, TEXTURE } from "../format.js";
+import { ago, COLOR, DIAPER, FEED, recordDetail as detail, SIDE, TEXTURE } from "../format.js";
 import {
   exportRecords,
   getFamilyContext,
@@ -11,7 +11,6 @@ import {
   today,
   type DaySummary,
   type FamilyContext,
-  type RecordRow,
 } from "../repo.js";
 import { columnChart } from "./charts.js";
 import { html, type Html } from "./html.js";
@@ -150,21 +149,6 @@ function dayLabel(date: string, todayStr: string): string {
   const wd = "일월화수목금토"[new Date(`${date}T12:00:00Z`).getUTCDay()];
   const rel = date === todayStr ? " 오늘" : date === shiftDate(todayStr, -1) ? " 어제" : "";
   return `${m}월 ${d}일 (${wd})${rel}`;
-}
-
-function detail(r: RecordRow): string {
-  const p: string[] = [];
-  if (r.type === "feeding") {
-    p.push(FEED[r.feed_kind ?? ""] ?? "수유");
-    if (r.side) p.push(SIDE[r.side]!);
-    if (r.amount_ml != null) p.push(`${r.amount_ml}ml`);
-    if (r.duration_min != null) p.push(`${r.duration_min}분`);
-  } else {
-    p.push(DIAPER[r.diaper_kind ?? ""] ?? "기저귀");
-    if (r.stool_color) p.push(COLOR[r.stool_color] ?? r.stool_color);
-    if (r.stool_texture) p.push(TEXTURE[r.stool_texture] ?? r.stool_texture);
-  }
-  return p.join(" · ");
 }
 
 function feedAmounts(s: DaySummary): string {
