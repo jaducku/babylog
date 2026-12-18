@@ -8,6 +8,7 @@ COPY sync/sync.ts .
 RUN bun build --compile --target=bun-linux-x64-baseline sync.ts --outfile kc-sync
 
 FROM ${KC_IMAGE} AS builder
+COPY theme/baby-log /opt/keycloak/themes/baby-log
 ENV KC_DB=postgres \
     KC_HEALTH_ENABLED=true \
     KC_HTTP_RELATIVE_PATH=/

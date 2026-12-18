@@ -1,22 +1,37 @@
+import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import {
-  App,
-  applyDocumentTheme,
-  applyHostFonts,
-  applyHostStyleVariables,
-  type McpUiHostContext,
-} from "@modelcontextprotocol/ext-apps";
-import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  Droplets,
+  Milk,
+  Minus,
+  Plus,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Alert, AlertDescription } from "../../src/components/ui/alert";
+import { Badge } from "../../src/components/ui/badge";
+import { Button } from "../../src/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "../../src/components/ui/card";
+import { Input } from "../../src/components/ui/input";
+import { Label } from "../../src/components/ui/label";
+import { Separator } from "../../src/components/ui/separator";
+import { Tabs, TabsList, TabsTrigger } from "../../src/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "../../src/components/ui/toggle-group";
+import { cn } from "../../src/lib/utils";
 import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, shiftDate } from "./labels";
 import type { Dashboard, DiaperKind, FeedKind, Ready, RecordRow, Side } from "./types";
-import "./style.css";
+import "./index.css";
 
-const app = new App({ name: "Baby Log", version: "0.1.0" }, {}, { autoResize: true });
+const app = new App({ name: "Baby Log", version: "0.2.0" }, {}, { autoResize: true });
 
 function applyContext(ctx: McpUiHostContext) {
   if (ctx.theme) applyDocumentTheme(ctx.theme);
-  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-  if (ctx.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
   // Keep clear of notches and home indicators when the host reports them (mobile, fullscreen).
   const inset = ctx.safeAreaInsets;
   if (inset) {
@@ -52,11 +67,8 @@ function syncModelContext(d: Dashboard) {
   if (!app.getHostCapabilities()?.updateModelContext || actions.length === 0 || !d.family) return;
   const lines = ["사용자가 Baby Log 기록 화면에서 직접 한 일 (이미 저장됨, 다시 기록하지 말 것):", ...actions.map((a) => `- ${a}`)];
   if (d.baby) {
-    lines.push(
-      "",
-      `현재 ${d.baby.name}: 마지막 수유 ${d.last.feeding ? `${d.last.feeding.local_date} ${d.last.feeding.local_time} ${recordText(d.last.feeding)}` : "없음"}, ` +
-        `마지막 기저귀 ${d.last.diaper ? `${d.last.diaper.local_date} ${d.last.diaper.local_time} ${recordText(d.last.diaper)}` : "없음"}`,
-    );
+    const last = (r: RecordRow | null) => (r ? `${r.local_date} ${r.local_time} ${recordText(r)}` : "없음");
+    lines.push("", `현재 ${d.baby.name}: 마지막 수유 ${last(d.last.feeding)}, 마지막 기저귀 ${last(d.last.diaper)}`);
   }
   app.updateModelContext({ content: [{ type: "text", text: lines.join("\n") }] }).catch(() => {});
 }
@@ -68,12 +80,13 @@ let pendingData: Dashboard | null = null;
 app.ontoolresult = (result) => {
   const sc = result.structuredContent as Record<string, unknown> | undefined;
   if (sc && "now" in sc) {
-    const d = result.structuredContent as unknown as Dashboard;
-    pendingData = d;
-    pushData(d);
+    pendingData = sc as unknown as Dashboard;
+    pushData(pendingData);
   }
 };
 app.onhostcontextchanged = applyContext;
+
+type Run = (fn: () => Promise<unknown>, after?: { baby?: string; date?: string }) => Promise<boolean>;
 
 function Root() {
   const [data, setData] = useState<Dashboard | null>(pendingData);
@@ -98,8 +111,8 @@ function Root() {
     syncModelContext(d);
   }
 
-  /** Run a mutation, then refresh. Errors show in a banner. */
-  async function run(fn: () => Promise<unknown>, after: { baby?: string; date?: string } = {}) {
+  /** Run a mutation, then refresh. Errors show in an alert. */
+  const run: Run = async (fn, after = {}) => {
     setBusy(true);
     setError(null);
     try {
@@ -112,18 +125,24 @@ function Root() {
     } finally {
       setBusy(false);
     }
-  }
-
-  if (!data) return <main class="loading muted">불러오는 중…</main>;
+  };
 
   return (
-    <main class={busy ? "busy" : ""}>
-      {error && (
-        <div class="banner" role="alert" onClick={() => setError(null)}>
-          {error}
-        </div>
+    <main
+      className={cn(
+        "mx-auto flex max-w-[480px] flex-col gap-4 px-[calc(1rem+var(--safe-left,0px))] pt-[calc(1rem+var(--safe-top,0px))] pb-[calc(1rem+var(--safe-bottom,0px))] transition-opacity",
+        busy && "pointer-events-none opacity-60",
       )}
-      {data.family ? (
+    >
+      {error && (
+        <Alert variant="destructive" onClick={() => setError(null)}>
+          <AlertCircle />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {!data ? (
+        <p className="text-muted-foreground py-10 text-center text-sm">불러오는 중…</p>
+      ) : data.family ? (
         <Home data={data} run={run} reload={reload} />
       ) : (
         <Setup name={data.me.name} run={run} />
@@ -132,54 +151,85 @@ function Root() {
   );
 }
 
-type Run = (fn: () => Promise<unknown>, after?: { baby?: string; date?: string }) => Promise<boolean>;
-
 // ------------------------------------------------------------------ setup
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-2">
+      <Label>{label}</Label>
+      {children}
+    </div>
+  );
+}
 
 function Setup({ name, run }: { name: string | null; run: Run }) {
   const [babyName, setBabyName] = useState("");
   const [birth, setBirth] = useState("");
   const [code, setCode] = useState("");
   return (
-    <div class="stack">
-      <header class="intro">
-        <h1>Baby Log</h1>
-        <p class="muted">{name ? `${name}님, ` : ""}수유와 기저귀를 가족과 함께 기록해요.</p>
+    <>
+      <header className="grid gap-1 pt-2">
+        <h1 className="text-2xl font-semibold tracking-tight">Baby Log</h1>
+        <p className="text-muted-foreground text-sm">{name ? `${name}님, ` : ""}수유와 기저귀를 가족과 함께 기록해요.</p>
       </header>
 
-      <section class="stack">
-        <h2>새로 시작</h2>
-        <input value={babyName} onInput={(e) => setBabyName(e.currentTarget.value)} placeholder="아기 이름" />
-        <input type="date" value={birth} onInput={(e) => setBirth(e.currentTarget.value)} aria-label="생일 (선택)" />
-        <button
-          class="primary"
-          disabled={!babyName.trim()}
-          onClick={() =>
-            run(() =>
-              call("manage_family", { action: "create", baby_name: babyName.trim(), ...(birth ? { birth_date: birth } : {}) }),
-            )
-          }
-        >
-          시작하기
-        </button>
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>새로 시작</CardTitle>
+          <CardDescription>아기를 등록하면 가족이 만들어져요.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <Field label="아기 이름">
+            <Input className="h-11" value={babyName} onChange={(e) => setBabyName(e.target.value)} placeholder="아기 이름" />
+          </Field>
+          <Field label="생일 (선택)">
+            <Input className="h-11" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} />
+          </Field>
+        </CardContent>
+        <CardFooter>
+          <Button
+            size="xl"
+            className="w-full"
+            disabled={!babyName.trim()}
+            onClick={() =>
+              run(() =>
+                call("manage_family", { action: "create", baby_name: babyName.trim(), ...(birth ? { birth_date: birth } : {}) }),
+              )
+            }
+          >
+            시작하기
+          </Button>
+        </CardFooter>
+      </Card>
 
-      <hr />
-
-      <section class="stack">
-        <h2>초대 코드로 참여</h2>
-        <input
-          class="code"
-          value={code}
-          maxLength={8}
-          onInput={(e) => setCode(e.currentTarget.value.toUpperCase())}
-          placeholder="8자리 코드"
-        />
-        <button disabled={code.trim().length < 8} onClick={() => run(() => call("manage_family", { action: "join", code }))}>
-          참여하기
-        </button>
-      </section>
-    </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>초대 코드로 참여</CardTitle>
+          <CardDescription>가족에게 받은 8자리 코드를 넣으세요.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Input
+            className="h-11 text-center font-mono text-lg tracking-[0.3em] uppercase placeholder:font-sans placeholder:text-base placeholder:tracking-normal"
+            value={code}
+            maxLength={8}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            placeholder="8자리 코드"
+            aria-label="초대 코드"
+          />
+        </CardContent>
+        <CardFooter>
+          <Button
+            size="xl"
+            variant="outline"
+            className="w-full"
+            disabled={code.trim().length < 8}
+            onClick={() => run(() => call("manage_family", { action: "join", code }))}
+          >
+            참여하기
+          </Button>
+        </CardFooter>
+      </Card>
+    </>
   );
 }
 
@@ -187,11 +237,15 @@ function Setup({ name, run }: { name: string | null; run: Run }) {
 
 type Sheet = { mode: "feeding" | "diaper"; edit?: RecordRow } | null;
 
-function summaryLine(s: Ready["summary"]): string {
+function summaryParts(s: Ready["summary"]): string[] {
   const ml = s.formula_ml + s.pumped_ml;
-  const feed = [`수유 ${s.feedings}회`, ml ? `${ml}ml` : "", s.breast_min ? `직수 ${s.breast_min}분` : ""].filter(Boolean);
-  const diaper = `기저귀 ${s.diapers}회${s.dirty ? ` (대변 ${s.dirty})` : ""}`;
-  return `${feed.join(" · ")} · ${diaper}`;
+  return [
+    `수유 ${s.feedings}회`,
+    ...(ml ? [`${ml}ml`] : []),
+    ...(s.breast_min ? [`직수 ${s.breast_min}분`] : []),
+    `기저귀 ${s.diapers}회`,
+    ...(s.dirty ? [`대변 ${s.dirty}`] : []),
+  ];
 }
 
 function Home({ data, run, reload }: { data: Ready; run: Run; reload: (o?: { baby?: string; date?: string }) => Promise<void> }) {
@@ -210,29 +264,39 @@ function Home({ data, run, reload }: { data: Ready; run: Run; reload: (o?: { bab
   if (!baby) return <FamilyPanel data={data} run={run} />;
 
   return (
-    <div class="stack">
-      <header class="bar">
-        <div class="tabs">
-          {babies.map((b) => (
-            <button
-              class={`tab ${b.id === baby.id ? "on" : ""}`}
-              onClick={() => b.id !== baby.id && run(async () => {}, { baby: b.id })}
-            >
-              {b.name}
-            </button>
-          ))}
-        </div>
-        <button class="link" onClick={() => setShowFamily(!showFamily)}>
-          {showFamily ? "닫기" : "가족"}
-        </button>
+    <>
+      <header className="flex min-h-11 items-center justify-between gap-2">
+        {babies.length > 1 ? (
+          <Tabs value={baby.id} onValueChange={(id) => run(async () => {}, { baby: id })}>
+            <TabsList className="h-11">
+              {babies.map((b) => (
+                <TabsTrigger key={b.id} value={b.id} className="px-4 text-[15px]">
+                  {b.name}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        ) : (
+          <h1 className="text-2xl font-semibold tracking-tight">{baby.name}</h1>
+        )}
+        <Button
+          variant={showFamily ? "secondary" : "ghost"}
+          className="h-11"
+          onClick={() => setShowFamily(!showFamily)}
+          aria-expanded={showFamily}
+        >
+          <Users />
+          가족
+        </Button>
       </header>
+      {babies.length > 1 && <h1 className="sr-only">{baby.name}</h1>}
 
       {showFamily && <FamilyPanel data={data} run={run} />}
 
-      <dl class="last">
-        <LastRow label="수유" rec={last.feeding} now={now} />
-        <LastRow label="기저귀" rec={last.diaper} now={now} />
-      </dl>
+      <div className="grid grid-cols-2 gap-3">
+        <LastCard icon={<Milk />} label="마지막 수유" rec={last.feeding} now={now} />
+        <LastCard icon={<Droplets />} label="마지막 기저귀" rec={last.diaper} now={now} />
+      </div>
 
       {sheet ? (
         <RecordForm
@@ -261,99 +325,149 @@ function Home({ data, run, reload }: { data: Ready; run: Run; reload: (o?: { bab
           }
         />
       ) : (
-        <div class="pair">
-          <button class="primary" onClick={() => setSheet({ mode: "feeding" })}>
+        <div className="grid grid-cols-2 gap-3">
+          <Button size="xl" onClick={() => setSheet({ mode: "feeding" })}>
+            <Milk />
             수유 기록
-          </button>
-          <button class="primary" onClick={() => setSheet({ mode: "diaper" })}>
+          </Button>
+          <Button size="xl" onClick={() => setSheet({ mode: "diaper" })}>
+            <Droplets />
             기저귀 기록
-          </button>
+          </Button>
         </div>
       )}
 
-      <section>
-        <nav class="day">
-          <button class="icon" onClick={() => reload({ date: shiftDate(date, -1) })} aria-label="이전 날">
-            ‹
-          </button>
-          <span>{fmtDate(date, today)}</span>
-          <button class="icon" disabled={date >= today} onClick={() => reload({ date: shiftDate(date, 1) })} aria-label="다음 날">
-            ›
-          </button>
-        </nav>
-        <p class="sum muted">{summaryLine(summary)}</p>
-        <ul class="list">
-          {records.length === 0 && <li class="empty muted">기록이 없어요</li>}
-          {records.map((r) => (
-            <li>
-              <button class="row" onClick={() => setSheet({ mode: r.type, edit: r })} aria-label={`${r.local_time} 기록 수정`}>
-                <time>{r.local_time}</time>
-                <span class="what">
-                  <span class="kind">{r.type === "feeding" ? "수유" : "기저귀"}</span> {recordText(r)}
-                  {r.memo && <span class="muted"> · {r.memo}</span>}
-                </span>
-                {shared && r.created_by_name && <span class="by muted">{r.created_by_name}</span>}
-              </button>
-            </li>
+      <Card className="gap-0 py-0">
+        <div className="flex items-center justify-between px-2 pt-2">
+          <Button variant="ghost" size="icon-lg" onClick={() => reload({ date: shiftDate(date, -1) })} aria-label="이전 날">
+            <ChevronLeft className="size-5" />
+          </Button>
+          <span className="text-[15px] font-semibold">{fmtDate(date, today)}</span>
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            disabled={date >= today}
+            onClick={() => reload({ date: shiftDate(date, 1) })}
+            aria-label="다음 날"
+          >
+            <ChevronRight className="size-5" />
+          </Button>
+        </div>
+        <div className="flex flex-wrap justify-center gap-1.5 px-4 pt-1 pb-3">
+          {summaryParts(summary).map((p) => (
+            <Badge key={p} variant="secondary" className="font-normal">
+              {p}
+            </Badge>
           ))}
-        </ul>
-      </section>
-    </div>
+        </div>
+        <Separator />
+        {records.length === 0 ? (
+          <p className="text-muted-foreground py-8 text-center text-sm">기록이 없어요</p>
+        ) : (
+          <ul className="divide-y">
+            {records.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  className="row hover:bg-muted/50 focus-visible:bg-muted/50 flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left outline-none"
+                  onClick={() => setSheet({ mode: r.type, edit: r })}
+                  aria-label={`${r.local_time} 기록 수정`}
+                >
+                  <time className="text-muted-foreground w-11 shrink-0 text-sm tabular-nums">{r.local_time}</time>
+                  <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : <Droplets />}</span>
+                  <span className="min-w-0 flex-1 text-[15px]">
+                    {recordText(r)}
+                    {r.memo && <span className="text-muted-foreground"> · {r.memo}</span>}
+                  </span>
+                  {shared && r.created_by_name && <span className="text-muted-foreground shrink-0 text-xs">{r.created_by_name}</span>}
+                  <ChevronRight className="text-muted-foreground size-4 shrink-0" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </>
   );
 }
 
-function LastRow({ label, rec, now }: { label: string; rec: RecordRow | null; now: number }) {
+function LastCard({ icon, label, rec, now }: { icon: ReactNode; label: string; rec: RecordRow | null; now: number }) {
   return (
-    <div>
-      <dt>{label}</dt>
-      <dd>
-        {rec ? (
-          <>
-            <strong>{ago(rec.at, now)}</strong>
-            <span class="muted">
-              {rec.local_time} · {recordText(rec)}
-            </span>
-          </>
-        ) : (
-          <span class="muted">기록 없음</span>
-        )}
-      </dd>
-    </div>
+    <Card className="gap-1 px-4 py-4">
+      <div className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium [&_svg]:size-3.5">
+        {icon}
+        {label}
+      </div>
+      {rec ? (
+        <>
+          <div className="text-xl font-semibold tracking-tight">{ago(rec.at, now)}</div>
+          <div className="text-muted-foreground text-xs leading-snug">
+            {rec.local_time} · {recordText(rec)}
+          </div>
+        </>
+      ) : (
+        <div className="text-muted-foreground pt-1 text-sm">기록 없음</div>
+      )}
+    </Card>
   );
 }
 
 // ------------------------------------------------------------------ form
 
-function Seg<T extends string>({ value, options, onChange }: { value: T | null; options: Record<T, string>; onChange: (v: T) => void }) {
+function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  allowEmpty = false,
+  label,
+}: {
+  value: T | null;
+  options: Record<T, string>;
+  onChange: (v: T | null) => void;
+  allowEmpty?: boolean;
+  label: string;
+}) {
   return (
-    <div class="seg">
+    <ToggleGroup
+      type="single"
+      aria-label={label}
+      value={value ?? ""}
+      onValueChange={(v) => (v ? onChange(v as T) : allowEmpty && onChange(null))}
+      className="bg-muted w-full gap-[3px] rounded-lg p-[3px]"
+    >
       {(Object.keys(options) as T[]).map((k) => (
-        <button class={value === k ? "on" : ""} onClick={() => onChange(k)} type="button">
+        <ToggleGroupItem
+          key={k}
+          value={k}
+          className="text-muted-foreground data-[state=on]:bg-background data-[state=on]:text-foreground dark:data-[state=on]:bg-input/50 h-10 rounded-md text-[15px] first:rounded-md last:rounded-md hover:bg-transparent data-[state=on]:font-semibold data-[state=on]:shadow-sm"
+        >
           {options[k]}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 
 function Stepper({ value, step, unit, onChange }: { value: number; step: number; unit: string; onChange: (v: number) => void }) {
   return (
-    <div class="stepper">
-      <button type="button" class="icon" onClick={() => onChange(Math.max(0, value - step))} aria-label="줄이기">
-        −
-      </button>
-      <label>
+    <div className="stepper flex items-center justify-between gap-2">
+      <Button type="button" variant="outline" size="icon-lg" className="rounded-full" onClick={() => onChange(Math.max(0, value - step))} aria-label="줄이기">
+        <Minus />
+      </Button>
+      <label className="flex flex-1 items-baseline justify-center gap-1">
         <input
           type="number"
           inputMode="numeric"
           value={value}
-          onInput={(e) => onChange(Math.max(0, Number(e.currentTarget.value) || 0))}
+          onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+          className="w-24 bg-transparent text-right text-4xl font-semibold tracking-tight tabular-nums outline-none"
+          aria-label={unit === "ml" ? "양 (ml)" : "시간 (분)"}
         />
-        <span class="muted">{unit}</span>
+        <span className="text-muted-foreground text-base">{unit}</span>
       </label>
-      <button type="button" class="icon" onClick={() => onChange(value + step)} aria-label="늘리기">
-        +
-      </button>
+      <Button type="button" variant="outline" size="icon-lg" className="rounded-full" onClick={() => onChange(value + step)} aria-label="늘리기">
+        <Plus />
+      </Button>
     </div>
   );
 }
@@ -402,92 +516,96 @@ function RecordForm(props: {
       });
     } else {
       const stool = diaperKind !== "wet";
-      props.onSave({
-        ...base,
-        kind: diaperKind,
-        stool_color: stool ? color : clear,
-        stool_texture: stool ? texture : clear,
-      });
+      props.onSave({ ...base, kind: diaperKind, stool_color: stool ? color : clear, stool_texture: stool ? texture : clear });
     }
   }
 
   return (
-    <section class="sheet stack">
-      <header class="bar">
-        <h2>
+    <Card className="gap-5">
+      <CardHeader>
+        <CardTitle className="text-lg">
           {sheet.mode === "feeding" ? "수유" : "기저귀"} {e ? "수정" : "기록"}
-        </h2>
-        <button class="link" onClick={props.onCancel}>
-          취소
-        </button>
-      </header>
+        </CardTitle>
+        <CardAction>
+          <Button variant="ghost" size="icon-lg" className="-mt-2 -mr-3" onClick={props.onCancel} aria-label="닫기">
+            <X className="size-5" />
+          </Button>
+        </CardAction>
+      </CardHeader>
 
-      {sheet.mode === "feeding" ? (
-        <>
-          <Seg value={feedKind} options={FEED} onChange={setFeedKind} />
-          {feedKind === "breast" && <Seg value={side} options={SIDE} onChange={setSide} />}
-          {feedKind === "breast" ? (
-            <Stepper value={minutes} step={5} unit="분" onChange={setMinutes} />
-          ) : (
-            <Stepper value={ml} step={10} unit="ml" onChange={setMl} />
-          )}
-        </>
-      ) : (
-        <>
-          <Seg value={diaperKind} options={DIAPER} onChange={setDiaperKind} />
-          {diaperKind !== "wet" && (
-            <>
-              <div class="swatches" role="radiogroup" aria-label="대변 색">
-                {Object.entries(COLORS).map(([k, [label, hex]]) => (
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={color === k}
-                    class={color === k ? "on" : ""}
-                    title={label}
-                    aria-label={label}
-                    style={{ background: hex }}
-                    onClick={() => setColor(color === k ? null : k)}
-                  />
-                ))}
-              </div>
-              <p class="swatch-label muted">{color ? COLORS[color as keyof typeof COLORS][0] : "변 색 (선택)"}</p>
-              <Seg value={texture} options={TEXTURES} onChange={(v) => setTexture(texture === v ? null : v)} />
-            </>
-          )}
-        </>
-      )}
+      <CardContent className="grid gap-4">
+        {sheet.mode === "feeding" ? (
+          <>
+            <Segmented label="수유 종류" value={feedKind} options={FEED} onChange={(v) => v && setFeedKind(v)} />
+            {feedKind === "breast" && <Segmented label="방향" value={side} options={SIDE} onChange={setSide} allowEmpty />}
+            {feedKind === "breast" ? (
+              <Stepper value={minutes} step={5} unit="분" onChange={setMinutes} />
+            ) : (
+              <Stepper value={ml} step={10} unit="ml" onChange={setMl} />
+            )}
+          </>
+        ) : (
+          <>
+            <Segmented label="기저귀" value={diaperKind} options={DIAPER} onChange={(v) => v && setDiaperKind(v)} />
+            {diaperKind !== "wet" && (
+              <>
+                <div className="grid gap-2">
+                  <ToggleGroup
+                    type="single"
+                    aria-label="대변 색"
+                    value={color ?? ""}
+                    onValueChange={(v) => setColor(v || null)}
+                    className="swatches w-full justify-between"
+                  >
+                    {Object.entries(COLORS).map(([k, [label, hex]]) => (
+                      <ToggleGroupItem
+                        key={k}
+                        value={k}
+                        aria-label={label}
+                        title={label}
+                        style={{ background: hex }}
+                        className="ring-offset-background data-[state=on]:ring-foreground size-11 min-w-11 flex-none rounded-full border border-black/10 p-0 first:rounded-full last:rounded-full data-[state=on]:ring-2 data-[state=on]:ring-offset-2"
+                      />
+                    ))}
+                  </ToggleGroup>
+                  <p className="swatch-label text-muted-foreground text-center text-xs">
+                    {color ? COLORS[color as keyof typeof COLORS][0] : "변 색 (선택)"}
+                  </p>
+                </div>
+                <Segmented label="변 상태" value={texture as keyof typeof TEXTURES | null} options={TEXTURES} onChange={setTexture} allowEmpty />
+              </>
+            )}
+          </>
+        )}
 
-      <div class="fields">
-        <label class="field">
-          <span class="muted">{recordDate ? `${recordDate.slice(5).replace("-", "/")} 시각` : "시각"}</span>
-          <input type="time" value={time} onInput={(ev) => setTime(ev.currentTarget.value)} />
-        </label>
-        <label class="field">
-          <span class="muted">메모</span>
-          <input value={memo} onInput={(ev) => setMemo(ev.currentTarget.value)} placeholder="선택" />
-        </label>
-      </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={recordDate ? `${recordDate.slice(5).replace("-", "/")} 시각` : "시각"}>
+            <Input className="h-11" type="time" value={time} onChange={(ev) => setTime(ev.target.value)} />
+          </Field>
+          <Field label="메모">
+            <Input className="h-11" value={memo} onChange={(ev) => setMemo(ev.target.value)} placeholder="선택" />
+          </Field>
+        </div>
+      </CardContent>
 
-      <div class="pair">
-        {props.onDelete ? (
-          <button
+      <CardFooter className="gap-3">
+        {props.onDelete && (
+          <Button
             type="button"
-            class={confirmDelete ? "danger" : ""}
+            size="xl"
+            variant={confirmDelete ? "destructive" : "outline"}
+            className="flex-1"
             onClick={() => (confirmDelete ? props.onDelete!() : setConfirmDelete(true))}
           >
+            <Trash2 />
             {confirmDelete ? "정말 삭제" : "삭제"}
-          </button>
-        ) : (
-          <button type="button" onClick={props.onCancel}>
-            취소
-          </button>
+          </Button>
         )}
-        <button type="button" class="primary" onClick={save}>
+        <Button type="button" size="xl" className="flex-1" onClick={save}>
           저장
-        </button>
-      </div>
-    </section>
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }
 
@@ -498,55 +616,70 @@ function FamilyPanel({ data, run }: { data: Ready; run: Run }) {
   const [newBaby, setNewBaby] = useState("");
   const [newBirth, setNewBirth] = useState("");
   return (
-    <section class="sheet stack">
-      <h2>{data.family.name}</h2>
-      <ul class="list plain">
-        {data.family.members.map((m) => (
-          <li>
-            <span class="what">{m.name ?? m.email ?? "?"}</span>
-            <span class="muted">{m.role === "owner" ? "관리자" : "구성원"}</span>
-          </li>
-        ))}
-      </ul>
-      {invite ? (
-        <div class="invite">
-          <strong>{invite.code}</strong>
-          <span class="muted">{invite.expires_at}까지 · 1회용</span>
+    <Card className="gap-5">
+      <CardHeader>
+        <CardTitle className="text-lg">{data.family.name}</CardTitle>
+        <CardDescription>구성원 {data.family.members.length}명 · {data.family.timezone}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-5">
+        <ul className="divide-y rounded-lg border">
+          {data.family.members.map((m, i) => (
+            <li key={i} className="flex min-h-11 items-center justify-between gap-2 px-3 py-2 text-[15px]">
+              <span className="truncate">{m.name ?? m.email ?? "?"}</span>
+              <Badge variant={m.role === "owner" ? "default" : "secondary"}>{m.role === "owner" ? "관리자" : "구성원"}</Badge>
+            </li>
+          ))}
+        </ul>
+
+        {invite ? (
+          <div className="invite bg-muted grid justify-items-center gap-1 rounded-lg p-4">
+            <strong className="font-mono text-2xl font-semibold tracking-[0.3em]">{invite.code}</strong>
+            <span className="text-muted-foreground text-xs">{invite.expires_at}까지 · 1회용</span>
+          </div>
+        ) : (
+          <Button
+            size="xl"
+            variant="outline"
+            onClick={() =>
+              run(async () => setInvite((await call("manage_family", { action: "invite" })) as { code: string; expires_at: string }))
+            }
+          >
+            <UserPlus />
+            초대 코드 만들기
+          </Button>
+        )}
+
+        <Separator />
+
+        <div className="grid gap-3">
+          <h3 className="font-semibold">아기 추가</h3>
+          <Input className="h-11" value={newBaby} onChange={(e) => setNewBaby(e.target.value)} placeholder="이름" aria-label="아기 이름" />
+          <Input className="h-11" type="date" value={newBirth} onChange={(e) => setNewBirth(e.target.value)} aria-label="생일 (선택)" />
+          <Button
+            size="xl"
+            variant="secondary"
+            disabled={!newBaby.trim()}
+            onClick={async () => {
+              const ok = await run(() =>
+                call("manage_family", { action: "add_baby", baby_name: newBaby.trim(), ...(newBirth ? { birth_date: newBirth } : {}) }),
+              );
+              if (ok) {
+                setNewBaby("");
+                setNewBirth("");
+              }
+            }}
+          >
+            추가
+          </Button>
         </div>
-      ) : (
-        <button
-          onClick={() =>
-            run(async () => setInvite((await call("manage_family", { action: "invite" })) as { code: string; expires_at: string }))
-          }
-        >
-          초대 코드 만들기
-        </button>
-      )}
-      <hr />
-      <h2>아기 추가</h2>
-      <input value={newBaby} onInput={(e) => setNewBaby(e.currentTarget.value)} placeholder="이름" />
-      <input type="date" value={newBirth} onInput={(e) => setNewBirth(e.currentTarget.value)} aria-label="생일 (선택)" />
-      <button
-        disabled={!newBaby.trim()}
-        onClick={async () => {
-          const ok = await run(() =>
-            call("manage_family", { action: "add_baby", baby_name: newBaby.trim(), ...(newBirth ? { birth_date: newBirth } : {}) }),
-          );
-          if (ok) {
-            setNewBaby("");
-            setNewBirth("");
-          }
-        }}
-      >
-        추가
-      </button>
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
 // ------------------------------------------------------------------ boot
 
-render(<Root />, document.getElementById("root")!);
+createRoot(document.getElementById("root")!).render(<Root />);
 app
   .connect()
   .then(async () => {

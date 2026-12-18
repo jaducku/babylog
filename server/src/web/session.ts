@@ -75,7 +75,7 @@ export async function loadSession(req: Request, _res: Response, next: NextFuncti
 }
 
 /** GET /login and /signup: start the authorization code flow. */
-export async function startLogin(req: Request, res: Response, mode: "login" | "signup") {
+export async function startLogin(req: Request, res: Response, mode: "login" | "signup" | "password") {
   if (!webLoginEnabled) return void res.status(503).send("Web login is not configured.");
   const state = randomBytes(16).toString("base64url");
   const nonce = randomBytes(16).toString("base64url");
@@ -92,6 +92,8 @@ export async function startLogin(req: Request, res: Response, mode: "login" | "s
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     code_challenge_method: "S256",
     ui_locales: "ko",
+    // Application-initiated action: Keycloak asks for the new password in our login theme.
+    ...(mode === "password" ? { kc_action: "UPDATE_PASSWORD" } : {}),
   }).toString();
   res.redirect(url.toString());
 }

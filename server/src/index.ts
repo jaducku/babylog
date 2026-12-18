@@ -6,7 +6,7 @@ import { config } from "./config.js";
 import { migrate, sql } from "./db.js";
 import { createMcpServer } from "./mcp.js";
 import { admin } from "./web/admin.js";
-import { SITE_CSS, SITE_JS } from "./web/layout.js";
+import { SITE_JS, siteCss } from "./web/layout.js";
 import { portal } from "./web/portal.js";
 import { finishLogin, loadSession, logout, startLogin } from "./web/session.js";
 
@@ -122,11 +122,15 @@ const webHeaders = (_req: Request, res: Response, next: () => void) => {
 };
 const web = express.Router();
 web.use(webHeaders);
-web.get("/static/site.css", (_req, res) => void res.type("text/css").set("Cache-Control", "public, max-age=3600").send(SITE_CSS));
+web.get("/static/site.css", (_req, res) => void res.type("text/css").set("Cache-Control", "public, max-age=3600").send(siteCss()));
 web.get("/static/site.js", (_req, res) => void res.type("text/javascript").set("Cache-Control", "public, max-age=3600").send(SITE_JS));
 web.use(loadSession);
 web.get("/login", (req, res) => startLogin(req, res, "login"));
 web.get("/signup", (req, res) => startLogin(req, res, "signup"));
+web.get("/account/password", (req, res) => {
+  if (!req.session) return void res.redirect("/login?next=/app");
+  return startLogin(req, res, "password");
+});
 web.get("/auth/callback", finishLogin);
 web.post("/logout", logout);
 web.use((_req, res, next) => {

@@ -58,41 +58,41 @@ try {
   await shot(page, "1-setup");
   await app.fill("input[placeholder='아기 이름']", "하율");
   await app.click("button:has-text('시작하기')");
-  await app.waitForSelector("button.tab.on:has-text('하율')");
+  await app.waitForSelector("h1:has-text('하율')");
   check(true, "family created from the setup screen");
 
   // formula 120 (defaults)
   await app.click("button:has-text('수유 기록')");
-  await app.click(".seg button:has-text('분유')");
+  await app.click("[role=radio]:has-text('분유')");
   await app.click("button:has-text('저장')");
-  await app.waitForSelector(".list .row:has-text('분유 · 120ml')");
+  await app.waitForSelector("button.row:has-text('분유 · 120ml')");
   check(true, "formula feeding saved with default 120ml");
 
   // breast, left, 15 min
   await app.click("button:has-text('수유 기록')");
-  await app.click(".seg button:has-text('직수')");
-  await app.click(".seg button:has-text('왼쪽')");
+  await app.click("[role=radio]:has-text('직수')");
+  await app.click("[role=radio]:has-text('왼쪽')");
   await shot(page, "2-feed-form");
   await app.click("button:has-text('저장')");
-  await app.waitForSelector(".list .row:has-text('직수 · 왼쪽 · 15분')");
+  await app.waitForSelector("button.row:has-text('직수 · 왼쪽 · 15분')");
   check(true, "breast feeding saved");
 
   // next feeding starts from the last one, other side
   await app.click("button:has-text('수유 기록')");
-  check(await app.locator(".seg button.on:has-text('직수')").count(), "new feeding form defaults to the last kind");
-  check(await app.locator(".seg button.on:has-text('오른쪽')").count(), "new feeding form switches to the other breast");
-  await app.click("button.link:has-text('취소')");
+  check(await app.locator("[role=radio][data-state=on]:has-text('직수')").count(), "new feeding form defaults to the last kind");
+  check(await app.locator("[role=radio][data-state=on]:has-text('오른쪽')").count(), "new feeding form switches to the other breast");
+  await app.click("button[aria-label='닫기']");
 
   // diaper with color
   await app.click("button:has-text('기저귀 기록')");
-  await app.click(".seg button:has-text('둘 다')");
-  await app.click(".swatches button[aria-label='노랑']");
+  await app.click("[role=radio]:has-text('둘 다')");
+  await app.click(".swatches [aria-label='노랑']");
   check(await app.locator(".swatch-label:has-text('노랑')").count(), "selected stool color is named");
-  await app.click(".seg button:has-text('보통')");
+  await app.click("[role=radio]:has-text('보통')");
   await app.fill("input[placeholder='선택']", "양 많음");
   await shot(page, "3-diaper-form");
   await app.click("button:has-text('저장')");
-  await app.waitForSelector(".list .row:has-text('양 많음')");
+  await app.waitForSelector("button.row:has-text('양 많음')");
   check(true, "diaper with color, texture and memo saved");
   await shot(page, "4-home");
 
@@ -100,19 +100,19 @@ try {
   check(ctx.includes("기록했습니다") && ctx.includes("다시 기록하지 말 것"), "Claude is told what was recorded in the screen");
 
   // edit then delete the formula record
-  await app.click(".list .row:has-text('분유 · 120ml')");
+  await app.click("button.row:has-text('분유 · 120ml')");
   await app.click(".stepper button[aria-label='늘리기']");
   await app.click("button:has-text('저장')");
-  await app.waitForSelector(".list .row:has-text('분유 · 130ml')");
+  await app.waitForSelector("button.row:has-text('분유 · 130ml')");
   check(true, "record edited");
-  await app.click(".list .row:has-text('분유 · 130ml')");
+  await app.click("button.row:has-text('분유 · 130ml')");
   await app.click("button:has-text('삭제')");
   await app.click("button:has-text('정말 삭제')");
-  await app.waitForSelector(".list .row:has-text('분유')", { state: "detached" });
+  await app.waitForSelector("button.row:has-text('분유')", { state: "detached" });
   check((await modelContext(page)).includes("삭제했습니다"), "record deleted and Claude told");
 
   // family panel and invite
-  await app.click("button.link:has-text('가족')");
+  await app.click("button:has-text('가족')");
   await app.click("button:has-text('초대 코드 만들기')");
   await app.waitForSelector(".invite strong");
   check(/^[A-Z0-9]{8}$/.test((await app.textContent(".invite strong"))!.trim()), "invite code shown");
@@ -127,7 +127,7 @@ try {
 
   if (SHOTS) {
     const dark = await open("dark");
-    await dark.app.waitForSelector(".list");
+    await dark.app.waitForSelector("button.row");
     await shot(dark.page, "6-home-dark");
   }
   console.log("\nui smoke passed");

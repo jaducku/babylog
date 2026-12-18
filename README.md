@@ -26,8 +26,8 @@ Claude (커스텀 커넥터)
 
 | 폴더 | 내용 |
 |---|---|
-| `server/` | Node/TypeScript MCP 서버. `src/` 서버, `ui/` MCP App 화면(Preact, 단일 HTML로 번들) |
-| `keycloak/` | Keycloak 이미지. `baby-log-realm.json`은 첫 부팅 시드, `sync/sync.ts`(kc-sync)가 매 시작 시 렐름 설정을 맞춘다 |
+| `server/` | Node/TypeScript MCP 서버. `src/` 서버, `ui/` MCP App 화면(React, 단일 HTML로 번들) |
+| `keycloak/` | Keycloak 이미지. `baby-log-realm.json`은 첫 부팅 시드, `sync/sync.ts`(kc-sync)가 매 시작 시 렐름 설정을 맞춘다. `theme/baby-log`은 로그인 화면 테마 |
 | `docker-compose.yml` | 로컬 개발용 Postgres + Keycloak |
 
 ## 기능
@@ -55,6 +55,20 @@ MCP 도구 (모델이 쓰는 것):
 - 계정 1개는 가족 1개에 속한다. 초대 코드(8자, 7일, 1회용)로 배우자·조부모가 합류해 같은 기록을 본다.
 - 시각은 가족 시간대(기본 `Asia/Seoul`) 기준. `at`은 `HH:MM` 또는 ISO 8601.
 
+## 화면 디자인
+
+세 화면 모두 shadcn/ui 컴포넌트와 zinc 테마를 쓴다. 테마 토큰(라이트/다크)은 `server/src/components/theme.css` 하나에 있다.
+
+| 화면 | 구현 | 스타일 빌드 |
+|---|---|---|
+| MCP App (`server/ui`) | React + shadcn 컴포넌트(`server/src/components/ui`), Radix | Vite + `@tailwindcss/vite`, 단일 HTML |
+| 포털·운영 콘솔 (`server/src/web/*.tsx`) | 같은 컴포넌트를 서버에서 `renderToStaticMarkup`으로 그린다(클라이언트 React 없음, CSP `script-src 'self'`) | `npm run build:css` → `dist/web/site.css` |
+| Keycloak 로그인 (`keycloak/theme/baby-log/login`) | FreeMarker 템플릿(부모 테마 `base`), 클래스는 `server/src/kc/login.css` | `npm run build:kc-css` → 테마의 `resources/css/login.css`(커밋한다) |
+
+shadcn 컴포넌트는 레지스트리 없이 `server/src/components/ui`에 직접 둔다. 다크 모드는 MCP 호스트의 `data-theme` 또는
+브라우저의 `prefers-color-scheme`을 따른다. 테마 CSS를 바꾸면 `npm run build:kc-css`로 로그인 테마 CSS도 다시 만들어
+커밋한다(CI가 확인한다). 로그인 테마는 kc-sync가 렐름 `loginTheme`으로 지정하고, 계정 콘솔은 기본 테마를 쓴다.
+
 ## 로컬 개발
 
 ```bash
@@ -70,7 +84,7 @@ npm run smoke:ui                     # 390px 화면에서 MCP App 흐름(시작�
 ```
 
 `smoke:ui`는 `scripts/ui-harness/`의 최소 MCP Apps 호스트로 화면을 띄운다. `SHOTS=<폴더>`를 주면 화면을 저장한다.
-GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 타입 검사와 빌드를 돌린다. 스모크 테스트는 로컬 스택이 필요해 CI에 넣지 않았다.
+GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 타입 검사와 빌드를 돌리고, 커밋된 로그인 테마 CSS가 소스와 같은지 확인한다. 스모크 테스트는 로컬 스택이 필요해 CI에 넣지 않았다.
 
 웹 포털은 http://localhost:3000 에서 열린다.
 
@@ -91,8 +105,8 @@ GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 �
 운영자 지정: Keycloak 관리 콘솔 → 렐름 `baby-log` → Users → 해당 사용자 → Role mapping → `admin` 부여 후 다시 로그인.
 역할 회수는 세션 만료(최대 12시간) 뒤에 반영된다.
 
-렐름 JSON은 **처음 부팅할 때만** 임포트된다. 그 뒤의 렐름 변경(설정, 클라이언트 스코프, 동적 등록 정책, `admin` 역할,
-포털 클라이언트)은 `keycloak/sync/sync.ts`에 적고, Keycloak이 뜰 때마다 kc-sync가 적용한다. kc-sync는
+렐름 JSON은 **처음 부팅할 때만** 임포트된다. 그 뒤의 렐름 변경(설정·로그인 테마, 사용자 프로필, 클라이언트 스코프, 동적 등록 정책,
+`admin` 역할, 포털 클라이언트)은 `keycloak/sync/sync.ts`에 적고, Keycloak이 뜰 때마다 kc-sync가 적용한다. kc-sync는
 `KC_SYNC_CLIENT_ID`/`KC_SYNC_CLIENT_SECRET`(master 렐름 서비스 계정)이 있으면 그것으로, 없으면 부트스트랩 관리자 계정으로
 로그인한다. 포털 클라이언트는 `PORTAL_URL`, `PORTAL_CLIENT_SECRET`이 있을 때만 만든다.
 
@@ -101,7 +115,7 @@ GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 �
 - 도구 호출마다 `tool_calls`에 시각·사용자 id·도구·결과(`ok`/`user_error`/`rejected`/`server_error`)·오류 코드·소요 시간·클라이언트만
   남긴다. 인자, 결과, 오류 메시지는 남기지 않는다. 90일 지나면 지운다.
 - 운영자 조회는 DB 역할 `babylog_operator`로 실행한다. 이 역할은 `tool_calls`와 집계 뷰(`operator_users`, `operator_daily`,
-  `operator_totals`)만 읽을 수 있고, 기록·아기·가족·사용자 테이블은 DB가 거부한다. 운영 콘솔(`server/src/web/admin.ts`)의
+  `operator_totals`)만 읽을 수 있고, 기록·아기·가족·사용자 테이블은 DB가 거부한다. 운영 콘솔(`server/src/web/admin.tsx`)의
   모든 조회는 `asOperator()`를 거친다. 사용자 id는 앞 8자리만 보이고, 이름·이메일은 표시하지 않는다.
 
 ## Claude에 연결

@@ -1,0 +1,195 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Response } from "express";
+import { Baby, Check, Copy } from "lucide-react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Button } from "../components/ui/button.js";
+import { cn } from "../lib/utils.js";
+import type { Session } from "./session.js";
+
+/** Tailwind build of site.css (npm run build:css), shipped as dist/web/site.css. */
+const CSS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "web", "site.css");
+let css: string | null = null;
+export function siteCss(): string {
+  css ??= readFileSync(CSS_FILE, "utf8");
+  return css;
+}
+
+export const SITE_JS = `document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-copy]");
+  if (!b) return;
+  navigator.clipboard.writeText(b.dataset.copy).then(() => {
+    b.dataset.copied = "true";
+    setTimeout(() => delete b.dataset.copied, 1500);
+  });
+});`;
+
+export interface PageProps {
+  title: string;
+  session?: Session;
+  /** "admin" pages get the wide layout and the console nav. */
+  area?: "site" | "app" | "admin";
+  nav?: ReactNode;
+  children: ReactNode;
+}
+
+export function send(res: Response, page: ReactNode, status = 200) {
+  res.status(status).type("html").send("<!doctype html>" + renderToStaticMarkup(page));
+}
+
+export function container(area: PageProps["area"]) {
+  return cn("mx-auto w-full px-4 sm:px-6", area === "admin" ? "max-w-6xl" : "max-w-5xl");
+}
+
+export function Page({ title, session, area = "site", nav, children }: PageProps) {
+  return (
+    <html lang="ko">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="color-scheme" content="light dark" />
+        <title>{`${title} · Baby Log`}</title>
+        <link rel="stylesheet" href="/static/site.css" />
+        <script src="/static/site.js" defer />
+      </head>
+      <body className="min-h-dvh">
+        <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
+          <div className={cn(container(area), "flex h-14 items-center justify-between gap-4")}>
+            <a href={session ? "/app" : "/"} className="flex items-center gap-2 font-semibold">
+              <span className="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-md">
+                <Baby className="size-4" />
+              </span>
+              Baby Log
+              {area === "admin" && <span className="text-muted-foreground font-normal">운영</span>}
+            </a>
+            <nav className="flex items-center gap-1">
+              {session?.admin && area !== "admin" && (
+                <Button asChild variant="ghost" size="sm">
+                  <a href="/admin">운영 콘솔</a>
+                </Button>
+              )}
+              {area === "admin" && (
+                <Button asChild variant="ghost" size="sm">
+                  <a href="/app">내 기록</a>
+                </Button>
+              )}
+              {session ? (
+                <form method="post" action="/logout">
+                  <Button variant="ghost" size="sm" type="submit">
+                    로그아웃
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <Button asChild variant="ghost" size="sm">
+                    <a href="/login">로그인</a>
+                  </Button>
+                  <Button asChild size="sm">
+                    <a href="/signup">회원가입</a>
+                  </Button>
+                </>
+              )}
+            </nav>
+          </div>
+          {nav && <div className={container(area)}>{nav}</div>}
+        </header>
+        <main className={cn(container(area), "py-8 sm:py-10")}>{children}</main>
+        <footer className="border-t">
+          <div className={cn(container(area), "text-muted-foreground flex flex-wrap gap-x-6 gap-y-2 py-6 text-sm")}>
+            <a className="hover:text-foreground" href="/connect">
+              Claude 연결 방법
+            </a>
+            <a className="hover:text-foreground" href="/privacy">
+              개인정보 처리방침
+            </a>
+            <a className="hover:text-foreground" href="/terms">
+              이용약관
+            </a>
+          </div>
+        </footer>
+      </body>
+    </html>
+  );
+}
+
+/** Links styled as shadcn Tabs (a server-rendered page has no client-side tabs). */
+export function LinkTabs({ items, className }: { items: { href: string; label: string; active: boolean }[]; className?: string }) {
+  return (
+    <nav className={cn("bg-muted text-muted-foreground inline-flex h-9 w-fit max-w-full items-center overflow-x-auto rounded-lg p-[3px]", className)}>
+      {items.map((t) => (
+        <a
+          key={t.href}
+          href={t.href}
+          aria-current={t.active ? "page" : undefined}
+          className={cn(
+            "inline-flex h-[calc(100%-1px)] items-center justify-center rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-[color,box-shadow]",
+            t.active ? "bg-background text-foreground dark:border-input dark:bg-input/30 shadow-sm" : "hover:text-foreground",
+          )}
+        >
+          {t.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/** Underlined section nav under the header (admin console). */
+export function SubNav({ items }: { items: { href: string; label: string; active?: boolean; external?: boolean }[] }) {
+  return (
+    <nav className="-mb-px flex gap-4 overflow-x-auto text-sm">
+      {items.map((t) => (
+        <a
+          key={t.href}
+          href={t.href}
+          {...(t.external ? { target: "_blank", rel: "noopener" } : {})}
+          aria-current={t.active ? "page" : undefined}
+          className={cn(
+            "border-b-2 py-3 whitespace-nowrap transition-colors",
+            t.active ? "border-foreground text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent",
+          )}
+        >
+          {t.label}
+          {t.external ? " ↗" : ""}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+export function CopyField({ value }: { value: string }) {
+  return (
+    <div className="bg-muted flex items-center gap-2 rounded-lg border p-1.5 pl-3">
+      <code className="min-w-0 flex-1 overflow-x-auto font-mono text-sm whitespace-nowrap">{value}</code>
+      <Button variant="outline" size="sm" type="button" data-copy={value} className="group">
+        <Copy className="group-data-[copied]:hidden" />
+        <Check className="hidden group-data-[copied]:block" />
+        <span className="group-data-[copied]:hidden">복사</span>
+        <span className="hidden group-data-[copied]:inline">복사됨</span>
+      </Button>
+    </div>
+  );
+}
+
+export function PageHeader({ title, description, children }: { title: ReactNode; description?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="grid gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+        {description && <p className="text-muted-foreground text-sm">{description}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "bad" }) {
+  return (
+    <div className="bg-card text-card-foreground grid gap-1 rounded-xl border p-4 shadow-sm sm:p-5">
+      <div className="text-muted-foreground text-xs font-medium sm:text-sm">{label}</div>
+      <div className={cn("text-2xl font-semibold tracking-tight tabular-nums", tone === "bad" && "text-destructive")}>{value}</div>
+      {hint && <div className="text-muted-foreground text-xs">{hint}</div>}
+    </div>
+  );
+}

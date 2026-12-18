@@ -22,3 +22,5 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - name: Keycloak theme CSS is up to date
+        run: npm run build:kc-css && git diff --exit-code -- ../keycloak/theme

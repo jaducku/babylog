@@ -60,6 +60,8 @@ async function api<T = any>(method: string, path: string, body?: unknown): Promi
 
 const REALM_SETTINGS = {
   displayName: "Baby Log",
+  // keycloak/theme/baby-log: the shadcn zinc login pages. The account console keeps the stock theme.
+  loginTheme: "baby-log",
   registrationAllowed: true,
   registrationEmailAsUsername: true,
   loginWithEmailAllowed: true,
@@ -84,6 +86,17 @@ async function syncRealm() {
   if (!realm) throw new Error(`realm ${REALM} does not exist (it is imported on first boot)`);
   await api("PUT", "", REALM_SETTINGS);
   log("realm settings");
+}
+
+// One name field: the "name" claim becomes the member name the family sees. Last name stays, but optional
+// (the login theme leaves it off the sign-up form).
+async function syncUserProfile() {
+  const profile = await api<{ attributes: { name: string; required?: unknown }[] }>("GET", "/users/profile");
+  const last = profile.attributes.find((a) => a.name === "lastName");
+  if (!last?.required) return;
+  delete last.required;
+  await api("PUT", "/users/profile", profile);
+  log("user profile (last name optional)");
 }
 
 async function syncMcpScope() {
@@ -189,6 +202,7 @@ try {
   await waitForKeycloak();
   token = await adminToken();
   await syncRealm();
+  await syncUserProfile();
   await syncMcpScope();
   await syncRegistrationPolicies();
   await syncRoles();

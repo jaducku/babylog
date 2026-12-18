@@ -45,6 +45,8 @@ check((await text(page)).includes("회원가입"), "landing page offers sign-up"
 check((await text(page)).includes(`${BASE}/mcp`), "landing page shows the connector URL");
 await page.click("a[href='/signup']");
 await page.waitForSelector("#kc-register-form");
+check(await page.locator("link[href$='/css/login.css']").count(), "Keycloak serves the baby-log login theme");
+check(!(await page.locator("#lastName").count()), "sign-up asks for one name field");
 await page.fill("#email", email);
 await page.fill("#password", password);
 await page.fill("#password-confirm", password);
@@ -69,7 +71,7 @@ let body = await text(page);
 check(body.includes("하율"), "report shows the baby");
 check(body.includes("양 많음"), "report lists today's records with memo");
 check(body.includes("140ml"), "report reflects the edited amount");
-check((await page.locator(".chart svg .bar").count()) > 0, "report draws the charts");
+check((await page.locator("svg path.fill-chart-1").count()) > 0, "report draws the charts");
 const csv = await page.request.get(`${BASE}/app/export.csv`);
 const csvText = await csv.text();
 check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
@@ -115,6 +117,14 @@ await page.goto(`${BASE}/admin/calls?outcome=user_error`);
 check((await text(page)).includes("FUTURE_TIME"), "call history shows the error code");
 await page.goto(`${BASE}/admin/tools`);
 check((await text(page)).includes("log_feeding"), "tool stats list the tools");
+
+await page.setViewportSize({ width: 390, height: 844 });
+for (const path of ["/", "/connect", "/app", "/admin", "/admin/tools", "/admin/calls", "/admin/users"]) {
+  await page.goto(`${BASE}${path}`);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(over <= 0, `${path} has no horizontal overflow at 390px`);
+}
+await page.setViewportSize({ width: 1280, height: 720 });
 
 for (const [name, path] of [["landing", "/"], ["report", "/app"], ["admin", "/admin"], ["calls", "/admin/calls"]] as const) {
   if (!process.env.SHOTS) break;

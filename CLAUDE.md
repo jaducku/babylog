@@ -24,5 +24,7 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 - 인증은 Keycloak(렐름 `baby-log`)이 맡고, MCP 서버는 JWT의 `iss`와 `aud`(= `PUBLIC_URL/mcp`)만 검증한다.
 - Keycloak 렐름 변경은 `keycloak/sync/sync.ts`에 넣는다(매 시작 시 적용). `baby-log-realm.json`은 첫 부팅 시드일 뿐이다.
 - DB 스키마 변경은 `server/src/db.ts`의 `migrations` 배열 끝에 새 항목을 추가한다. 기존 항목은 고치지 않는다.
+- 화면은 shadcn/ui(zinc 테마)로 만든다. 컴포넌트는 `server/src/components/ui`, 테마 토큰은 `server/src/components/theme.css` 하나를
+  MCP App·포털·콘솔·Keycloak 로그인 테마가 같이 쓴다. 테마나 로그인 템플릿 클래스를 바꾸면 `npm run build:kc-css` 결과를 커밋한다.
 - 화면은 모바일 퍼스트: 390px 폭에서 먼저 확인하고, 누르는 요소는 44px 이상, 입력 글자는 16px 이상으로 둔다.
 - 변경 후 `npm run typecheck`, 가능하면 로컬 스택에서 `npm run smoke`(MCP), `npm run smoke:ui`(MCP App), `npm run smoke:web`(포털·콘솔)으로 확인한다.
