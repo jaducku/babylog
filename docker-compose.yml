@@ -24,6 +24,9 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       MCP_RESOURCE_URL: http://localhost:3000/mcp
+      # Web portal login client (kc-sync creates it). Must match server/.env.
+      PORTAL_URL: http://localhost:3000
+      PORTAL_CLIENT_SECRET: local-portal-secret-change-me
     ports: ["8180:8180"]
     depends_on: [postgres]
 

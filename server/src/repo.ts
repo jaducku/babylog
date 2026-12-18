@@ -325,7 +325,7 @@ export async function deleteRecord(ctx: FamilyContext, id: string): Promise<Reco
 
 export async function listRecords(
   ctx: FamilyContext,
-  opts: { babyId?: string; from: string; days: number; type?: "feeding" | "diaper" },
+  opts: { babyId?: string; from: string; days: number; type?: "feeding" | "diaper"; limit?: number },
 ): Promise<RecordRow[]> {
   const tz = ctx.timezone;
   return sql<RecordRow[]>`
@@ -336,7 +336,15 @@ export async function listRecords(
       ${opts.babyId ? sql`and r.baby_id = ${opts.babyId}` : sql``}
       ${opts.type ? sql`and r.type = ${opts.type}` : sql``}
     order by r.at desc
-    limit 1000`;
+    limit ${opts.limit ?? 1000}`;
+}
+
+/** Every record of the family, oldest first (CSV export). */
+export async function exportRecords(ctx: FamilyContext, babyId?: string): Promise<RecordRow[]> {
+  return sql<RecordRow[]>`
+    ${recordSelect(ctx.timezone)}
+    where r.family_id = ${ctx.familyId} ${babyId ? sql`and r.baby_id = ${babyId}` : sql``}
+    order by r.at`;
 }
 
 export async function lastRecords(ctx: FamilyContext, babyId: string) {

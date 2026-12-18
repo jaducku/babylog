@@ -1,7 +1,8 @@
 # Baby Log
 
-아기 수유·기저귀 기록을 가족이 함께 남기는 **MCP 전용 SaaS**. 별도 웹/앱 화면 없이 Claude 같은 MCP 클라이언트에
-커넥터로 연결해서 말로 기록하고, 화면은 MCP App(대화 안에 뜨는 UI)으로만 제공한다.
+아기 수유·기저귀 기록을 가족이 함께 남기는 **MCP 전용 SaaS**. Claude 같은 MCP 클라이언트에 커넥터로 연결해서
+말로 기록하고, 기록 화면은 MCP App(대화 안에 뜨는 UI)으로 제공한다. 웹은 기록을 입력하지 않는다: 서비스 소개·가입과
+보기 전용 리포트(사용자 포털), 운영자용 관측 화면(어드민 콘솔)만 있다.
 
 ## 구성
 
@@ -12,7 +13,16 @@ Claude (커스텀 커넥터)
   │  Bearer JWT
   └──────────────► server/     MCP 서버 (Streamable HTTP, /mcp) + MCP App UI
                         └────► Postgres (가족·아기·기록)
+
+브라우저 ──► server/  /  /app  /admin   (Keycloak 로그인 → httpOnly 세션 쿠키, 토큰은 서버에만)
 ```
+
+| 경로 | 내용 |
+|---|---|
+| `/` | 서비스 소개, 회원가입·로그인, 커넥터 주소 |
+| `/connect`, `/privacy`, `/terms` | 연결 방법, 개인정보 처리방침, 이용약관 |
+| `/app` | 내 가족 리포트(보기 전용): 마지막 수유·기저귀, 7/30일 그래프와 일별 표, 날짜별 기록, CSV 내보내기 |
+| `/admin` | 운영 콘솔(렐름 역할 `admin`만): 대시보드, 도구별 통계·오류 코드, 호출 이력, 사용자 활동 |
 
 | 폴더 | 내용 |
 |---|---|
@@ -48,7 +58,10 @@ npm install
 npm run build:ui                     # MCP App 화면 번들 (dist/ui/index.html)
 npm run dev                          # MCP 서버 :3000/mcp
 npm run smoke                        # 회원가입 → 동의 → 토큰 → 도구 호출까지 전체 흐름 점검 (Playwright)
+npm run smoke:web                    # 포털 가입 → 리포트·CSV → admin 역할 부여 → 운영 콘솔에 사용자 데이터가 없는지 점검
 ```
+
+웹 포털은 http://localhost:3000 에서 열린다.
 
 ## 배포 (Railway, 프로젝트 `baby-log`)
 
@@ -59,7 +72,13 @@ npm run smoke                        # 회원가입 → 동의 → 토큰 → �
 | `Postgres` | Railway Postgres | – |
 | `Postgres-Keycloak` | Railway Postgres | – |
 | `keycloak` | 이 리포, Root Directory `keycloak` | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`(공개 URL), `KC_HTTP_PORT=8080`, `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`, `MCP_RESOURCE_URL`(= 서버 공개 URL + `/mcp`) |
-| `server` | 이 리포, Root Directory `server` | `DATABASE_URL`, `PUBLIC_URL`(서버 공개 URL), `OIDC_ISSUER`(= Keycloak 공개 URL + `/realms/baby-log`) |
+| `server` | 이 리포, Root Directory `server` | `DATABASE_URL`, `PUBLIC_URL`(서버 공개 URL), `OIDC_ISSUER`(= Keycloak 공개 URL + `/realms/baby-log`), `PORTAL_CLIENT_SECRET`, `SESSION_SECRET`(32자 이상) |
+
+웹 로그인은 `keycloak`의 `PORTAL_URL`(= 서버 공개 URL)·`PORTAL_CLIENT_SECRET`과 `server`의 같은 `PORTAL_CLIENT_SECRET`으로 켠다.
+`server`에서 선택: `CONTACT_EMAIL`(개인정보 처리방침에 표시), `ADMIN_LOGS_URL`(운영 콘솔의 서버 로그 링크).
+
+운영자 지정: Keycloak 관리 콘솔 → 렐름 `baby-log` → Users → 해당 사용자 → Role mapping → `admin` 부여 후 다시 로그인.
+역할 회수는 세션 만료(최대 12시간) 뒤에 반영된다.
 
 렐름 JSON은 **처음 부팅할 때만** 임포트된다. 그 뒤의 렐름 변경(설정, 클라이언트 스코프, 동적 등록 정책, `admin` 역할,
 포털 클라이언트)은 `keycloak/sync/sync.ts`에 적고, Keycloak이 뜰 때마다 kc-sync가 적용한다. kc-sync는
@@ -71,7 +90,8 @@ npm run smoke                        # 회원가입 → 동의 → 토큰 → �
 - 도구 호출마다 `tool_calls`에 시각·사용자 id·도구·결과(`ok`/`user_error`/`rejected`/`server_error`)·오류 코드·소요 시간·클라이언트만
   남긴다. 인자, 결과, 오류 메시지는 남기지 않는다. 90일 지나면 지운다.
 - 운영자 조회는 DB 역할 `babylog_operator`로 실행한다. 이 역할은 `tool_calls`와 집계 뷰(`operator_users`, `operator_daily`,
-  `operator_totals`)만 읽을 수 있고, 기록·아기·가족·사용자 테이블은 DB가 거부한다.
+  `operator_totals`)만 읽을 수 있고, 기록·아기·가족·사용자 테이블은 DB가 거부한다. 운영 콘솔(`server/src/web/admin.ts`)의
+  모든 조회는 `asOperator()`를 거친다. 사용자 id는 앞 8자리만 보이고, 이름·이메일은 표시하지 않는다.
 
 ## Claude에 연결
 

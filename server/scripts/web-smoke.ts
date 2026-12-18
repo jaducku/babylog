@@ -1,0 +1,132 @@
+/**
+ * Smoke test of the web portal and admin console against a running local stack.
+ *
+ *   npx tsx scripts/web-smoke.ts
+ *
+ * 1. Sign up through the portal → empty report, admin console refused.
+ * 2. Run scripts/smoke.ts as the same user (creates a family and records over MCP).
+ * 3. Report shows the records; CSV export works.
+ * 4. Grant the realm role `admin` (Keycloak admin API), log in again → every admin page
+ *    renders and none of them contains the baby's name, the memo or the user's email.
+ *
+ * Env: BASE (http://localhost:3000), KC_URL (http://localhost:8180), KC_ADMIN / KC_ADMIN_PASSWORD (admin/admin).
+ */
+import { execFileSync } from "node:child_process";
+import { chromium, type Page } from "playwright";
+
+const BASE = process.env.BASE ?? "http://localhost:3000";
+const KC = process.env.KC_URL ?? "http://localhost:8180";
+const email = `web-${Date.now()}@example.com`;
+const password = "Smoke-test-123!";
+
+function check(cond: unknown, what: string) {
+  if (!cond) throw new Error(`FAIL: ${what}`);
+  console.log(`ok - ${what}`);
+}
+
+async function text(page: Page) {
+  return page.locator("body").innerText();
+}
+
+async function keycloakLogin(page: Page) {
+  await page.waitForSelector("#kc-form-login");
+  await page.fill("#username", email);
+  await page.fill("#password", password);
+  await page.click("[type=submit]");
+  await page.waitForURL((u) => u.toString().startsWith(BASE));
+}
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ locale: "ko-KR" });
+
+// 1. sign up
+await page.goto(BASE);
+check((await text(page)).includes("회원가입"), "landing page offers sign-up");
+check((await text(page)).includes(`${BASE}/mcp`), "landing page shows the connector URL");
+await page.click("a[href='/signup']");
+await page.waitForSelector("#kc-register-form");
+await page.fill("#email", email);
+await page.fill("#password", password);
+await page.fill("#password-confirm", password);
+if (await page.locator("#firstName").count()) await page.fill("#firstName", "웹");
+if (await page.locator("#lastName").count()) await page.fill("#lastName", "테스트");
+await page.click("[type=submit]");
+await page.waitForURL(`${BASE}/app`);
+check((await text(page)).includes("아직 기록이 없어요"), "new account sees the empty report");
+const forbidden = await page.goto(`${BASE}/admin`);
+check(forbidden?.status() === 403, "admin console refused without the admin role");
+
+// 2. records over MCP as the same user
+execFileSync("npx", ["tsx", "scripts/smoke.ts", email, password], {
+  env: { ...process.env, LOGIN: "1", MCP_URL: `${BASE}/mcp` },
+  stdio: ["ignore", "ignore", "inherit"],
+});
+console.log("ok - MCP smoke created a family and records");
+
+// 3. report
+await page.goto(`${BASE}/app`);
+let body = await text(page);
+check(body.includes("하율"), "report shows the baby");
+check(body.includes("양 많음"), "report lists today's records with memo");
+check(body.includes("140ml"), "report reflects the edited amount");
+check((await page.locator(".chart svg .bar").count()) > 0, "report draws the charts");
+const csv = await page.request.get(`${BASE}/app/export.csv`);
+const csvText = await csv.text();
+check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
+const anon = await (await fetch(`${BASE}/app/export.csv`, { redirect: "manual" })).status;
+check(anon === 302, "CSV export needs a session");
+
+// 4. admin
+const tok = await (
+  await fetch(`${KC}/realms/master/protocol/openid-connect/token`, {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "password",
+      client_id: "admin-cli",
+      username: process.env.KC_ADMIN ?? "admin",
+      password: process.env.KC_ADMIN_PASSWORD ?? "admin",
+    }),
+  })
+).json();
+const kc = (path: string, init: RequestInit = {}) =>
+  fetch(`${KC}/admin/realms/baby-log${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${tok.access_token}`, "content-type": "application/json" },
+  });
+const [kcUser] = await (await kc(`/users?email=${encodeURIComponent(email)}&exact=true`)).json();
+const role = await (await kc("/roles/admin")).json();
+check((await kc(`/users/${kcUser.id}/role-mappings/realm`, { method: "POST", body: JSON.stringify([role]) })).ok, "granted admin role");
+
+await page.click("button:has-text('로그아웃')");
+await page.waitForURL(`${BASE}/`);
+check((await text(page)).includes("로그인"), "logged out");
+await page.goto(`${BASE}/admin`);
+await keycloakLogin(page);
+check(page.url() === `${BASE}/admin`, "login returns to the admin console");
+
+for (const path of ["/admin", "/admin/tools", "/admin/tools?range=30d", "/admin/calls", "/admin/calls?outcome=user_error", "/admin/users"]) {
+  const res = await page.goto(`${BASE}${path}`);
+  body = await text(page);
+  check(res?.status() === 200, `${path} renders`);
+  const html = await page.content();
+  check(!/하율|양 많음|example\.com|스모크|테스트/.test(html), `${path} shows no user data`);
+}
+await page.goto(`${BASE}/admin/calls?outcome=user_error`);
+check((await text(page)).includes("FUTURE_TIME"), "call history shows the error code");
+await page.goto(`${BASE}/admin/tools`);
+check((await text(page)).includes("log_feeding"), "tool stats list the tools");
+
+for (const [name, path] of [["landing", "/"], ["report", "/app"], ["admin", "/admin"], ["calls", "/admin/calls"]] as const) {
+  if (!process.env.SHOTS) break;
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [w, h, tag] of [[390, 844, "m"], [1280, 900, "d"]] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto(`${BASE}${path}`);
+      await page.screenshot({ path: `${process.env.SHOTS}/web-${tag}-${scheme}-${name}.png`, fullPage: true });
+    }
+  }
+}
+
+await browser.close();
+console.log("\nweb smoke passed");

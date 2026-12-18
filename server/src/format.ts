@@ -1,12 +1,12 @@
 import type { DaySummary, RecordRow } from "./repo.js";
 
-const FEED: Record<string, string> = { breast: "모유(직수)", formula: "분유", pumped: "유축 모유" };
-const SIDE: Record<string, string> = { left: "왼쪽", right: "오른쪽", both: "양쪽" };
-const DIAPER: Record<string, string> = { wet: "소변", dirty: "대변", both: "소변+대변" };
-const COLOR: Record<string, string> = {
+export const FEED: Record<string, string> = { breast: "모유(직수)", formula: "분유", pumped: "유축 모유" };
+export const SIDE: Record<string, string> = { left: "왼쪽", right: "오른쪽", both: "양쪽" };
+export const DIAPER: Record<string, string> = { wet: "소변", dirty: "대변", both: "소변+대변" };
+export const COLOR: Record<string, string> = {
   yellow: "노랑", green: "초록", brown: "갈색", black: "검정", red: "빨강", white: "흰색", other: "기타",
 };
-const TEXTURE: Record<string, string> = { watery: "물변", loose: "묽음", soft: "보통", formed: "된변", hard: "딱딱함" };
+export const TEXTURE: Record<string, string> = { watery: "물변", loose: "묽음", soft: "보통", formed: "된변", hard: "딱딱함" };
 
 export function describeRecord(r: RecordRow): string {
   const parts: string[] = [];
