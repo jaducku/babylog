@@ -20,11 +20,14 @@ app.use((req, res, next) => {
   next();
 });
 
+const SCOPES = ["baby-log", "profile", "email"];
 const resourceMetadataUrl = `${config.publicUrl}/.well-known/oauth-protected-resource/mcp`;
 const protectedResource = {
   resource: config.resourceUrl,
   authorization_servers: [config.issuer],
-  scopes_supported: ["openid", "baby-log"],
+  // Claude registers its client with exactly these scopes. Keycloak's DCR policy
+  // rejects "openid" (not a client scope); profile/email put name and email in the token.
+  scopes_supported: SCOPES,
   bearer_methods_supported: ["header"],
   resource_name: "Baby Log",
 };
@@ -51,7 +54,7 @@ function challenge(res: Response, error?: "invalid_token") {
   const params = [
     ...(error ? [`error="${error}"`, `error_description="The access token is invalid or expired"`] : []),
     `resource_metadata="${resourceMetadataUrl}"`,
-    `scope="openid baby-log"`,
+    `scope="${SCOPES.join(" ")}"`,
   ];
   res
     .status(401)

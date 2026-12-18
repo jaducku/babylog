@@ -39,6 +39,8 @@ async function getToken(): Promise<string> {
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
+      // Claude sends the scopes the resource advertises; Keycloak's DCR policy checks them.
+      scope: prm.scopes_supported.join(" "),
     }),
   });
   if (!reg.ok) throw new Error(`DCR failed: ${reg.status} ${await reg.text()}`);
