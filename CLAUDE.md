@@ -16,8 +16,12 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 
 ## 개발 메모
 
-- 화면은 MCP App(`server/ui`)으로만 제공한다. 별도 웹 페이지를 만들지 않는다.
+- 기록 입력·수정은 MCP(도구와 MCP App `server/ui`)로만 한다. 웹은 사용자 포털(보기 전용 리포트)과 운영자 어드민 콘솔만 제공한다.
+- **운영자는 사용자 데이터를 볼 수 없다.** 어드민 기능은 `asOperator()`(DB 역할 `babylog_operator`)로만 조회하고,
+  이 역할에는 `tool_calls`와 `operator_*` 뷰 외의 권한을 주지 않는다. 호출 이력·서버 로그에는 도구 인자, 결과,
+  오류 메시지를 남기지 않는다(오류는 `UserError`의 `code`만). 로그는 `logError()`로 남긴다.
 - 도구는 적게 유지한다. 새 기능은 기존 도구의 인자/액션으로 먼저 넣을 수 있는지 본다.
 - 인증은 Keycloak(렐름 `baby-log`)이 맡고, MCP 서버는 JWT의 `iss`와 `aud`(= `PUBLIC_URL/mcp`)만 검증한다.
+- Keycloak 렐름 변경은 `keycloak/sync/sync.ts`에 넣는다(매 시작 시 적용). `baby-log-realm.json`은 첫 부팅 시드일 뿐이다.
 - DB 스키마 변경은 `server/src/db.ts`의 `migrations` 배열 끝에 새 항목을 추가한다. 기존 항목은 고치지 않는다.
 - 변경 후 `npm run typecheck`, 가능하면 로컬 스택에서 `npm run smoke`로 확인한다.

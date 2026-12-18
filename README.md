@@ -17,7 +17,7 @@ Claude (커스텀 커넥터)
 | 폴더 | 내용 |
 |---|---|
 | `server/` | Node/TypeScript MCP 서버. `src/` 서버, `ui/` MCP App 화면(Preact, 단일 HTML로 번들) |
-| `keycloak/` | Keycloak 이미지와 `baby-log` 렐름 설정 (첫 부팅 때 자동 임포트) |
+| `keycloak/` | Keycloak 이미지. `baby-log-realm.json`은 첫 부팅 시드, `sync/sync.ts`(kc-sync)가 매 시작 시 렐름 설정을 맞춘다 |
 | `docker-compose.yml` | 로컬 개발용 Postgres + Keycloak |
 
 ## 기능
@@ -61,8 +61,17 @@ npm run smoke                        # 회원가입 → 동의 → 토큰 → �
 | `keycloak` | 이 리포, Root Directory `keycloak` | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`(공개 URL), `KC_HTTP_PORT=8080`, `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`, `MCP_RESOURCE_URL`(= 서버 공개 URL + `/mcp`) |
 | `server` | 이 리포, Root Directory `server` | `DATABASE_URL`, `PUBLIC_URL`(서버 공개 URL), `OIDC_ISSUER`(= Keycloak 공개 URL + `/realms/baby-log`) |
 
-렐름은 **처음 부팅할 때만** 임포트된다. 이후 `keycloak/baby-log-realm.json`을 바꿔도 이미 있는 렐름에는
-반영되지 않으므로, 운영 중 변경은 Keycloak 관리 콘솔(`/admin`)에서 하고 필요하면 JSON도 같이 고친다.
+렐름 JSON은 **처음 부팅할 때만** 임포트된다. 그 뒤의 렐름 변경(설정, 클라이언트 스코프, 동적 등록 정책, `admin` 역할,
+포털 클라이언트)은 `keycloak/sync/sync.ts`에 적고, Keycloak이 뜰 때마다 kc-sync가 적용한다. kc-sync는
+`KC_SYNC_CLIENT_ID`/`KC_SYNC_CLIENT_SECRET`(master 렐름 서비스 계정)이 있으면 그것으로, 없으면 부트스트랩 관리자 계정으로
+로그인한다. 포털 클라이언트는 `PORTAL_URL`, `PORTAL_CLIENT_SECRET`이 있을 때만 만든다.
+
+## 운영 관측과 데이터 접근
+
+- 도구 호출마다 `tool_calls`에 시각·사용자 id·도구·결과(`ok`/`user_error`/`rejected`/`server_error`)·오류 코드·소요 시간·클라이언트만
+  남긴다. 인자, 결과, 오류 메시지는 남기지 않는다. 90일 지나면 지운다.
+- 운영자 조회는 DB 역할 `babylog_operator`로 실행한다. 이 역할은 `tool_calls`와 집계 뷰(`operator_users`, `operator_daily`,
+  `operator_totals`)만 읽을 수 있고, 기록·아기·가족·사용자 테이블은 DB가 거부한다.
 
 ## Claude에 연결
 

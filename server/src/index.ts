@@ -1,5 +1,6 @@
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import express, { type Request, type Response } from "express";
+import { CallAudit, clientName, logError, startRetention } from "./audit.js";
 import { AuthError, userFromToken, verifyToken } from "./auth.js";
 import { config } from "./config.js";
 import { migrate, sql } from "./db.js";
@@ -74,8 +75,17 @@ async function handleMcp(req: Request, res: Response) {
     throw err;
   }
 
+  // Audit tool calls (metadata only). Calls the SDK rejects before our handler runs
+  // (bad arguments, unknown tool) are recorded as "rejected" once the response is sent.
+  const message = Array.isArray(req.body) ? req.body[0] : req.body;
+  const audit =
+    message?.method === "tools/call" && typeof message.params?.name === "string"
+      ? new CallAudit(user.id, message.params.name, clientName(req.headers["user-agent"]))
+      : null;
+  res.on("finish", () => audit?.record("rejected", "INVALID_REQUEST"));
+
   // Stateless: a fresh server bound to this user for every request.
-  const server = createMcpServer(user);
+  const server = createMcpServer(user, audit);
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     transport.close().catch(() => {});
@@ -87,7 +97,7 @@ async function handleMcp(req: Request, res: Response) {
 
 app.post("/mcp", (req, res) => {
   handleMcp(req, res).catch((err) => {
-    console.error("MCP error", err);
+    logError("mcp request", err);
     if (!res.headersSent) {
       res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
     }
@@ -99,6 +109,7 @@ app.all("/mcp", (_req, res) => {
 });
 
 await migrate();
+startRetention();
 const httpServer = app.listen(config.port, () => {
   console.log(`baby-log MCP server on :${config.port} (resource ${config.resourceUrl}, issuer ${config.issuer})`);
 });

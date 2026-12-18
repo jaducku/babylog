@@ -39,10 +39,11 @@ export async function userFromToken(payload: JWTPayload): Promise<User> {
         ? payload.preferred_username
         : email;
   const [user] = await sql<User[]>`
-    insert into users (sub, email, name) values (${payload.sub!}, ${email}, ${name})
+    insert into users (sub, email, name, last_seen_at) values (${payload.sub!}, ${email}, ${name}, now())
     on conflict (sub) do update set
       email = coalesce(excluded.email, users.email),
-      name = coalesce(excluded.name, users.name)
+      name = coalesce(excluded.name, users.name),
+      last_seen_at = now()
     returning id, sub, email, name`;
   return user!;
 }

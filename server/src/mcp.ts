@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { type CallAudit, logError } from "./audit.js";
 import type { User } from "./auth.js";
 import { ago, describeRecord, describeSummary } from "./format.js";
 import * as repo from "./repo.js";
@@ -21,20 +22,6 @@ function ok(text: string, structuredContent?: Record<string, unknown>): CallTool
   return { content: [{ type: "text", text }], ...(structuredContent ? { structuredContent } : {}) };
 }
 
-/** Run a handler, turning domain errors into tool errors the model can read. */
-function guard<A>(fn: (args: A) => Promise<CallToolResult>) {
-  return async (args: A): Promise<CallToolResult> => {
-    try {
-      return await fn(args);
-    } catch (err) {
-      if (err instanceof repo.UserError) {
-        return { isError: true, content: [{ type: "text", text: err.message }] };
-      }
-      console.error(err);
-      return { isError: true, content: [{ type: "text", text: "서버 오류가 발생했습니다. 잠시 후 다시 시도하세요." }] };
-    }
-  };
-}
 
 async function dashboard(user: User, babyRef?: string, date?: string) {
   const ctx = await repo.getFamilyContext(user);
@@ -67,7 +54,26 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   };
 }
 
-export function createMcpServer(user: User): McpServer {
+export function createMcpServer(user: User, audit: CallAudit | null = null): McpServer {
+  /** Run a handler, turning domain errors into tool errors the model can read, and audit the outcome. */
+  function guard<A>(fn: (args: A) => Promise<CallToolResult>) {
+    return async (args: A): Promise<CallToolResult> => {
+      try {
+        const result = await fn(args);
+        audit?.record("ok");
+        return result;
+      } catch (err) {
+        if (err instanceof repo.UserError) {
+          audit?.record("user_error", err.code);
+          return { isError: true, content: [{ type: "text", text: err.message }] };
+        }
+        audit?.record("server_error", "INTERNAL");
+        logError(`tool ${audit?.tool ?? "?"}`, err);
+        return { isError: true, content: [{ type: "text", text: "서버 오류가 발생했습니다. 잠시 후 다시 시도하세요." }] };
+      }
+    };
+  }
+
   const server = new McpServer(
     { name: "baby-log", version: "0.1.0" },
     {
@@ -240,7 +246,7 @@ export function createMcpServer(user: User): McpServer {
       };
       if (a.kind !== undefined) {
         const allowed: readonly string[] = current.type === "feeding" ? repo.FEED_KINDS : repo.DIAPER_KINDS;
-        if (!allowed.includes(a.kind)) throw new repo.UserError(`kind 는 ${allowed.join("/")} 중 하나여야 합니다.`);
+        if (!allowed.includes(a.kind)) throw new repo.UserError("BAD_KIND", `kind 는 ${allowed.join("/")} 중 하나여야 합니다.`);
         if (current.type === "feeding") patch.feed_kind = a.kind as repo.FeedingInput["feed_kind"];
         else patch.diaper_kind = a.kind as repo.DiaperInput["diaper_kind"];
       }
@@ -285,14 +291,14 @@ export function createMcpServer(user: User): McpServer {
           );
         }
         case "create": {
-          if (!a.baby_name) throw new repo.UserError("baby_name 이 필요합니다.");
+          if (!a.baby_name) throw new repo.UserError("MISSING_ARG", "baby_name 이 필요합니다.");
           const ctx = await repo.createFamily(user, {
             familyName: a.family_name, babyName: a.baby_name, birthDate: a.birth_date, timezone: a.timezone,
           });
           return ok(`'${ctx.familyName}' 가족을 만들고 ${ctx.babies[0]!.name}을(를) 등록했습니다.`, { babies: ctx.babies });
         }
         case "add_baby": {
-          if (!a.baby_name) throw new repo.UserError("baby_name 이 필요합니다.");
+          if (!a.baby_name) throw new repo.UserError("MISSING_ARG", "baby_name 이 필요합니다.");
           const ctx = await repo.requireFamily(user);
           const baby = await repo.addBaby(ctx, a.baby_name, a.birth_date);
           return ok(`${baby.name}을(를) 등록했습니다.`, { baby });
@@ -311,7 +317,7 @@ export function createMcpServer(user: User): McpServer {
           );
         }
         case "join": {
-          if (!a.code) throw new repo.UserError("code 가 필요합니다.");
+          if (!a.code) throw new repo.UserError("MISSING_ARG", "code 가 필요합니다.");
           const ctx = await repo.joinFamily(user, a.code);
           return ok(`'${ctx.familyName}' 가족에 참여했습니다. 아기: ${ctx.babies.map((b) => b.name).join(", ")}`, {
             babies: ctx.babies,

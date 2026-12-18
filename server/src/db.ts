@@ -64,7 +64,73 @@ const migrations: string[] = [
   create index records_baby_at on records (baby_id, at desc);
   create index records_family_at on records (family_id, at desc);
   `,
+  // 2: operator observability. Tool calls are logged without arguments or results,
+  // and the operator role can read only this table and aggregate views, never user data.
+  `
+  alter table users add column last_seen_at timestamptz;
+  create table tool_calls (
+    id bigserial primary key,
+    at timestamptz not null default now(),
+    user_id uuid references users(id) on delete set null,
+    tool text not null,
+    outcome text not null check (outcome in ('ok', 'user_error', 'rejected', 'server_error')),
+    error_code text,
+    duration_ms integer not null,
+    client text
+  );
+  create index tool_calls_at on tool_calls (at desc);
+  create index tool_calls_tool_at on tool_calls (tool, at desc);
+  create index tool_calls_user_at on tool_calls (user_id, at desc);
+
+  do $$ begin
+    if not exists (select from pg_roles where rolname = 'babylog_operator') then
+      create role babylog_operator nologin;
+    end if;
+  end $$;
+  revoke all on all tables in schema public from babylog_operator;
+  grant usage on schema public to babylog_operator;
+  grant select on tool_calls to babylog_operator;
+
+  -- Accounts as the operator sees them: ids and activity, no names or family data.
+  create view operator_users as
+    select u.id, u.created_at, u.last_seen_at, (m.user_id is not null) as in_family
+    from users u left join family_members m on m.user_id = u.id;
+
+  -- Service-wide daily totals (counts only).
+  create view operator_daily as
+    with days as (
+      select generate_series((now() at time zone 'Asia/Seoul')::date - 89,
+                             (now() at time zone 'Asia/Seoul')::date, interval '1 day')::date as day
+    )
+    select d.day,
+      (select count(*) from users where (created_at at time zone 'Asia/Seoul')::date = d.day) as signups,
+      (select count(distinct user_id) from tool_calls where (at at time zone 'Asia/Seoul')::date = d.day) as active_users,
+      (select count(*) from records where (created_at at time zone 'Asia/Seoul')::date = d.day) as records_created,
+      (select count(*) from tool_calls where (at at time zone 'Asia/Seoul')::date = d.day) as tool_calls,
+      (select count(*) from tool_calls where (at at time zone 'Asia/Seoul')::date = d.day and outcome = 'server_error') as server_errors
+    from days d;
+
+  create view operator_totals as
+    select (select count(*) from users) as users,
+           (select count(*) from families) as families,
+           (select count(*) from babies) as babies,
+           (select count(*) from records) as records;
+
+  grant select on operator_users, operator_daily, operator_totals to babylog_operator;
+  `,
 ];
+
+/**
+ * Run queries as the operator: inside a transaction switched to the restricted
+ * `babylog_operator` role, so the database itself refuses any read of user data.
+ */
+export function asOperator<T>(fn: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
+  return sql.begin(async (tx) => {
+    await tx`set local role babylog_operator`;
+    await tx`set local transaction read only`;
+    return fn(tx);
+  }) as Promise<T>;
+}
 
 export async function migrate(): Promise<void> {
   await sql`create table if not exists schema_migrations (version int primary key, applied_at timestamptz not null default now())`;

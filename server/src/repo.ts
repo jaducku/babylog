@@ -2,7 +2,15 @@ import { randomBytes } from "node:crypto";
 import { sql } from "./db.js";
 import type { User } from "./auth.js";
 
-export class UserError extends Error {}
+/** An error the caller can fix. `code` is what gets logged; `message` (which may contain user data) never is. */
+export class UserError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 export interface Baby {
   id: string;
@@ -60,7 +68,7 @@ export async function getFamilyContext(user: User): Promise<FamilyContext | null
 export async function requireFamily(user: User): Promise<FamilyContext> {
   const ctx = await getFamilyContext(user);
   if (!ctx) {
-    throw new UserError(
+    throw new UserError("NO_FAMILY", 
       "아직 가족이 없습니다. manage_family 의 create(새로 시작) 또는 join(초대 코드로 참여)을 먼저 하세요.",
     );
   }
@@ -80,9 +88,9 @@ export async function createFamily(
   user: User,
   input: { familyName?: string; babyName: string; birthDate?: string; timezone?: string },
 ): Promise<FamilyContext> {
-  if (await getFamilyContext(user)) throw new UserError("이미 가족에 속해 있습니다.");
+  if (await getFamilyContext(user)) throw new UserError("ALREADY_IN_FAMILY", "이미 가족에 속해 있습니다.");
   const tz = input.timezone ?? "Asia/Seoul";
-  if (!validTimezone(tz)) throw new UserError(`알 수 없는 시간대입니다: ${tz}`);
+  if (!validTimezone(tz)) throw new UserError("BAD_TIMEZONE", `알 수 없는 시간대입니다: ${tz}`);
   const familyName = input.familyName?.trim() || `${input.babyName.trim()}네`;
   await sql.begin(async (tx) => {
     const [fam] = await tx<{ id: string }[]>`
@@ -135,13 +143,13 @@ export async function createInvite(ctx: FamilyContext, user: User): Promise<{ co
 
 export async function joinFamily(user: User, rawCode: string): Promise<FamilyContext> {
   if (await getFamilyContext(user)) {
-    throw new UserError("이미 가족에 속해 있습니다. 다른 가족에 참여하려면 먼저 leave 하세요.");
+    throw new UserError("ALREADY_IN_FAMILY", "이미 가족에 속해 있습니다. 다른 가족에 참여하려면 먼저 leave 하세요.");
   }
   const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   await sql.begin(async (tx) => {
     const [invite] = await tx<{ family_id: string }[]>`
       delete from invites where code = ${code} and expires_at > now() returning family_id`;
-    if (!invite) throw new UserError("초대 코드가 없거나 만료되었습니다.");
+    if (!invite) throw new UserError("INVITE_INVALID", "초대 코드가 없거나 만료되었습니다.");
     await tx`insert into family_members (family_id, user_id, role) values (${invite.family_id}, ${user.id}, 'member')`;
   });
   return (await getFamilyContext(user))!;
@@ -164,17 +172,17 @@ export async function leaveFamily(user: User, ctx: FamilyContext): Promise<{ fam
 }
 
 export function resolveBaby(ctx: FamilyContext, ref?: string): Baby {
-  if (ctx.babies.length === 0) throw new UserError("등록된 아기가 없습니다. manage_family add_baby 로 추가하세요.");
+  if (ctx.babies.length === 0) throw new UserError("NO_BABY", "등록된 아기가 없습니다. manage_family add_baby 로 추가하세요.");
   if (!ref) {
     if (ctx.babies.length === 1) return ctx.babies[0]!;
-    throw new UserError(`아기가 여러 명입니다. baby 를 지정하세요: ${ctx.babies.map((b) => b.name).join(", ")}`);
+    throw new UserError("BABY_AMBIGUOUS", `아기가 여러 명입니다. baby 를 지정하세요: ${ctx.babies.map((b) => b.name).join(", ")}`);
   }
   const needle = ref.trim();
   const baby =
     ctx.babies.find((b) => b.id === needle) ??
     ctx.babies.find((b) => b.name === needle) ??
     ctx.babies.find((b) => b.name.includes(needle) || needle.includes(b.name));
-  if (!baby) throw new UserError(`'${ref}' 아기를 찾을 수 없습니다. 등록된 아기: ${ctx.babies.map((b) => b.name).join(", ")}`);
+  if (!baby) throw new UserError("BABY_NOT_FOUND", `'${ref}' 아기를 찾을 수 없습니다. 등록된 아기: ${ctx.babies.map((b) => b.name).join(", ")}`);
   return baby;
 }
 
@@ -200,11 +208,11 @@ async function resolveTime(at: string | undefined, tz: string): Promise<Date> {
   } else if (/^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(:\d{2})?$/.test(s)) {
     rows = await sql<{ t: Date }[]>`select (${s.replace(" ", "T")}::timestamp at time zone ${tz}) as t`;
   } else {
-    throw new UserError(`시간 형식을 알 수 없습니다: '${at}'. 'HH:MM' 또는 ISO 8601 을 쓰세요.`);
+    throw new UserError("BAD_TIME", `시간 형식을 알 수 없습니다: '${at}'. 'HH:MM' 또는 ISO 8601 을 쓰세요.`);
   }
   const t = rows[0]!.t;
-  if (Number.isNaN(t.getTime())) throw new UserError(`잘못된 시간입니다: '${at}'`);
-  if (t.getTime() > Date.now() + 10 * 60_000) throw new UserError("미래 시각은 기록할 수 없습니다.");
+  if (Number.isNaN(t.getTime())) throw new UserError("BAD_TIME", `잘못된 시간입니다: '${at}'`);
+  if (t.getTime() > Date.now() + 10 * 60_000) throw new UserError("FUTURE_TIME", "미래 시각은 기록할 수 없습니다.");
   return t;
 }
 
@@ -242,9 +250,9 @@ function recordSelect(tz: string) {
 }
 
 export async function getRecord(ctx: FamilyContext, id: string): Promise<RecordRow> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new UserError("기록 id 형식이 올바르지 않습니다.");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new UserError("BAD_RECORD_ID", "기록 id 형식이 올바르지 않습니다.");
   const [row] = await sql<RecordRow[]>`${recordSelect(ctx.timezone)} where r.id = ${id} and r.family_id = ${ctx.familyId}`;
-  if (!row) throw new UserError("해당 기록을 찾을 수 없습니다.");
+  if (!row) throw new UserError("RECORD_NOT_FOUND", "해당 기록을 찾을 수 없습니다.");
   return row;
 }
 
@@ -301,7 +309,7 @@ export async function updateRecord(ctx: FamilyContext, id: string, patch: Record
   }
   const other = current.type === "feeding" ? diaperKeys : feedKeys;
   if (other.some((k) => patch[k] !== undefined && patch[k] !== null)) {
-    throw new UserError(`${current.type === "feeding" ? "수유" : "기저귀"} 기록에는 해당 항목을 쓸 수 없습니다.`);
+    throw new UserError("FIELD_MISMATCH", `${current.type === "feeding" ? "수유" : "기저귀"} 기록에는 해당 항목을 쓸 수 없습니다.`);
   }
   if (Object.keys(set).length === 0) return current;
   set.updated_at = new Date();
