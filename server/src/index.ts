@@ -1,0 +1,104 @@
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import express, { type Request, type Response } from "express";
+import { AuthError, userFromToken, verifyToken } from "./auth.js";
+import { config } from "./config.js";
+import { migrate, sql } from "./db.js";
+import { createMcpServer } from "./mcp.js";
+
+const app = express();
+app.set("trust proxy", true);
+app.disable("x-powered-by");
+app.use(express.json({ limit: "1mb" }));
+
+// Let browser-based MCP clients read the auth challenge.
+app.use((req, res, next) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version");
+  res.setHeader("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Session-Id");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  if (req.method === "OPTIONS") return void res.sendStatus(204);
+  next();
+});
+
+const resourceMetadataUrl = `${config.publicUrl}/.well-known/oauth-protected-resource/mcp`;
+const protectedResource = {
+  resource: config.resourceUrl,
+  authorization_servers: [config.issuer],
+  scopes_supported: ["openid", "baby-log"],
+  bearer_methods_supported: ["header"],
+  resource_name: "Baby Log",
+};
+// RFC 9728: path-inserted form for /mcp, plus the root form some clients try.
+app.get(["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"], (_req, res) => {
+  res.json(protectedResource);
+});
+
+app.get("/health", async (_req, res) => {
+  try {
+    await sql`select 1`;
+    res.json({ ok: true });
+  } catch {
+    res.status(503).json({ ok: false });
+  }
+});
+
+app.get("/", (_req, res) => {
+  res.type("text/plain").send(`Baby Log MCP server. Add ${config.resourceUrl} as a custom connector.`);
+});
+
+function challenge(res: Response, error?: "invalid_token") {
+  // RFC 6750 §3.1: no error code when the request simply carried no token.
+  const params = [
+    ...(error ? [`error="${error}"`, `error_description="The access token is invalid or expired"`] : []),
+    `resource_metadata="${resourceMetadataUrl}"`,
+    `scope="openid baby-log"`,
+  ];
+  res
+    .status(401)
+    .set("WWW-Authenticate", `Bearer ${params.join(", ")}`)
+    .json({ error: error ?? "unauthorized", error_description: error ? "The access token is invalid or expired" : "Authorization required" });
+}
+
+async function handleMcp(req: Request, res: Response) {
+  const header = req.headers.authorization;
+  if (!header?.startsWith("Bearer ")) return challenge(res);
+
+  let user;
+  try {
+    user = await userFromToken(await verifyToken(header.slice(7)));
+  } catch (err) {
+    if (err instanceof AuthError) return challenge(res, "invalid_token");
+    throw err;
+  }
+
+  // Stateless: a fresh server bound to this user for every request.
+  const server = createMcpServer(user);
+  const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on("close", () => {
+    transport.close().catch(() => {});
+    server.close().catch(() => {});
+  });
+  await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+}
+
+app.post("/mcp", (req, res) => {
+  handleMcp(req, res).catch((err) => {
+    console.error("MCP error", err);
+    if (!res.headersSent) {
+      res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
+    }
+  });
+});
+// Stateless server: no SSE stream or session to resume or delete.
+app.all("/mcp", (_req, res) => {
+  res.status(405).set("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
+});
+
+await migrate();
+const httpServer = app.listen(config.port, () => {
+  console.log(`baby-log MCP server on :${config.port} (resource ${config.resourceUrl}, issuer ${config.issuer})`);
+});
+const shutdown = () => httpServer.close(() => sql.end().then(() => process.exit(0)));
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

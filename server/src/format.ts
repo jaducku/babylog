@@ -1,0 +1,43 @@
+import type { DaySummary, RecordRow } from "./repo.js";
+
+const FEED: Record<string, string> = { breast: "모유(직수)", formula: "분유", pumped: "유축 모유" };
+const SIDE: Record<string, string> = { left: "왼쪽", right: "오른쪽", both: "양쪽" };
+const DIAPER: Record<string, string> = { wet: "소변", dirty: "대변", both: "소변+대변" };
+const COLOR: Record<string, string> = {
+  yellow: "노랑", green: "초록", brown: "갈색", black: "검정", red: "빨강", white: "흰색", other: "기타",
+};
+const TEXTURE: Record<string, string> = { watery: "물변", loose: "묽음", soft: "보통", formed: "된변", hard: "딱딱함" };
+
+export function describeRecord(r: RecordRow): string {
+  const parts: string[] = [];
+  if (r.type === "feeding") {
+    parts.push(FEED[r.feed_kind ?? ""] ?? "수유");
+    if (r.side) parts.push(SIDE[r.side]!);
+    if (r.amount_ml != null) parts.push(`${r.amount_ml}ml`);
+    if (r.duration_min != null) parts.push(`${r.duration_min}분`);
+  } else {
+    parts.push(`기저귀 ${DIAPER[r.diaper_kind ?? ""] ?? ""}`.trim());
+    if (r.stool_color) parts.push(COLOR[r.stool_color] ?? r.stool_color);
+    if (r.stool_texture) parts.push(TEXTURE[r.stool_texture] ?? r.stool_texture);
+  }
+  const memo = r.memo ? ` "${r.memo}"` : "";
+  return `${r.local_date} ${r.local_time} [${r.baby_name}] ${parts.join(" · ")}${memo} (id: ${r.id})`;
+}
+
+export function describeSummary(s: DaySummary): string {
+  const feed: string[] = [`수유 ${s.feedings}회`];
+  if (s.formula_ml) feed.push(`분유 ${s.formula_ml}ml`);
+  if (s.pumped_ml) feed.push(`유축 ${s.pumped_ml}ml`);
+  if (s.breast_min) feed.push(`직수 ${s.breast_min}분`);
+  return `${s.date}: ${feed.join(", ")} / 기저귀 ${s.diapers}회 (소변 ${s.wet}, 대변 ${s.dirty})`;
+}
+
+export function ago(iso: string | Date, now = new Date()): string {
+  const min = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
+  if (min < 1) return "방금";
+  if (min < 60) return `${min}분 전`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h < 24) return m ? `${h}시간 ${m}분 전` : `${h}시간 전`;
+  return `${Math.floor(h / 24)}일 전`;
+}

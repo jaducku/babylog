@@ -1,3 +1,70 @@
-# babylog
+# Baby Log
 
-새 프로젝트를 준비 중입니다.
+아기 수유·기저귀 기록을 가족이 함께 남기는 **MCP 전용 SaaS**. 별도 웹/앱 화면 없이 Claude 같은 MCP 클라이언트에
+커넥터로 연결해서 말로 기록하고, 화면은 MCP App(대화 안에 뜨는 UI)으로만 제공한다.
+
+## 구성
+
+```
+Claude (커스텀 커넥터)
+  │  OAuth 2.1 (PKCE, 동적 클라이언트 등록)
+  ├──────────────► keycloak/   Keycloak 렐름 baby-log: 회원가입·로그인·토큰 발급
+  │  Bearer JWT
+  └──────────────► server/     MCP 서버 (Streamable HTTP, /mcp) + MCP App UI
+                        └────► Postgres (가족·아기·기록)
+```
+
+| 폴더 | 내용 |
+|---|---|
+| `server/` | Node/TypeScript MCP 서버. `src/` 서버, `ui/` MCP App 화면(Preact, 단일 HTML로 번들) |
+| `keycloak/` | Keycloak 이미지와 `baby-log` 렐름 설정 (첫 부팅 때 자동 임포트) |
+| `docker-compose.yml` | 로컬 개발용 Postgres + Keycloak |
+
+## 기능
+
+MCP 도구 (모델이 쓰는 것):
+
+| 도구 | 하는 일 |
+|---|---|
+| `show_baby_log` | 기록 화면(MCP App) 열기: 마지막 수유/기저귀 경과, 하루 요약, 타임라인, 빠른 기록 |
+| `log_feeding` | 수유 기록: 분유·유축(ml) / 직수(좌·우·양쪽, 분) |
+| `log_diaper` | 기저귀 기록: 소변·대변·둘 다, 대변 색·상태 |
+| `get_records` | 기간별 기록과 날짜별 요약 |
+| `edit_record` | 기록 수정·삭제 |
+| `manage_family` | 가족 만들기, 아기 추가·수정, 초대 코드 발급, 코드로 참여, 나가기 |
+
+`get_dashboard`는 화면 전용 도구(`visibility: ["app"]`)라 모델에게는 보이지 않는다.
+
+- 계정 1개는 가족 1개에 속한다. 초대 코드(8자, 7일, 1회용)로 배우자·조부모가 합류해 같은 기록을 본다.
+- 시각은 가족 시간대(기본 `Asia/Seoul`) 기준. `at`은 `HH:MM` 또는 ISO 8601.
+
+## 로컬 개발
+
+```bash
+docker compose up -d                 # Postgres :5432, Keycloak :8180 (admin/admin)
+cd server
+cp .env.example .env
+npm install
+npm run build:ui                     # MCP App 화면 번들 (dist/ui/index.html)
+npm run dev                          # MCP 서버 :3000/mcp
+npm run smoke                        # 회원가입 → 동의 → 토큰 → 도구 호출까지 전체 흐름 점검 (Playwright)
+```
+
+## 배포 (Railway, 프로젝트 `baby-log`)
+
+`main` 브랜치만 `production` 환경에 배포한다. 서비스 4개:
+
+| 서비스 | 소스 | 필수 변수 |
+|---|---|---|
+| `Postgres` | Railway Postgres | – |
+| `Postgres-Keycloak` | Railway Postgres | – |
+| `keycloak` | 이 리포, Root Directory `keycloak` | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`(공개 URL), `KC_HTTP_PORT=8080`, `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`, `MCP_RESOURCE_URL`(= 서버 공개 URL + `/mcp`) |
+| `server` | 이 리포, Root Directory `server` | `DATABASE_URL`, `PUBLIC_URL`(서버 공개 URL), `OIDC_ISSUER`(= Keycloak 공개 URL + `/realms/baby-log`) |
+
+렐름은 **처음 부팅할 때만** 임포트된다. 이후 `keycloak/baby-log-realm.json`을 바꿔도 이미 있는 렐름에는
+반영되지 않으므로, 운영 중 변경은 Keycloak 관리 콘솔(`/admin`)에서 하고 필요하면 JSON도 같이 고친다.
+
+## Claude에 연결
+
+Claude → 설정 → 커넥터 → **커스텀 커넥터 추가** → URL에 `https://<server 도메인>/mcp`.
+연결하면 Keycloak 로그인/회원가입 화면이 뜨고, 동의 후 바로 쓸 수 있다.

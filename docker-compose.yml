@@ -1,0 +1,31 @@
+# Local development: Postgres + Keycloak. Run the MCP server with `npm run dev` in server/.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: babylog
+    ports: ["5432:5432"]
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - ./keycloak/init-local-db.sql:/docker-entrypoint-initdb.d/keycloak.sql:ro
+
+  keycloak:
+    build:
+      context: ./keycloak
+      args:
+        KC_IMAGE: keycloak/keycloak:26.4
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: postgres
+      KC_DB_PASSWORD: postgres
+      KC_HOSTNAME: http://localhost:8180
+      KC_HTTP_PORT: 8180
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      MCP_RESOURCE_URL: http://localhost:3000/mcp
+    ports: ["8180:8180"]
+    depends_on: [postgres]
+
+volumes:
+  pg:
