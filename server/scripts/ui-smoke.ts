@@ -7,7 +7,8 @@
  * New account → start a family → log feedings and a diaper → the next feeding form
  * starts from the last one (other breast) → edit, delete → invite code → Claude
  * receives what was done in the screen through updateModelContext → the feeding and
- * diaper report screens (from the home cards and from a get_records call), with charts.
+ * diaper report screens (from the home cards and from a get_records call), with charts →
+ * formula products and cans (register with expiry, open, add cans, warnings, pick when logging).
  */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -153,6 +154,45 @@ try {
   await app.waitForSelector("h1:has-text('하율')");
   check(true, "back to the record screen");
 
+  // formula: register a product with cans, open one, add more, then pick it when logging
+  const inDays = (n: number) => seoul(new Date(Date.now() + n * 86_400_000));
+  await app.click("header button:has-text('분유')");
+  await app.waitForSelector("h1:has-text('분유')");
+  await app.fill("input[placeholder='예: 앱솔루트 명작 2단계']", "앱솔루트 명작 2단계");
+  await app.click(".add-product button[aria-label='통 늘리기']");
+  await app.fill(".add-product input[type=date]", inDays(10));
+  await app.click(".add-product button:has-text('등록')");
+  await app.waitForSelector(".product:has-text('새 통 2개')");
+  check(true, "product registered with two cans and their expiry");
+  await app.click(".cans button:has-text('개봉') >> nth=0");
+  await app.waitForSelector(".product:has-text('새 통 1개') .opened:has-text('사용 중')");
+  check(true, "a can opened from the list");
+  await app.click(".product button:has-text('통 추가')");
+  await app.fill(".add-cans input[type=date]", inDays(20));
+  await app.click(".add-cans button:has-text('추가')");
+  await app.waitForSelector(".product:has-text('새 통 2개')");
+  check(await app.locator(".formula-alerts:has-text('미개봉')").count(), "can expiring within 30 days is flagged");
+  await shot(page, "10-formula");
+  await app.click("button[aria-label='기록 화면으로']");
+  await app.waitForSelector(".formula-warning");
+  check(true, "home shows the formula warning");
+  await app.click("button:has-text('수유 기록')");
+  await app.click("[role=radio]:has-text('분유')");
+  check(await app.locator(".products [role=radio][data-state=on]:has-text('앱솔루트')").count(), "feeding form preselects the formula product");
+  await shot(page, "11-feed-formula");
+  await app.click("button:has-text('저장')");
+  await app.waitForSelector("button.row:has-text('분유 · 앱솔루트 명작 2단계')");
+  check(true, "formula feeding saved with its product");
+
+  const viaFormula = await open("light", `&tool=manage_formula&args=${encodeURIComponent(JSON.stringify({ action: "list" }))}`);
+  await viaFormula.app.waitForSelector(".product:has-text('앱솔루트')");
+  const small3 = await viaFormula.app.$$eval("button", (els) =>
+    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),
+  );
+  check(small3.length === 0, `formula tap targets are at least 40px tall${small3.length ? `: ${small3.join(", ")}` : ""}`);
+  check(!(await viaFormula.app.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), "formula screen has no horizontal overflow");
+  await viaFormula.page.close();
+
   const viaTool = await open("light", `&tool=get_records&args=${encodeURIComponent(JSON.stringify({ type: "feeding", days: 7 }))}`);
   await viaTool.app.waitForSelector("h1:has-text('수유 기록')");
   check(await viaTool.app.locator("svg[role=img]").count(), "get_records opens the feeding report with a chart");
@@ -178,6 +218,9 @@ try {
     const darkReport = await open("dark", `&tool=get_records&args=${encodeURIComponent(JSON.stringify({ type: "diaper", days: 7 }))}`);
     await darkReport.app.waitForSelector("svg[role=img]");
     await shot(darkReport.page, "9-diaper-report-dark");
+    const darkFormula = await open("dark", `&tool=manage_formula&args=${encodeURIComponent(JSON.stringify({ action: "list" }))}`);
+    await darkFormula.app.waitForSelector(".product");
+    await shot(darkFormula.page, "12-formula-dark");
   }
   console.log("\nui smoke passed");
 } finally {

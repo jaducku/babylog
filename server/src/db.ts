@@ -118,6 +118,32 @@ const migrations: string[] = [
 
   grant select on operator_users, operator_daily, operator_totals to babylog_operator;
   `,
+  // 3: formula as family master data. Products are registered once and picked when logging;
+  // each can has its own expiry date and opened / finished dates. No operator grants.
+  `
+  create table formula_products (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    name text not null,
+    use_within_days integer not null default 28 check (use_within_days between 1 and 365),
+    memo text,
+    archived boolean not null default false,
+    created_at timestamptz not null default now()
+  );
+  create unique index formula_products_family_name on formula_products (family_id, lower(name)) where not archived;
+  create table formula_cans (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    product_id uuid not null references formula_products(id) on delete cascade,
+    expires_on date,
+    opened_on date,
+    finished_on date,
+    created_by uuid references users(id) on delete set null,
+    created_at timestamptz not null default now()
+  );
+  create index formula_cans_product on formula_cans (product_id) where finished_on is null;
+  alter table records add column formula_product_id uuid references formula_products(id) on delete set null;
+  `,
 ];
 
 /**

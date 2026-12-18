@@ -147,5 +147,37 @@ const first = (recs.structuredContent as { records: { id: string }[] }).records.
 await call("edit_record", { id: first.id, amount_ml: 140 });
 await call("log_diaper", { kind: "wet", at: "2099-01-01T00:00:00Z" });
 await call("manage_family", { action: "invite" });
+
+// formula master data: products, cans with expiry, open / finish, feeding picks the product
+const assert = (cond: unknown, msg: string) => {
+  if (!cond) throw new Error(`smoke: ${msg}`);
+};
+type Inv = { products: { id: string; name: string; stock: number; opened: { id: string; expires_on: string } | null; cans: { id: string; expires_on: string }[] }[]; alerts: { kind: string }[] };
+const soon = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
+await call("manage_formula", { action: "add_product", name: "앱솔루트 명작 2단계", count: 2, expires_on: "2027-06-30" });
+await call("manage_formula", { action: "add_cans", product: "앱솔", count: 1, expires_on: soon });
+await call("manage_formula", { action: "add_product", name: "임페리얼 XO", use_within_days: 21 });
+const dup = await call("manage_formula", { action: "add_product", name: "임페리얼 xo" });
+assert(dup.isError, "duplicate product name is refused");
+let inv = (await call("manage_formula", { action: "open_can", product: "앱솔" })).structuredContent as unknown as Inv;
+let absolute = inv.products.find((p) => p.name.startsWith("앱솔"))!;
+assert(absolute.stock === 2 && absolute.opened, "open_can opens one can");
+assert(absolute.opened!.expires_on === soon, "the can expiring first was opened");
+assert(inv.alerts.some((a) => a.kind === "out_of_stock"), "product without cans is flagged");
+inv = (await call("manage_formula", { action: "open_can", product: "앱솔루트 명작 2단계" })).structuredContent as unknown as Inv;
+absolute = inv.products.find((p) => p.name.startsWith("앱솔"))!;
+assert(absolute.stock === 1 && absolute.opened, "opening another can finishes the previous one");
+const fed = await call("log_feeding", { kind: "formula", amount_ml: 160, formula: "임페리얼" });
+assert((fed.structuredContent as { record: { formula_name: string } }).record.formula_name === "임페리얼 XO", "feeding records the product");
+const fed2 = await call("log_feeding", { kind: "formula", amount_ml: 150 });
+assert((fed2.structuredContent as { record: { formula_name: string } }).record.formula_name === "임페리얼 XO", "feeding defaults to last used product");
+const amb = await call("log_feeding", { kind: "formula", amount_ml: 100, formula: "없는분유" });
+assert(amb.isError, "unknown product is refused");
+const edited = await call("edit_record", { id: (fed2.structuredContent as { record: { id: string } }).record.id, kind: "pumped" });
+assert((edited.structuredContent as { record: { formula_name: string | null } }).record.formula_name === null, "non-formula feeding drops the product");
+await call("manage_formula", { action: "finish_can", product: "앱솔" });
+await call("manage_formula", { action: "update_can", can_id: absolute.cans[0]!.id, expires_on: "2027-07-01" });
+inv = (await call("manage_formula", { action: "list" })).structuredContent as unknown as Inv;
+assert(!inv.products.find((p) => p.name.startsWith("앱솔"))!.opened, "finish_can closes the opened can");
 await call("show_baby_log", {});
 await mcp.close();

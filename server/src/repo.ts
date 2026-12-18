@@ -42,6 +42,8 @@ export interface RecordRow {
   stool_color: string | null;
   stool_texture: string | null;
   memo: string | null;
+  formula_product_id: string | null;
+  formula_name: string | null;
   created_by_name: string | null;
 }
 
@@ -238,6 +240,8 @@ export interface FeedingInput {
   side?: (typeof SIDES)[number];
   amount_ml?: number;
   duration_min?: number;
+  /** Formula product (formula feedings only). */
+  formula_product_id?: string | null;
 }
 export interface DiaperInput {
   diaper_kind: (typeof DIAPER_KINDS)[number];
@@ -252,9 +256,11 @@ function recordSelect(tz: string) {
       to_char(r.at at time zone ${tz}, 'YYYY-MM-DD') as local_date,
       r.feed_kind, r.side, r.amount_ml, r.duration_min,
       r.diaper_kind, r.stool_color, r.stool_texture, r.memo,
+      r.formula_product_id, fp.name as formula_name,
       u.name as created_by_name
     from records r
     join babies b on b.id = r.baby_id
+    left join formula_products fp on fp.id = r.formula_product_id
     left join users u on u.id = r.created_by`;
 }
 
@@ -277,15 +283,17 @@ export async function addRecord(
   const f = input.type === "feeding" ? input : null;
   const d = input.type === "diaper" ? input : null;
   if (f && f.feed_kind !== "breast" && f.side) f.side = undefined;
+  if (f && f.feed_kind !== "formula") f.formula_product_id = undefined;
   if (d && d.diaper_kind === "wet") {
     d.stool_color = undefined;
     d.stool_texture = undefined;
   }
   const [row] = await sql<{ id: string }[]>`
-    insert into records (family_id, baby_id, type, at, feed_kind, side, amount_ml, duration_min,
+    insert into records (family_id, baby_id, type, at, feed_kind, side, amount_ml, duration_min, formula_product_id,
                          diaper_kind, stool_color, stool_texture, memo, created_by)
     values (${ctx.familyId}, ${baby.id}, ${input.type}, ${t},
             ${f?.feed_kind ?? null}, ${f?.side ?? null}, ${f?.amount_ml ?? null}, ${f?.duration_min ?? null},
+            ${f?.formula_product_id ?? null},
             ${d?.diaper_kind ?? null}, ${d?.stool_color ?? null}, ${d?.stool_texture ?? null},
             ${memo?.trim() || null}, ${user.id})
     returning id`;
@@ -299,6 +307,7 @@ export interface RecordPatch {
   side?: FeedingInput["side"] | null;
   amount_ml?: number | null;
   duration_min?: number | null;
+  formula_product_id?: string | null;
   diaper_kind?: DiaperInput["diaper_kind"];
   stool_color?: DiaperInput["stool_color"] | null;
   stool_texture?: DiaperInput["stool_texture"] | null;
@@ -311,7 +320,7 @@ export async function updateRecord(ctx: FamilyContext, id: string, patch: Record
   if (patch.at !== undefined) set.at = await resolveTime(patch.at, ctx.timezone);
   if (patch.baby !== undefined) set.baby_id = resolveBaby(ctx, patch.baby).id;
   if (patch.memo !== undefined) set.memo = patch.memo?.trim() || null;
-  const feedKeys = ["feed_kind", "side", "amount_ml", "duration_min"] as const;
+  const feedKeys = ["feed_kind", "side", "amount_ml", "duration_min", "formula_product_id"] as const;
   const diaperKeys = ["diaper_kind", "stool_color", "stool_texture"] as const;
   for (const k of current.type === "feeding" ? feedKeys : diaperKeys) {
     if (patch[k] !== undefined) set[k] = patch[k];
@@ -319,6 +328,9 @@ export async function updateRecord(ctx: FamilyContext, id: string, patch: Record
   const other = current.type === "feeding" ? diaperKeys : feedKeys;
   if (other.some((k) => patch[k] !== undefined && patch[k] !== null)) {
     throw new UserError("FIELD_MISMATCH", `${current.type === "feeding" ? "수유" : "기저귀"} 기록에는 해당 항목을 쓸 수 없습니다.`);
+  }
+  if (current.type === "feeding" && (patch.feed_kind ?? current.feed_kind) !== "formula" && current.formula_product_id) {
+    set.formula_product_id = null;
   }
   if (Object.keys(set).length === 0) return current;
   set.updated_at = new Date();

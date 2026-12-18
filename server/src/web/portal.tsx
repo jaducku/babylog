@@ -516,7 +516,7 @@ portal.get("/app/export.csv", async (req, res) => {
   if (!ctx) return void res.redirect("/app");
   const baby = ctx.babies.find((b) => b.id === req.query.baby) ?? ctx.babies[0];
   const rows = baby ? await exportRecords(ctx, baby.id) : [];
-  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "방향", "양(ml)", "시간(분)", "기저귀", "변 색", "변 상태", "메모", "기록한 사람"];
+  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "기저귀", "변 색", "변 상태", "메모", "기록한 사람"];
   const lines = rows.map((r) =>
     [
       r.local_date,
@@ -524,6 +524,7 @@ portal.get("/app/export.csv", async (req, res) => {
       r.baby_name,
       r.type === "feeding" ? "수유" : "기저귀",
       r.feed_kind ? FEED[r.feed_kind] : "",
+      r.formula_name ?? "",
       r.side ? SIDE[r.side] : "",
       r.amount_ml ?? "",
       r.duration_min ?? "",

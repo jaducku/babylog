@@ -20,6 +20,8 @@ export interface RecordRow {
   stool_color: string | null;
   stool_texture: string | null;
   memo: string | null;
+  formula_product_id: string | null;
+  formula_name: string | null;
   created_by_name: string | null;
 }
 
@@ -49,6 +51,7 @@ export type Dashboard =
       last: { feeding: RecordRow | null; diaper: RecordRow | null };
       summary: Summary;
       records: RecordRow[];
+      formula: { products: FormulaProduct[]; alerts: FormulaAlert[] };
     };
 
 export type Ready = Extract<Dashboard, { family: object }>;
@@ -66,4 +69,41 @@ export interface RecordsView {
   summary: Summary[];
   records: RecordRow[];
   last: { feeding: RecordRow | null; diaper: RecordRow | null } | null;
+}
+
+export interface FormulaCan {
+  id: string;
+  product_id: string;
+  status: "unopened" | "opened";
+  expires_on: string | null;
+  opened_on: string | null;
+  use_by: string | null;
+  days_left: number | null;
+}
+
+export interface FormulaProduct {
+  id: string;
+  name: string;
+  use_within_days: number;
+  memo: string | null;
+  last_used_at: string | null;
+  stock: number;
+  opened: FormulaCan | null;
+  cans: FormulaCan[];
+}
+
+export interface FormulaAlert {
+  product_id: string;
+  product: string;
+  kind: "expired" | "use_soon" | "expiring" | "out_of_stock";
+  text: string;
+}
+
+/** manage_formula result: the formula inventory screen. */
+export interface FormulaView {
+  view: "formula";
+  message: string | null;
+  today: string;
+  products: FormulaProduct[];
+  alerts: FormulaAlert[];
 }

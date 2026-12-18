@@ -13,6 +13,7 @@ export function recordDetail(r: RecordRow): string {
   const parts: string[] = [];
   if (r.type === "feeding") {
     parts.push(FEED[r.feed_kind ?? ""] ?? "수유");
+    if (r.formula_name) parts.push(r.formula_name);
     if (r.side) parts.push(SIDE[r.side]!);
     if (r.amount_ml != null) parts.push(`${r.amount_ml}ml`);
     if (r.duration_min != null) parts.push(`${r.duration_min}분`);

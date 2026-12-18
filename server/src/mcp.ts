@@ -8,6 +8,7 @@ import { type CallAudit, logError } from "./audit.js";
 import type { User } from "./auth.js";
 import { config } from "./config.js";
 import { ago, describeRecord, describeSummary } from "./format.js";
+import * as formula from "./formula.js";
 import * as repo from "./repo.js";
 
 const UI_URI = "ui://baby-log/app.html";
@@ -18,6 +19,7 @@ const atSchema = z
   .string()
   .describe("기록 시각. 'HH:MM'(가장 최근의 그 시각) 또는 ISO 8601. 생략하면 지금.");
 const babySchema = z.string().describe("아기 이름 또는 id. 아기가 한 명이면 생략.");
+const formulaSchema = z.string().describe("분유 제품 이름 또는 id (manage_formula 에 등록한 것). 분유 수유에만 쓴다.");
 
 function ok(text: string, structuredContent?: Record<string, unknown>): CallToolResult {
   return { content: [{ type: "text", text }], ...(structuredContent ? { structuredContent } : {}) };
@@ -33,10 +35,11 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   const today = await repo.today(ctx.timezone);
   const day = date ?? today;
   const baby = ctx.babies.length ? repo.resolveBaby(ctx, babyRef ?? ctx.babies[0]!.id) : null;
-  const [records, last, members] = await Promise.all([
+  const [records, last, members, inventory] = await Promise.all([
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: day, days: 1 }) : Promise.resolve([]),
     baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve({ feeding: null, diaper: null }),
     repo.listMembers(ctx),
+    formula.inventory(ctx),
   ]);
   const summary = repo.summarize(records)[0] ?? {
     date: day, feedings: 0, formula_ml: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0,
@@ -52,6 +55,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     last,
     summary: { ...summary, date: day },
     records,
+    formula: { products: inventory.products, alerts: inventory.alerts },
   };
 }
 
@@ -91,6 +95,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         "아기 수유·기저귀 기록 서비스. 가족이 함께 기록을 공유한다. " +
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
         "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
+        "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
         `긴 기간 그래프·표나 CSV 내려받기는 웹 리포트(${config.publicUrl}/app, 같은 계정으로 로그인)를 안내한다.`,
     },
   );
@@ -143,10 +148,13 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     "log_feeding",
     {
       title: "수유 기록",
-      description: "수유를 기록한다. 분유/유축은 amount_ml, 직수는 side 와 duration_min 을 주로 쓴다.",
+      description:
+        "수유를 기록한다. 분유/유축은 amount_ml, 직수는 side 와 duration_min 을 주로 쓴다. " +
+        "분유는 formula 로 등록된 제품을 고르고, 생략하면 마지막에 쓴 제품으로 기록한다.",
       inputSchema: z.object({
         kind: z.enum(repo.FEED_KINDS).describe("breast=직수, formula=분유, pumped=유축 모유"),
         amount_ml: z.number().int().min(0).max(1000).optional(),
+        formula: formulaSchema.optional(),
         duration_min: z.number().int().min(0).max(300).optional(),
         side: z.enum(repo.SIDES).optional().describe("직수일 때 왼쪽/오른쪽/양쪽"),
         at: atSchema.optional(),
@@ -157,9 +165,13 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     guard(async (a) => {
       const ctx = await repo.requireFamily(user);
       const baby = repo.resolveBaby(ctx, a.baby);
+      const product = a.kind === "formula" ? await formula.formulaFor(ctx, a.formula) : null;
       const r = await repo.addRecord(
         ctx, user, baby,
-        { type: "feeding", feed_kind: a.kind, side: a.side, amount_ml: a.amount_ml, duration_min: a.duration_min },
+        {
+          type: "feeding", feed_kind: a.kind, side: a.side, amount_ml: a.amount_ml, duration_min: a.duration_min,
+          formula_product_id: product?.id ?? null,
+        },
         a.at, a.memo,
       );
       return ok(`기록했습니다: ${describeRecord(r)}`, { record: r });
@@ -257,6 +269,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         amount_ml: z.number().int().min(0).max(1000).nullable().optional(),
         duration_min: z.number().int().min(0).max(300).nullable().optional(),
         side: z.enum(repo.SIDES).nullable().optional(),
+        formula: formulaSchema.nullable().optional(),
         stool_color: z.enum(repo.STOOL_COLORS).nullable().optional(),
         stool_texture: z.enum(repo.STOOL_TEXTURES).nullable().optional(),
         memo: z.string().max(500).nullable().optional(),
@@ -280,8 +293,107 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         if (current.type === "feeding") patch.feed_kind = a.kind as repo.FeedingInput["feed_kind"];
         else patch.diaper_kind = a.kind as repo.DiaperInput["diaper_kind"];
       }
+      if (a.formula !== undefined) {
+        patch.formula_product_id = a.formula === null ? null : (await formula.formulaFor(ctx, a.formula))!.id;
+      } else if (patch.feed_kind === "formula" && !current.formula_product_id) {
+        patch.formula_product_id = (await formula.formulaFor(ctx, undefined))?.id ?? null;
+      }
       const r = await repo.updateRecord(ctx, a.id, patch);
       return ok(`수정했습니다: ${describeRecord(r)}`, { record: r });
+    }),
+  );
+
+  // ------------------------------------------------------------ formula
+  registerAppTool(
+    server,
+    "manage_formula",
+    {
+      title: "분유 관리",
+      description:
+        "분유 제품과 통(재고·유통기한)을 관리하고 분유 화면을 연다. " +
+        "list=제품별 새 통 개수, 사용 중인 통, 유통기한 임박 알림 보기. " +
+        "add_product=제품 등록(name, 개봉 후 사용 일수 use_within_days 기본 28, count·expires_on 을 주면 통도 함께 추가). " +
+        "update_product / remove_product=제품 수정·목록에서 빼기(product). " +
+        "add_cans=통 추가(product, count, 통마다 유통기한 expires_on; 유통기한이 다르면 나눠서 호출). " +
+        "open_can=새 통 개봉(product 면 유통기한이 가장 이른 통, 또는 can_id; 쓰던 통은 다 쓴 것으로 처리). " +
+        "finish_can=사용 중인 통을 다 씀(product 또는 can_id). update_can=통의 유통기한·개봉일 고치기(can_id). " +
+        "remove_can=잘못 넣은 통 삭제(can_id). 날짜는 가족 시간대 기준이며 on 을 생략하면 오늘.",
+      inputSchema: z.object({
+        action: z.enum([
+          "list", "add_product", "update_product", "remove_product",
+          "add_cans", "open_can", "finish_can", "update_can", "remove_can",
+        ]),
+        product: z.string().optional().describe("분유 이름 또는 id"),
+        name: z.string().min(1).max(60).optional().describe("제품 이름 (add_product, update_product)"),
+        use_within_days: z.number().int().min(1).max(365).optional().describe("개봉 후 사용 일수"),
+        memo: z.string().max(200).nullable().optional(),
+        count: z.number().int().min(1).max(24).optional().describe("추가할 통 개수. 기본 1"),
+        expires_on: dateSchema.nullable().optional().describe("통의 유통기한 YYYY-MM-DD"),
+        opened_on: dateSchema.optional().describe("개봉일 고치기 (update_can)"),
+        on: dateSchema.optional().describe("개봉/다 쓴 날짜. 기본 오늘"),
+        can_id: z.string().optional(),
+      }),
+      annotations: { destructiveHint: true },
+      _meta: { ui: { resourceUri: UI_URI } },
+    },
+    guard(async (a) => {
+      const ctx = await repo.requireFamily(user);
+      let message: string | null = null;
+      switch (a.action) {
+        case "list":
+          break;
+        case "add_product": {
+          if (!a.name) throw new repo.UserError("MISSING_ARG", "name(분유 이름)이 필요합니다.");
+          const p = await formula.addProduct(ctx, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo ?? undefined });
+          const n = a.count ?? (a.expires_on ? 1 : 0);
+          if (n) await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined);
+          message = `분유 '${p.name}'을(를) 등록했습니다${n ? ` (새 통 ${n}개${a.expires_on ? `, 유통기한 ${a.expires_on}` : ""})` : ""}.`;
+          break;
+        }
+        case "update_product": {
+          const p = await formula.findProduct(ctx, a.product);
+          const row = await formula.updateProduct(ctx, p.id, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo });
+          message = `분유 '${row.name}'을(를) 수정했습니다.`;
+          break;
+        }
+        case "remove_product": {
+          const p = await formula.findProduct(ctx, a.product);
+          await formula.archiveProduct(ctx, p.id);
+          message = `분유 '${p.name}'을(를) 목록에서 뺐습니다. 지난 수유 기록의 제품 이름은 그대로 남습니다.`;
+          break;
+        }
+        case "add_cans": {
+          const p = await formula.findProduct(ctx, a.product);
+          const n = a.count ?? 1;
+          await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined);
+          message = `${p.name} 새 통 ${n}개를 추가했습니다${a.expires_on ? ` (유통기한 ${a.expires_on})` : ""}.`;
+          break;
+        }
+        case "open_can":
+        case "finish_can": {
+          const productId = a.can_id ? undefined : (await formula.findProduct(ctx, a.product)).id;
+          const opts = { productId, canId: a.can_id, on: a.on };
+          if (a.action === "open_can") await formula.openCan(ctx, opts);
+          else await formula.finishCan(ctx, opts);
+          message = a.action === "open_can" ? `새 통을 개봉했습니다${a.on ? ` (${a.on})` : ""}.` : "사용 중인 통을 다 쓴 것으로 표시했습니다.";
+          break;
+        }
+        case "update_can": {
+          if (!a.can_id) throw new repo.UserError("MISSING_ARG", "can_id 가 필요합니다.");
+          await formula.updateCan(ctx, a.can_id, { expiresOn: a.expires_on, openedOn: a.opened_on });
+          message = "통 정보를 수정했습니다.";
+          break;
+        }
+        case "remove_can": {
+          if (!a.can_id) throw new repo.UserError("MISSING_ARG", "can_id 가 필요합니다.");
+          await formula.removeCan(ctx, a.can_id);
+          message = "통을 삭제했습니다.";
+          break;
+        }
+      }
+      const inv = await formula.inventory(ctx);
+      const text = formula.describeInventory(inv);
+      return ok(message ? `${message}\n\n${text}` : text, { view: "formula", message, ...inv });
     }),
   );
 

@@ -6,6 +6,7 @@ import {
   Droplets,
   Milk,
   Minus,
+  Package,
   Plus,
   Trash2,
   UserPlus,
@@ -25,8 +26,9 @@ import { Tabs, TabsList, TabsTrigger } from "../../src/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "../../src/components/ui/toggle-group";
 import { cn } from "../../src/lib/utils";
 import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, shiftDate } from "./labels";
+import { FormulaScreen } from "./formula";
 import { Report, type ReportArgs } from "./report";
-import type { Dashboard, DiaperKind, FeedKind, Ready, RecordRow, RecordsView, Side } from "./types";
+import type { Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, Side } from "./types";
 import "./index.css";
 import markUrl from "./mark.png";
 
@@ -48,7 +50,8 @@ async function call(name: string, args: Record<string, unknown>): Promise<Record
   const res = await app.callServerTool({ name, arguments: args });
   const text = res.content?.find((c) => c.type === "text")?.text ?? "";
   if (res.isError) throw new ToolError(text || "요청에 실패했습니다.");
-  if (name !== "get_dashboard" && name !== "get_records" && text) noteAction(text);
+  const readOnly = name === "get_dashboard" || name === "get_records" || (name === "manage_formula" && args.action === "list");
+  if (!readOnly && text) noteAction(text);
   return (res.structuredContent ?? {}) as Record<string, unknown>;
 }
 
@@ -81,9 +84,15 @@ let pushData: (d: Dashboard) => void = () => {};
 let pushReport: (v: RecordsView) => void = () => {};
 let pendingData: Dashboard | null = null;
 let pendingReport: RecordsView | null = null;
+let pushFormula: (v: FormulaView) => void = () => {};
+let pendingFormula: FormulaView | null = null;
 app.ontoolresult = (result) => {
   const sc = result.structuredContent as Record<string, unknown> | undefined;
-  if (sc?.view === "records") {
+  if (sc?.view === "formula") {
+    // manage_formula opens the formula inventory
+    pendingFormula = sc as unknown as FormulaView;
+    pushFormula(pendingFormula);
+  } else if (sc?.view === "records") {
     // get_records opens the feeding / diaper report
     pendingReport = sc as unknown as RecordsView;
     pushReport(pendingReport);
@@ -99,6 +108,7 @@ type Run = (fn: () => Promise<unknown>, after?: { baby?: string; date?: string }
 function Root() {
   const [data, setData] = useState<Dashboard | null>(pendingData);
   const [report, setReport] = useState<RecordsView | null>(pendingReport);
+  const [formula, setFormula] = useState<FormulaView | null>(pendingFormula);
   const [babyId, setBabyId] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -109,8 +119,10 @@ function Root() {
       if ("baby" in d && d.baby) setBabyId(d.baby.id);
     };
     pushReport = setReport;
+    pushFormula = setFormula;
     if (pendingData) pushData(pendingData);
     if (pendingReport) setReport(pendingReport);
+    if (pendingFormula) setFormula(pendingFormula);
   }, []);
 
   async function reload(opts: { baby?: string; date?: string } = {}) {
@@ -150,6 +162,27 @@ function Root() {
     }
   }
 
+  /** Run manage_formula and show the inventory it returns. */
+  async function formulaAction(args: Record<string, unknown>): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    try {
+      setFormula((await call("manage_formula", args)) as unknown as FormulaView);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function closeFormula() {
+    setFormula(null);
+    // stock and products may have changed: refresh the home screen
+    run(async () => {});
+  }
+
   function closeReport() {
     setReport(null);
     if (!data) run(async () => {});
@@ -172,10 +205,18 @@ function Root() {
       )}
       {report ? (
         <Report v={report} shared={shared} open={openReport} onBack={closeReport} />
+      ) : formula ? (
+        <FormulaScreen v={formula} act={formulaAction} onBack={closeFormula} />
       ) : !data ? (
         <p className="text-muted-foreground py-10 text-center text-sm">불러오는 중…</p>
       ) : data.family ? (
-        <Home data={data} run={run} reload={reload} openReport={openReport} />
+        <Home
+          data={data}
+          run={run}
+          reload={reload}
+          openReport={openReport}
+          openFormula={() => formulaAction({ action: "list" })}
+        />
       ) : (
         <Setup name={data.me.name} run={run} />
       )}
@@ -286,11 +327,13 @@ function Home({
   run,
   reload,
   openReport,
+  openFormula,
 }: {
   data: Ready;
   run: Run;
   reload: (o?: { baby?: string; date?: string }) => Promise<void>;
   openReport: (a: ReportArgs) => void;
+  openFormula: () => void;
 }) {
   const [now, setNow] = useState(Date.now());
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -303,6 +346,8 @@ function Home({
   const { baby, babies, last, summary, records, date, today } = data;
   const tz = data.family.timezone;
   const shared = data.family.members.length > 1;
+  const products = data.formula?.products ?? [];
+  const warnings = (data.formula?.alerts ?? []).filter((a) => a.kind !== "out_of_stock");
 
   if (!baby) return <FamilyPanel data={data} run={run} />;
 
@@ -322,15 +367,21 @@ function Home({
         ) : (
           <h1 className="text-2xl font-semibold tracking-tight">{baby.name}</h1>
         )}
-        <Button
-          variant={showFamily ? "secondary" : "ghost"}
-          className="h-11"
-          onClick={() => setShowFamily(!showFamily)}
-          aria-expanded={showFamily}
-        >
-          <Users />
-          가족
-        </Button>
+        <div className="flex shrink-0 items-center">
+          <Button variant="ghost" className="h-11 px-3" onClick={openFormula}>
+            <Package />
+            분유
+          </Button>
+          <Button
+            variant={showFamily ? "secondary" : "ghost"}
+            className="h-11 px-3"
+            onClick={() => setShowFamily(!showFamily)}
+            aria-expanded={showFamily}
+          >
+            <Users />
+            가족
+          </Button>
+        </div>
       </header>
       {babies.length > 1 && <h1 className="sr-only">{baby.name}</h1>}
 
@@ -341,6 +392,21 @@ function Home({
         <LastCard icon={<Droplets />} label="마지막 기저귀" rec={last.diaper} now={now} onOpen={() => openReport({ type: "diaper", days: 7, baby: baby.id })} />
       </div>
 
+      {warnings.length > 0 && (
+        <button
+          type="button"
+          className="formula-warning bg-card hover:bg-muted/40 flex min-h-12 w-full items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm"
+          onClick={openFormula}
+        >
+          <AlertCircle className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {warnings[0]!.text}
+            {warnings.length > 1 && <span className="text-muted-foreground"> 외 {warnings.length - 1}건</span>}
+          </span>
+          <ChevronRight className="text-muted-foreground size-4 shrink-0" />
+        </button>
+      )}
+
       {sheet ? (
         <RecordForm
           key={sheet.edit?.id ?? sheet.mode}
@@ -349,6 +415,8 @@ function Home({
           tz={tz}
           date={date}
           today={today}
+          products={products}
+          openFormula={openFormula}
           onCancel={() => setSheet(null)}
           onSave={async (args) => {
             const ok = await run(() =>
@@ -533,6 +601,8 @@ function RecordForm(props: {
   tz: string;
   date: string;
   today: string;
+  products: FormulaProduct[];
+  openFormula: () => void;
   onCancel: () => void;
   onSave: (args: Record<string, unknown>) => void;
   onDelete?: () => void;
@@ -548,6 +618,11 @@ function RecordForm(props: {
   const [side, setSide] = useState<Side | null>(e ? e.side : prev?.side ? OTHER_SIDE[prev.side] : null);
   const [ml, setMl] = useState(e?.amount_ml ?? prev?.amount_ml ?? 120);
   const [minutes, setMinutes] = useState(e?.duration_min ?? prev?.duration_min ?? 15);
+  // The formula used last time (or the most recently used product), if it is still on the list.
+  const known = (id: string | null | undefined) => (id && props.products.some((p) => p.id === id) ? id : null);
+  const [formulaId, setFormulaId] = useState<string | null>(
+    e ? e.formula_product_id : (known(prev?.formula_product_id) ?? props.products[0]?.id ?? null),
+  );
   const [diaperKind, setDiaperKind] = useState<DiaperKind>(e?.diaper_kind ?? "wet");
   const [color, setColor] = useState<string | null>(e?.stool_color ?? null);
   const [texture, setTexture] = useState<string | null>(e?.stool_texture ?? null);
@@ -566,6 +641,7 @@ function RecordForm(props: {
         side: breast ? side : clear,
         amount_ml: breast ? clear : ml,
         duration_min: breast ? minutes : clear,
+        formula: feedKind === "formula" && formulaId ? formulaId : clear,
       });
     } else {
       const stool = diaperKind !== "wet";
@@ -591,6 +667,32 @@ function RecordForm(props: {
           <>
             <Segmented label="수유 종류" value={feedKind} options={FEED} onChange={(v) => v && setFeedKind(v)} />
             {feedKind === "breast" && <Segmented label="방향" value={side} options={SIDE} onChange={setSide} allowEmpty />}
+            {feedKind === "formula" &&
+              (props.products.length > 0 ? (
+                <ToggleGroup
+                  type="single"
+                  aria-label="분유 제품"
+                  value={formulaId ?? ""}
+                  onValueChange={(v) => setFormulaId(v || null)}
+                  className="products w-full flex-wrap justify-start gap-2"
+                >
+                  {props.products.map((p) => (
+                    <ToggleGroupItem
+                      key={p.id}
+                      value={p.id}
+                      className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground h-11 flex-none rounded-full border px-4 text-[15px] first:rounded-full last:rounded-full"
+                    >
+                      {p.name}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              ) : (
+                <Button type="button" variant="ghost" className="text-muted-foreground h-11 justify-start" onClick={props.openFormula}>
+                  <Package />
+                  분유 제품 등록하기
+                  <ChevronRight className="ml-auto" />
+                </Button>
+              ))}
             {feedKind === "breast" ? (
               <Stepper value={minutes} step={5} unit="분" onChange={setMinutes} />
             ) : (
@@ -739,8 +841,8 @@ app
     const ctx = app.getHostContext();
     if (ctx) applyContext(ctx);
     // The host normally sends the show_baby_log result right after connecting; fetch only if it doesn't.
-    for (let i = 0; i < 15 && !pendingData && !pendingReport; i++) await new Promise((r) => setTimeout(r, 100));
-    if (!pendingData && !pendingReport) {
+    for (let i = 0; i < 15 && !pendingData && !pendingReport && !pendingFormula; i++) await new Promise((r) => setTimeout(r, 100));
+    if (!pendingData && !pendingReport && !pendingFormula) {
       const d = (await call("get_dashboard", {})) as unknown as Dashboard;
       pendingData = d;
       pushData(d);
