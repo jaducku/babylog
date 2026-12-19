@@ -92,19 +92,6 @@ function intro() {
   }
   rise($$("[data-rise]"), 0.1);
 
-  // Each day's row plays when it scrolls into view, newest (top) first.
-  const rows = $$("[data-rhythm-row]");
-  let shown = 0;
-  for (const row of rows) {
-    inView(
-      row,
-      () => {
-        popMarks(row, Math.min(shown++, 8) * 0.07);
-        setTimeout(() => (shown = Math.max(0, shown - 1)), 400);
-      },
-      { amount: 0.6 },
-    );
-  }
   const day = document.querySelector("[data-cal-day]");
   if (day) inView(day, () => popMarks(day, 0.1), { amount: 0.2 });
 }
@@ -121,7 +108,7 @@ async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement 
   ctrl = new AbortController();
   const kind = opts.link?.dataset.calLink ?? "day";
   if (kind === "day" && opts.link) {
-    // Mark the chosen day at once, whether it was tapped in the calendar or in the rhythm chart.
+    // Mark the chosen day at once, before its records arrive.
     const date = opts.link.dataset.calDate;
     for (const a of $$("[data-cal-link=day][aria-current]", root)) a.removeAttribute("aria-current");
     (date ? root.querySelector(`[data-cal-date="${date}"]`) : opts.link)?.setAttribute("aria-current", "date");

@@ -7,7 +7,7 @@ import { ago, recordDetail as detail, won } from "@babylog/core/format";
 import { shiftDate, summarize, type DaySummary, type RecordRow } from "@babylog/core/repo";
 import { LinkTabs, PageHeader } from "@babylog/web-kit/layout";
 import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
-import { DayTrack, ElapsedRing, gapText, HourAxis, Rhythm, RhythmLegend, usualGap } from "./rhythm.js";
+import { DayTrack, ElapsedRing, gapText, HourAxis, usualGap } from "./rhythm.js";
 
 /**
  * The report page as a pure view: portal.tsx reads the query and loads the
@@ -21,14 +21,6 @@ function dayLabel(date: string, todayStr: string): string {
   const wd = "일월화수목금토"[new Date(`${date}T12:00:00Z`).getUTCDay()];
   const rel = date === todayStr ? " · 오늘" : date === shiftDate(todayStr, -1) ? " · 어제" : "";
   return `${m}월 ${d}일 (${wd})${rel}`;
-}
-
-/** "오늘", "어제", "12/17 수": a day's name in the rhythm chart. */
-function shortDay(date: string, todayStr: string): string {
-  if (date === todayStr) return "오늘";
-  if (date === shiftDate(todayStr, -1)) return "어제";
-  const wd = "일월화수목금토"[new Date(`${date}T12:00:00Z`).getUTCDay()];
-  return `${Number(date.slice(5, 7))}/${Number(date.slice(8))} ${wd}`;
 }
 
 /** Half of the "now" panel: a ring filling toward the usual gap, the time since the last record, and what it was. */
@@ -82,10 +74,11 @@ export interface Baby {
   birth_date: string | null;
 }
 
-/** What the page's query asks for: which baby, how many days of rhythm, which month and day of the calendar. */
+/** What the page's query asks for: which baby, which month and day of the calendar. */
 export function reportQuery(query: Record<string, unknown>, babies: Baby[], todayStr: string) {
   const baby = babies.find((b) => b.id === query.baby) ?? babies[0]!;
-  const days = query.days === "30" ? 30 : 7;
+  // The last 7 days: enough for today's totals and the usual gap behind the rings.
+  const days = 7;
   const from = shiftDate(todayStr, -(days - 1));
   const thisMonth = todayStr.slice(0, 7);
   const asked = isDate(query.date) && query.date <= todayStr ? query.date : undefined;
@@ -101,7 +94,7 @@ export interface ReportProps {
   todayStr: string;
   /** Minutes into the family's day right now. */
   nowMin: number;
-  /** The rhythm period's records, and the calendar month's. */
+  /** The last 7 days' records, and the calendar month's. */
   records: RecordRow[];
   monthRecords: RecordRow[];
   last: { feeding: RecordRow | null; diaper: RecordRow | null };
@@ -113,7 +106,6 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
   const { baby, days, from, month, selected } = q;
   const thisMonth = todayStr.slice(0, 7);
   const babyQ = family.babies.length > 1 ? baby.id : undefined;
-  const daysQ = days === 30 ? "30" : undefined;
   const byDate = new Map(summarize(records).map((d) => [d.date, d]));
   const daily: DaySummary[] = [];
   for (let i = 0; i < days; i++) {
@@ -123,25 +115,13 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
   const monthByDate = new Map(summarize(monthRecords).map((d) => [d.date, d]));
   const dayRecords = monthRecords.filter((r) => r.local_date === selected);
   const todaySum = daily[daily.length - 1]!;
-  const periodCost = daily.reduce((n, d) => n + d.formula_cost, 0);
   const showAuthor = members.length > 1;
   const usual = { feeding: usualGap(records, "feeding"), diaper: usualGap(records, "diaper") };
-  const dayHref = (date: string) => `${link({ baby: babyQ, days: daysQ, date: date === todayStr ? undefined : date })}#calendar`;
-  const rhythmDays = [...daily].reverse().map((d) => ({
-    date: d.date,
-    label: shortDay(d.date, todayStr),
-    sum: d,
-    records: records.filter((r) => r.local_date === d.date),
-    href: dayHref(d.date),
-  }));
-  const periodFeedings = daily.reduce((n, d) => n + d.feedings, 0);
-  const periodDiapers = daily.reduce((n, d) => n + d.diapers, 0);
-  const perDay = (n: number) => (Math.round((n / days) * 10) / 10).toLocaleString("ko-KR");
 
   return (
     <div className="grid grid-cols-1 gap-6">
       {family.babies.length > 1 && (
-        <LinkTabs items={family.babies.map((b) => ({ href: link({ baby: b.id, days: daysQ }), label: b.name, active: b.id === baby.id }))} />
+        <LinkTabs items={family.babies.map((b) => ({ href: link({ baby: b.id }), label: b.name, active: b.id === baby.id }))} />
       )}
       <PageHeader
         title={baby.name}
@@ -190,29 +170,6 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
         </dl>
       </section>
 
-      <Card className="gap-4">
-        <CardHeader className="sm:grid-cols-[1fr_auto]">
-          <div className="grid grid-cols-1 gap-1.5">
-            <CardTitle>하루 리듬</CardTitle>
-            <CardDescription>
-              하루를 한 줄로 펼쳐, 언제 먹고 언제 갈았는지 날마다 겹쳐 봅니다. 하루 평균 수유 {perDay(periodFeedings)}회, 기저귀 {perDay(periodDiapers)}회
-              {periodCost > 0 && `, 이 기간 분유 비용 ${won(periodCost)}`}.
-            </CardDescription>
-          </div>
-          <LinkTabs
-            className="sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:self-start"
-            items={[
-              { href: link({ baby: babyQ }), label: "최근 7일", active: days === 7 },
-              { href: link({ baby: babyQ, days: "30" }), label: "최근 30일", active: days === 30 },
-            ]}
-          />
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 px-4 sm:px-6">
-          <Rhythm days={rhythmDays} nowMin={nowMin} today={todayStr} />
-          <RhythmLegend />
-        </CardContent>
-      </Card>
-
       <div data-cal-root className="grid grid-cols-1 gap-6">
         <Card className="gap-4 pb-4" id="calendar">
           <CardHeader>
@@ -237,8 +194,8 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
               todayStr={todayStr}
               selected={selected}
               byDate={monthByDate}
-              dayHref={dayHref}
-              monthHref={(m) => `${link({ baby: babyQ, days: daysQ, month: m === thisMonth ? undefined : m })}#calendar`}
+              dayHref={(date) => `${link({ baby: babyQ, date: date === todayStr ? undefined : date })}#calendar`}
+              monthHref={(m) => `${link({ baby: babyQ, month: m === thisMonth ? undefined : m })}#calendar`}
             />
           </CardContent>
         </Card>

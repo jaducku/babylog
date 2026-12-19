@@ -81,9 +81,3 @@
 .motion-on [data-rise] {
   opacity: 0;
 }
-/* The chosen day's row in the rhythm chart lights up under the pointer along with its marks. */
-a[data-rhythm-row]:hover svg,
-a[data-rhythm-row]:focus-visible svg {
-  outline: 1.5px solid var(--ring);
-  outline-offset: 1px;
-}

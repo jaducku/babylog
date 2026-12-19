@@ -1,8 +1,7 @@
-import { Droplets, Milk } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@babylog/ui/utils";
 import { recordDetail } from "@babylog/core/format";
-import type { DaySummary, RecordRow } from "@babylog/core/repo";
+import type { RecordRow } from "@babylog/core/repo";
 
 /**
  * The report's pictures of a day: a 24-hour track with a mark per record
@@ -91,96 +90,6 @@ export function HourAxis({ className }: { className?: string }) {
       {["0시", "6", "12", "18", "24"].map((h) => (
         <span key={h}>{h}</span>
       ))}
-    </div>
-  );
-}
-
-export function RhythmLegend() {
-  const dot = "inline-block size-2.5 rounded-full";
-  return (
-    <ul className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-      <li className="flex items-center gap-1.5">
-        <span className={cn(dot, "bg-chart-1")} />
-        수유 (클수록 많이)
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className={cn(dot, "border-chart-2 border-[1.5px]")} />
-        소변
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className={cn(dot, "bg-chart-2")} />
-        대변
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="bg-foreground/[0.08] inline-block h-2.5 w-4 rounded-sm" />
-        밤 (20–6시)
-      </li>
-    </ul>
-  );
-}
-
-export interface RhythmDay {
-  date: string;
-  /** "오늘", "어제", "12/17 수" */
-  label: string;
-  sum: DaySummary;
-  records: RecordRow[];
-  href: string;
-}
-
-/**
- * One track per day, newest on top: when the baby fed and was changed, day after
- * day, so the pattern across nights shows. With few days each row links to that
- * day; with many the rows are thin and only read.
- */
-export function Rhythm({ days, nowMin, today }: { days: RhythmDay[]; nowMin: number; today: string }) {
-  const dense = days.length > 10;
-  const cols = "grid grid-cols-[3.75rem_minmax(0,1fr)_1.25rem_1.25rem] items-center gap-x-2";
-  return (
-    <div data-rhythm className="grid grid-cols-1 gap-1">
-      <div className={cn(cols, "text-muted-foreground pb-1")}>
-        <span />
-        <span />
-        <Milk aria-label="수유 횟수" className="text-chart-1 size-3.5 justify-self-end" />
-        <Droplets aria-label="기저귀 횟수" className="text-chart-2 size-3.5 justify-self-end" />
-      </div>
-      {days.map((d) => {
-        const none = d.sum.feedings + d.sum.diapers === 0;
-        const body: ReactNode = (
-          <>
-            <span className={cn("truncate tabular-nums", dense ? "text-[11px]" : "text-[13px]", d.date === today && "font-semibold")}>{d.label}</span>
-            <DayTrack records={d.records} size={dense ? "sm" : "md"} nowMin={d.date === today ? nowMin : undefined} />
-            <span className={cn("text-right tabular-nums", dense ? "text-[11px]" : "text-sm")}>{d.sum.feedings || "·"}</span>
-            <span className={cn("text-right tabular-nums", dense ? "text-[11px]" : "text-sm")}>{d.sum.diapers || "·"}</span>
-          </>
-        );
-        const label = `${d.label}: ${none ? "기록 없음" : `수유 ${d.sum.feedings}회, 기저귀 ${d.sum.diapers}회`}`;
-        return dense ? (
-          <div key={d.date} data-rhythm-row role="img" aria-label={label} className={cn(cols, none && "text-muted-foreground")}>
-            {body}
-          </div>
-        ) : (
-          <a
-            key={d.date}
-            href={d.href}
-            data-rhythm-row
-            data-cal-link="day"
-            data-cal-date={d.date}
-            aria-label={`${label}. 그날 기록 보기`}
-            className={cn(
-              cols,
-              "hover:bg-muted/60 active:bg-muted -mx-2 min-h-11 rounded-lg px-2 transition-[background-color,scale] duration-150 active:scale-[0.99]",
-              none && "text-muted-foreground",
-            )}
-          >
-            {body}
-          </a>
-        );
-      })}
-      <div className={cols}>
-        <span />
-        <HourAxis />
-      </div>
     </div>
   );
 }
