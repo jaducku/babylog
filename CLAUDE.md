@@ -20,6 +20,8 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 
 - 프로젝트: `baby-log` (워크스페이스 SRM-DEV)
 - 환경은 `production` 하나만 쓴다. `main` 브랜치에서 배포한다.
+- 배포는 Railway GitHub 자동 배포(서비스별 watch patterns)로 하고, "Wait for CI"로 `main` 커밋의 CI(`.github/workflows/ci.yml`)가 통과해야 배포된다.
+  배포를 GitHub Actions로 옮기지 않는다. CI 워크플로의 `main` 푸시 트리거를 빼지 않는다.
 - 서비스: `server`, `operator`(둘 다 Root Directory `/`, 설정 `apps/<앱>/railway.json`), `keycloak`(Root Directory `apps/keycloak`), `Postgres`, `Postgres-Keycloak`.
 - `dev` 브랜치는 Railway에 배포하지 않는다.
 

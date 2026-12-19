@@ -142,7 +142,11 @@ GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 `
 
 ## 배포 (Railway, 프로젝트 `baby-log`)
 
-`main` 브랜치만 `production` 환경에 배포한다. 서비스 5개. 두 MCP 서버는 리포 루트를 빌드 컨텍스트로 쓰고(Root Directory `/`),
+`main` 브랜치만 `production` 환경에 배포한다. 배포는 Railway의 GitHub 자동 배포가 한다(GitHub Actions는 검사만 한다):
+`main`에 머지되면 Railway가 바뀐 경로(서비스별 watch patterns)에 해당하는 서비스만 빌드·배포하고, 서비스마다 "Wait for CI"를 켜 두어
+그 커밋의 CI 워크플로가 통과해야 배포를 시작한다(실패하면 배포하지 않는다). 그래서 CI 워크플로는 `main` 푸시에도 돌아야 한다.
+
+서비스 5개. 두 MCP 서버는 리포 루트를 빌드 컨텍스트로 쓰고(Root Directory `/`),
 Dockerfile에서 `turbo prune`으로 자기 앱과 쓰는 패키지만 남겨 빌드한다. 설정 파일(`railway.json`) 경로를 서비스마다 지정한다.
 
 | 서비스 | 소스 | 필수 변수 |
