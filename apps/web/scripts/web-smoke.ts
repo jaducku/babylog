@@ -102,7 +102,13 @@ await page.waitForFunction((t) => document.querySelector("[data-cal-day] [data-s
 check(/month=/.test(page.url()), "browser back returns to the previous month");
 await page.goto(`${BASE}/app`);
 check(body.includes("140ml"), "report reflects the edited amount");
-check((await page.locator("svg path.fill-chart-1").count()) > 0, "report draws the charts");
+check((await page.locator("[data-rhythm-row] circle.fill-chart-1").count()) > 0, "report draws the day rhythm with feeding marks");
+check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
+await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
+check(true, "held-back elements are shown once the page script has run");
+await page.click("a[data-rhythm-row] >> nth=0");
+await page.waitForFunction(() => !!document.querySelector("#calendar a[aria-current=date]"));
+check((await page.locator("[data-cal-day] svg circle[data-pop]").count()) > 0, "choosing a day in the rhythm chart shows that day's track");
 const csv = await page.request.get(`${BASE}/app/export.csv`);
 const csvText = await csv.text();
 check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
