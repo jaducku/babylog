@@ -7,7 +7,7 @@ import { z } from "zod";
 import { type CallAudit, logError } from "./audit.js";
 import type { User } from "./auth.js";
 import { config } from "./config.js";
-import { ago, describeRecord, describeSummary, won } from "./format.js";
+import { ago, describeRecord, describeSummary } from "./format.js";
 import * as formula from "./formula.js";
 import * as repo from "./repo.js";
 import { brandUrl } from "./web/assets.js";
@@ -175,13 +175,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         },
         a.at, a.memo,
       );
-      let hint = "";
-      if (product && r.amount_ml != null && r.formula_cost_won == null) {
-        const p = (await formula.inventory(ctx)).products.find((x) => x.id === product.id);
-        const missing = p ? formula.missingPricing(p) : [];
-        if (missing.length) hint = `\n(분유 비용은 아직 계산되지 않았습니다. manage_formula 로 넣으면 이 기록에도 채워집니다: ${missing.join(", ")})`;
-      }
-      return ok(`기록했습니다: ${describeRecord(r)}${hint}`, { record: r });
+      return ok(`기록했습니다: ${describeRecord(r)}`, { record: r });
     }),
   );
 
@@ -327,11 +321,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         "분유 제품과 통(재고·유통기한)을 관리하고 분유 화면을 연다. " +
         "list=제품별 새 통 개수, 사용 중인 통, 유통기한 임박 알림 보기. " +
         "add_product=제품 등록(name, 개봉 후 사용 일수 use_within_days 기본 28, count·expires_on 을 주면 통도 함께 추가). " +
-        "비용: 제품에 용량 can_grams(1통 g)·조유 기준(분유 serving_g g당 물 serving_ml ml, 통 뒷면 조유표)을 넣고, " +
-        "가격은 통마다 넣는다(add_cans·add_product 의 price=1통 가격 또는 total_price=묶음 총액, " +
-        "이미 있는 통은 update_can 의 can_id+price; 지금 쓰는 통은 list 의 '사용 중' id). " +
-        "제품의 price 는 가격 없는 통에 쓰는 기본값. 그러면 분유 수유마다 그날 쓰던 통 가격으로 비용을 계산해 기록에 남기고, " +
-        "가격이 없던 지난 수유도 채운다. 사용자가 가격을 말하면 저장할 수 있으니 저장한다. " +
+        "비용: 제품의 용량 can_grams·조유 기준 serving_g/serving_ml 과 통 가격 price(add_cans·update_can, " +
+        "update_product 는 가격 없는 통의 기본값)가 있으면 분유 수유마다 그날 쓰던 통 가격으로 비용을 기록한다. " +
         "update_product / remove_product=제품 수정·목록에서 빼기(product). " +
         "add_cans=통 추가(product, count, 통마다 유통기한 expires_on; 유통기한이 다르면 나눠서 호출). " +
         "open_can=새 통 개봉(product 면 유통기한이 가장 이른 통, 또는 can_id; 쓰던 통은 다 쓴 것으로 처리). " +
@@ -346,15 +337,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         name: z.string().min(1).max(60).optional().describe("제품 이름 (add_product, update_product)"),
         use_within_days: z.number().int().min(1).max(365).optional().describe("개봉 후 사용 일수"),
         memo: z.string().max(200).nullable().optional(),
-        price: z
-          .number()
-          .int()
-          .min(0)
-          .max(10_000_000)
-          .nullable()
-          .optional()
-          .describe("1통 가격(원). add_cans·add_product(통과 함께)·update_can 은 그 통의 가격, update_product 는 기본 가격"),
-        total_price: z.number().int().min(0).max(100_000_000).optional().describe("여러 통을 묶음으로 산 총액(원). count 로 나눠 통마다 넣는다 (add_cans, add_product)"),
+        price: z.number().int().min(0).max(10_000_000).nullable().optional().describe("1통 가격(원)"),
         can_grams: z.number().int().min(1).max(100_000).nullable().optional().describe("용량: 1통 분유 무게(g)"),
         serving_g: z.number().positive().max(1000).nullable().optional().describe("조유 기준: 분유 몇 g에 (예: 스푼 1개 4.3g)"),
         serving_ml: z.number().int().min(1).max(1000).nullable().optional().describe("조유 기준: 물 몇 ml (예: 30ml)"),
@@ -375,18 +358,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
           break;
         case "add_product": {
           if (!a.name) throw new repo.UserError("MISSING_ARG", "name(분유 이름)이 필요합니다.");
-          const n = a.count ?? (a.expires_on || a.total_price != null ? 1 : 0);
-          // The price of the cans bought with it also becomes the product's default price.
-          const each = formula.canPrice(a.price, a.total_price, Math.max(n, 1));
-          const p = await formula.addProduct(ctx, {
-            name: a.name,
-            useWithinDays: a.use_within_days,
-            memo: a.memo ?? undefined,
-            ...pricing({ ...a, price: each }),
-          });
-          if (n) await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined, each);
-          const facts = [n && `새 통 ${n}개`, n && a.expires_on && `유통기한 ${a.expires_on}`, each != null && `1통 ${won(each)}`].filter(Boolean).join(", ");
-          message = `분유 '${p.name}'을(를) 등록했습니다${facts ? ` (${facts})` : ""}.`;
+          const p = await formula.addProduct(ctx, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo ?? undefined, ...pricing(a) });
+          const n = a.count ?? (a.expires_on ? 1 : 0);
+          if (n) await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined, a.price ?? undefined);
+          message = `분유 '${p.name}'을(를) 등록했습니다${n ? ` (새 통 ${n}개${a.expires_on ? `, 유통기한 ${a.expires_on}` : ""})` : ""}.`;
           break;
         }
         case "update_product": {
@@ -404,12 +379,9 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         case "add_cans": {
           const p = await formula.findProduct(ctx, a.product);
           const n = a.count ?? 1;
-          const each = formula.canPrice(a.price, a.total_price, n);
-          await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined, each);
-          // The latest purchase price becomes the default for cans added without one.
-          const priced = each != null ? (await formula.updateProduct(ctx, p.id, { priceWon: each })).priced : 0;
-          const facts = [a.expires_on && `유통기한 ${a.expires_on}`, each != null && `1통 ${won(each)}`].filter(Boolean).join(", ");
-          message = `${p.name} 새 통 ${n}개를 추가했습니다${facts ? ` (${facts})` : ""}.${pricedText(priced)}`;
+          await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined, a.price ?? undefined);
+          const priced = a.price != null ? await formula.priceUncosted(ctx, p.id) : 0;
+          message = `${p.name} 새 통 ${n}개를 추가했습니다${a.expires_on ? ` (유통기한 ${a.expires_on})` : ""}.${pricedText(priced)}`;
           break;
         }
         case "open_can":

@@ -248,11 +248,6 @@ export async function addCans(ctx: FamilyContext, user: User, productId: string,
     from generate_series(1, ${count}::int)`;
 }
 
-/** Price of one can from a per-can price or a bundle total, or undefined when neither was given. */
-export function canPrice(price: number | null | undefined, totalPrice: number | null | undefined, count: number): number | undefined {
-  if (totalPrice != null) return Math.round(totalPrice / count);
-  return price ?? undefined;
-}
 
 async function localToday(ctx: FamilyContext): Promise<string> {
   const [row] = await sql<{ d: string }[]>`select to_char(now() at time zone ${ctx.timezone}, 'YYYY-MM-DD') as d`;
@@ -341,15 +336,6 @@ export async function removeCan(ctx: FamilyContext, canId: string) {
 
 const krw = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 
-/** What a product still needs before feedings get a cost, as the model should ask for it; empty when nothing. */
-export function missingPricing(p: Pick<FormulaProduct, "current_price" | "can_grams" | "serving_g" | "serving_ml">): string[] {
-  return [
-    p.current_price == null ? "통 가격(update_can 의 price, 또는 기본 가격 update_product price)" : "",
-    p.can_grams == null ? "1통 용량 g(update_product can_grams)" : "",
-    p.serving_g == null || p.serving_ml == null ? "조유 기준: 분유 몇 g에 물 몇 ml(update_product serving_g, serving_ml; 통 뒷면 조유표)" : "",
-  ].filter(Boolean);
-}
-
 /** "800g · 분유 4.3g당 물 30ml · 기본 32,000원 · 100ml당 약 573원", or what is missing. */
 export function describePricing(p: FormulaProduct): string {
   const parts: string[] = [];
@@ -357,8 +343,7 @@ export function describePricing(p: FormulaProduct): string {
   if (p.serving_g != null && p.serving_ml != null) parts.push(`분유 ${p.serving_g}g당 물 ${p.serving_ml}ml`);
   if (p.price_won != null) parts.push(`기본 가격 1통 ${krw(p.price_won)}`);
   if (p.cost_per_100ml != null) parts.push(`지금 100ml당 약 ${krw(p.cost_per_100ml)}`);
-  const missing = missingPricing(p);
-  if (missing.length) parts.push(`비용 계산에 필요: ${missing.join(", ")}`);
+  if (p.cost_per_100ml == null) parts.push("비용 계산 안 됨(통 가격·용량·조유 기준 필요)");
   return parts.join(" · ");
 }
 

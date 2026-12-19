@@ -351,7 +351,7 @@ function AddCans({ p, act, onDone }: { p: FormulaProduct; act: Act; onDone: () =
               product: p.id,
               count,
               ...(expires ? { expires_on: expires } : {}),
-              ...(priceN != null ? (count > 1 ? { total_price: priceN } : { price: priceN }) : {}),
+              ...(priceN != null ? { price: Math.round(priceN / count) } : {}),
             });
             if (ok) onDone();
           }}
