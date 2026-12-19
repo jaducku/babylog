@@ -91,7 +91,7 @@ export function Page({ title, session, area = "site", nav, children }: PageProps
         <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
           <div className={cn(container(area), "flex h-14 items-center justify-between gap-4")}>
             <a href={session ? "/app" : "/"} className="flex items-center gap-2 font-semibold">
-              <img src="/static/brand/mark.png" alt="" width={37} height={32} className="h-8 w-auto" />
+              <img src="/static/brand/mark.png" alt="" width={30} height={32} className="h-8 w-auto" />
               베이비로그
               {area === "admin" && <span className="text-muted-foreground font-normal">운영</span>}
             </a>

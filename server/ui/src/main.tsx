@@ -242,7 +242,7 @@ function Setup({ name, run }: { name: string | null; run: Run }) {
   return (
     <>
       <header className="grid justify-items-center gap-2 pt-2 text-center">
-        <img src={markUrl} alt="" width={74} height={64} className="h-16 w-auto" />
+        <img src={markUrl} alt="" width={61} height={64} className="h-16 w-auto" />
         <h1 className="text-2xl font-semibold tracking-tight">베이비로그</h1>
         <p className="text-muted-foreground text-sm">{name ? `${name}님, ` : ""}수유와 기저귀를 가족과 함께 기록해요.</p>
       </header>

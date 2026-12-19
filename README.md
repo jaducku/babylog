@@ -76,7 +76,7 @@ MCP 도구 (모델이 쓰는 것):
 | Keycloak 로그인 (`keycloak/theme/baby-log/login`) | FreeMarker 템플릿(부모 테마 `base`), 클래스는 `server/src/kc/login.css` | `npm run build:kc-css` → 테마의 `resources/css/login.<해시>.css`와 `theme.properties`(커밋한다. 파일 이름이 바뀌어야 브라우저가 새 CSS를 받는다) |
 
 브랜드(베이비로그) 이미지는 `brand/source.png`에서 `python3 brand/make-assets.py`로 만든다(Pillow, numpy 필요). 결과는
-`server/public/brand`(포털 헤더·파비콘·MCP 서버 아이콘), Keycloak 테마 `resources/img`, `server/ui/src/mark.png`(MCP App)에 커밋한다.
+`server/public/brand`(포털 로고·헤더 모노그램·파비콘, MCP 서버/커넥터 아이콘은 코랄 바탕 흰 모노그램), Keycloak 테마 `resources/img`, `server/ui/src/mark.png`(MCP App)에 커밋한다.
 
 shadcn 컴포넌트는 레지스트리 없이 `server/src/components/ui`에 직접 둔다. 다크 모드: MCP App은 호스트(Claude)의 `data-theme`,
 포털·콘솔은 머리글의 달/해 버튼으로 고른 값(쿠키 `theme`, 서버가 `<html data-theme>`로 렌더링해 깜빡임 없음), 고르지 않았으면

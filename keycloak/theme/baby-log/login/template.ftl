@@ -38,7 +38,7 @@
 <body class="bg-muted/40 dark:bg-background min-h-dvh ${bodyClass}" data-page-id="login-${pageId}">
 <div class="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pt-8 pb-6 sm:justify-center sm:pt-6">
     <div class="mb-6 flex flex-col items-center gap-1.5 text-lg font-semibold">
-        <img src="${url.resourcesPath}/img/mark.png" alt="" width="74" height="64" class="h-16 w-auto">
+        <img src="${url.resourcesPath}/img/mark.png" alt="" width="61" height="64" class="h-16 w-auto">
         ${kcSanitize(msg("loginTitleHtml",(realm.displayNameHtml!'')))?no_esc}
     </div>
 
