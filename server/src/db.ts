@@ -223,6 +223,15 @@ const migrations: string[] = [
   );
   alter table formula_products add column catalog_id uuid references formula_catalog(id) on delete set null;
   `,
+  // 8: the catalog is edited from chat by operators (manage_formula_catalog); the CSV only
+  // seeds codes not in the table yet. notes keeps the research memo; updated_by who changed it last.
+  `
+  alter table formula_catalog
+    add column notes text,
+    add column updated_by uuid references users(id) on delete set null;
+  -- a family product picked from the catalog keeps whether serving_ml is water or milk made
+  alter table formula_products add column serving_basis text check (serving_basis in ('water', 'finished'));
+  `,
 ];
 
 /**

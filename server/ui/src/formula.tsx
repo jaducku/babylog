@@ -60,7 +60,17 @@ const ARG = { price: "price", grams: "can_grams", servingG: "serving_g", serving
 
 const pricingValid = (f: PricingForm) => Object.values(pricingArgs(f)).every((v) => v !== undefined);
 
-function PricingFields({ f, set, priceLabel }: { f: PricingForm; set: (f: PricingForm) => void; priceLabel: string }) {
+function PricingFields({
+  f,
+  set,
+  priceLabel,
+  basis,
+}: {
+  f: PricingForm;
+  set: (f: PricingForm) => void;
+  priceLabel: string;
+  basis?: "water" | "finished" | null;
+}) {
   const num = (key: keyof PricingForm, label: string, placeholder: string, decimal = false) => (
     <Field label={label}>
       <Input
@@ -83,7 +93,7 @@ function PricingFields({ f, set, priceLabel }: { f: PricingForm; set: (f: Pricin
       </div>
       <div className="grid grid-cols-2 gap-3">
         {num("servingG", "조유: 분유(g)", "예: 4.3", true)}
-        {num("servingMl", "조유: 물(ml)", "예: 30")}
+        {num("servingMl", basis === "finished" ? "조유: 완성량(ml)" : "조유: 물(ml)", basis === "finished" ? "예: 40" : "예: 30")}
       </div>
       <p className="text-muted-foreground text-xs">
         통 뒷면 조유표의 스푼 무게와 물 양을 넣으면 분유 수유마다 그날 쓰던 통 가격으로 비용이 계산돼요. 통마다 가격이 다르면 통을 눌러 고치세요.
@@ -392,7 +402,7 @@ function EditProduct({ p, act, onDone }: { p: FormulaProduct; act: Act; onDone: 
           <Input className="h-11" value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="선택" />
         </Field>
       </div>
-      <PricingFields f={pricing} set={setPricing} priceLabel="기본 가격(1통, 원)" />
+      <PricingFields f={pricing} set={setPricing} priceLabel="기본 가격(1통, 원)" basis={p.serving_basis} />
       <div className="grid grid-cols-2 gap-3">
         <Button
           variant={confirm ? "destructive" : "outline"}
@@ -586,7 +596,7 @@ function AddProduct({ act, search, first, initial }: { act: Act; search: Search;
                 </Field>
               </div>
             </div>
-            <PricingFields f={pricing} set={setPricing} priceLabel="1통 가격(원)" />
+            <PricingFields f={pricing} set={setPricing} priceLabel="1통 가격(원)" basis={picked?.serving_basis} />
           </>
         )}
       </CardContent>

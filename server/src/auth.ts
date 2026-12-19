@@ -29,6 +29,15 @@ export async function verifyToken(token: string): Promise<JWTPayload> {
   }
 }
 
+/**
+ * Operator (realm role `admin`, the same role as the admin console). Keycloak puts realm
+ * roles in the access token; a revoked role lasts until the token expires.
+ */
+export function isAdmin(payload: JWTPayload): boolean {
+  const roles = (payload.realm_access as { roles?: unknown } | undefined)?.roles;
+  return Array.isArray(roles) && roles.includes("admin");
+}
+
 /** Find or create the local user for a verified token. */
 export async function userFromToken(payload: JWTPayload): Promise<User> {
   const email = typeof payload.email === "string" ? payload.email : null;

@@ -94,6 +94,7 @@ export interface FormulaProduct {
   can_grams: number | null;
   serving_g: number | null;
   serving_ml: number | null;
+  serving_basis: "water" | "finished" | null;
   current_price: number | null;
   cost_per_100ml: number | null;
   last_used_at: string | null;
