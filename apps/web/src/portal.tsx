@@ -1,10 +1,10 @@
-import { Router, type Request, type Response } from "express";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express, { Router, type Request, type Response } from "express";
 import {
   ArrowRight,
   BarChart3,
-  Download,
   Droplets,
-  KeyRound,
   MessageSquareText,
   Milk,
   ShieldCheck,
@@ -16,23 +16,20 @@ import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { config } from "./config.js";
-import { ago, COLOR, DIAPER, FEED, recordDetail as detail, SIDE, TEXTURE, won } from "@babylog/core/format";
+import { COLOR, DIAPER, FEED, SIDE, TEXTURE } from "@babylog/core/format";
 import {
   exportRecords,
   getFamilyContext,
   lastRecords,
   listMembers,
   listRecords,
-  shiftDate,
-  summarize,
   today,
-  type DaySummary,
   type FamilyContext,
 } from "@babylog/core/repo";
 import { brandUrl } from "@babylog/web-kit/assets";
-import { ColumnChart, HALF } from "@babylog/web-kit/charts";
-import { CopyField, LinkTabs, PageHeader, send, Stat } from "@babylog/web-kit/layout";
-import { REPORT_JS, DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
+import { CopyField, PageHeader, send } from "@babylog/web-kit/layout";
+import { daysInMonth } from "./calendar.js";
+import { ReportView, reportQuery } from "./report-view.js";
 import { Page } from "./page.js";
 
 /** The user portal: service intro, connector guide, and a view-only report of the user's own family. */
@@ -109,7 +106,7 @@ portal.get("/", (req, res) => {
           <Feature icon={<Droplets />} title="기저귀" text="소변·대변, 변 색과 상태를 함께." />
           <Feature icon={<Users />} title="가족 공유" text="초대 코드 하나로 배우자·조부모와 같은 기록을." />
           <Feature icon={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
-          <Feature icon={<BarChart3 />} title="웹 리포트" text="7일·30일 그래프와 기록 달력, CSV 내려받기 (보기 전용)." />
+          <Feature icon={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 하루 리듬과 달력, CSV 내려받기 (보기 전용)." />
           <Feature icon={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
         </div>
       </section>
@@ -255,47 +252,14 @@ portal.get("/terms", (req, res) => {
 
 // ---------------------------------------------------------------- report (login required)
 
-portal.get("/static/report.js", (_req, res) => {
-  res.type("text/javascript").set("Cache-Control", "public, max-age=3600").send(REPORT_JS);
-});
+/** The report's page scripts, bundled by `npm run build:client` to dist/client (client/*.ts). */
+const clientDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "client");
+portal.use("/static/client", express.static(clientDir, { maxAge: "1h" }));
 
 function requireLogin(req: Request, res: Response): boolean {
   if (req.session && req.user) return true;
   res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
   return false;
-}
-
-const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
-
-function dayLabel(date: string, todayStr: string): string {
-  const [, m, d] = date.split("-").map(Number);
-  const wd = "일월화수목금토"[new Date(`${date}T12:00:00Z`).getUTCDay()];
-  const rel = date === todayStr ? " · 오늘" : date === shiftDate(todayStr, -1) ? " · 어제" : "";
-  return `${m}월 ${d}일 (${wd})${rel}`;
-}
-
-/** Time since a record; the report script keeps it counting in the browser. */
-function Ago({ at }: { at: string | Date }) {
-  const iso = new Date(at).toISOString();
-  return (
-    <time data-ago dateTime={iso}>
-      {ago(iso)}
-    </time>
-  );
-}
-
-function feedAmounts(s: DaySummary): string {
-  const p: string[] = [];
-  if (s.formula_ml) p.push(`분유 ${s.formula_ml}ml${s.formula_cost ? ` (${won(s.formula_cost)})` : ""}`);
-  if (s.pumped_ml) p.push(`유축 ${s.pumped_ml}ml`);
-  if (s.breast_min) p.push(`직수 ${s.breast_min}분`);
-  return p.join(" · ");
-}
-
-function link(q: Record<string, string | undefined>): string {
-  const params = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => Boolean(e[1])));
-  const s = params.toString();
-  return s ? `/app?${s}` : "/app";
 }
 
 portal.get("/app", async (req, res) => {
@@ -333,171 +297,30 @@ portal.get("/app", async (req, res) => {
 });
 
 async function report(req: Request, ctx: FamilyContext) {
-  const baby = ctx.babies.find((b) => b.id === req.query.baby) ?? ctx.babies[0]!;
-  const days = req.query.days === "30" ? 30 : 7;
   const todayStr = await today(ctx.timezone);
-  const from = shiftDate(todayStr, -(days - 1));
-  const thisMonth = todayStr.slice(0, 7);
-  const asked = isDate(req.query.date) && req.query.date <= todayStr ? req.query.date : undefined;
-  const month = isMonth(req.query.month) && req.query.month <= thisMonth ? req.query.month : (asked ?? todayStr).slice(0, 7);
-  // The day shown under the calendar: the one asked for, else today in this month, else the month's last day.
-  const selected = asked?.startsWith(month) ? asked : month === thisMonth ? todayStr : `${month}-${daysInMonth(month)}`;
-  const babyQ = ctx.babies.length > 1 ? baby.id : undefined;
-  const daysQ = days === 30 ? "30" : undefined;
-
+  const q = reportQuery(req.query, ctx.babies, todayStr);
   const [records, last, members, monthRecords] = await Promise.all([
-    listRecords(ctx, { babyId: baby.id, from, days, limit: 10000 }),
-    lastRecords(ctx, baby.id),
+    listRecords(ctx, { babyId: q.baby.id, from: q.from, days: q.days, limit: 10000 }),
+    lastRecords(ctx, q.baby.id),
     listMembers(ctx),
-    listRecords(ctx, { babyId: baby.id, from: `${month}-01`, days: daysInMonth(month), limit: 10000 }),
+    listRecords(ctx, { babyId: q.baby.id, from: `${q.month}-01`, days: daysInMonth(q.month), limit: 10000 }),
   ]);
-  const byDate = new Map(summarize(records).map((d) => [d.date, d]));
-  const daily: DaySummary[] = [];
-  for (let i = 0; i < days; i++) {
-    const date = shiftDate(from, i);
-    daily.push(byDate.get(date) ?? emptyDay(date));
-  }
-  const monthByDate = new Map(summarize(monthRecords).map((d) => [d.date, d]));
-  const dayRecords = monthRecords.filter((r) => r.local_date === selected);
-  const todaySum = daily[daily.length - 1]!;
-  const periodCost = daily.reduce((n, d) => n + d.formula_cost, 0);
-  const tick = (d: string) => String(Number(d.slice(8)));
-  const showAuthor = members.length > 1;
-  const series = (key: "feedings" | "diapers") =>
-    daily.map((d) => ({ label: dayLabel(d.date, todayStr), tick: tick(d.date), value: d[key] }));
-
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: ctx.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .format(new Date())
+    .split(":")
+    .map(Number);
   return (
-    <div className="grid grid-cols-1 gap-6">
-      {ctx.babies.length > 1 && (
-        <LinkTabs items={ctx.babies.map((b) => ({ href: link({ baby: b.id, days: daysQ }), label: b.name, active: b.id === baby.id }))} />
-      )}
-      <PageHeader
-        title={baby.name}
-        description={`${ctx.familyName}${baby.birth_date ? ` · ${baby.birth_date} 출생` : ""} · 기록은 Claude에서 입력·수정합니다`}
-      >
-        <Button asChild variant="outline">
-          <a href={`/app/export.csv${babyQ ? `?baby=${babyQ}` : ""}`}>
-            <Download />
-            CSV 내려받기
-          </a>
-        </Button>
-      </PageHeader>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="마지막 수유" value={last.feeding ? <Ago at={last.feeding.at} /> : "—"} hint={last.feeding ? `${last.feeding.local_time} · ${detail(last.feeding)}` : "기록 없음"} />
-        <Stat label="마지막 기저귀" value={last.diaper ? <Ago at={last.diaper.at} /> : "—"} hint={last.diaper ? `${last.diaper.local_time} · ${detail(last.diaper)}` : "기록 없음"} />
-        <Stat label="오늘 수유" value={`${todaySum.feedings}회`} hint={feedAmounts(todaySum) || "—"} />
-        <Stat label="오늘 기저귀" value={`${todaySum.diapers}회`} hint={`소변 ${todaySum.wet} · 대변 ${todaySum.dirty}`} />
-      </div>
-
-      <Card>
-        <CardHeader className="sm:grid-cols-[1fr_auto]">
-          <div className="grid grid-cols-1 gap-1.5">
-            <CardTitle>기간 요약</CardTitle>
-            <CardDescription>
-              막대에 올리면 날짜별 값이 보입니다.{periodCost > 0 && ` 이 기간 분유 비용 ${won(periodCost)}.`}
-            </CardDescription>
-          </div>
-          <LinkTabs
-            className="sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:self-start"
-            items={[
-              { href: link({ baby: babyQ }), label: "최근 7일", active: days === 7 },
-              { href: link({ baby: babyQ, days: "30" }), label: "최근 30일", active: days === 30 },
-            ]}
-          />
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-8 md:grid-cols-2">
-          <ColumnChart title="하루 수유 횟수" unit="회" points={series("feedings")} variants={HALF} />
-          <ColumnChart title="하루 기저귀 횟수" unit="회" points={series("diapers")} variants={HALF} />
-        </CardContent>
-      </Card>
-
-      <div data-cal-root className="grid grid-cols-1 gap-6">
-        <Card className="gap-4 pb-4" id="calendar">
-          <CardHeader>
-            <CardTitle>달력</CardTitle>
-            <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>날짜를 누르면 그날 기록을 아래에 보여 줍니다.</span>
-              <span className="inline-flex items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-0.5">
-                  <Milk className="text-brand size-3" />
-                  수유
-                </span>
-                <span className="inline-flex items-center gap-0.5">
-                  <Droplets className="text-chart-2 size-3" />
-                  기저귀 횟수
-                </span>
-              </span>
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="px-2 sm:px-6">
-            <MonthCalendar
-              month={month}
-              todayStr={todayStr}
-              selected={selected}
-              byDate={monthByDate}
-              dayHref={(date) =>
-                `${link({ baby: babyQ, days: daysQ, date: date === todayStr ? undefined : date })}#calendar`
-              }
-              monthHref={(m) => `${link({ baby: babyQ, days: daysQ, month: m === thisMonth ? undefined : m })}#calendar`}
-            />
-          </CardContent>
-        </Card>
-
-        <Card data-cal-day id="day" className="relative scroll-mt-20 gap-4 overflow-hidden pb-2">
-          <div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />
-          <CardHeader className="grid-cols-[1fr_auto] items-baseline px-4 sm:px-6">
-            <CardTitle>{dayLabel(selected, todayStr)}</CardTitle>
-            <CardDescription className="tabular-nums">{dayRecords.length}건</CardDescription>
-          </CardHeader>
-          <div data-cal-body className="grid grid-cols-1 gap-3">
-            {dayRecords.length > 0 && (
-              <div className="px-4 sm:px-6">
-                <DayTotals sum={monthByDate.get(selected) ?? emptyDay(selected)} />
-              </div>
-            )}
-            <CardContent className="px-2 sm:px-6">
-              <DayRecords records={dayRecords} showAuthor={showAuthor} />
-            </CardContent>
-          </div>
-        </Card>
-      </div>
-      <script src="/static/report.js" defer />
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Users className="size-4" /> 가족
-            </CardTitle>
-            <CardDescription>{ctx.familyName} · 시간대 {ctx.timezone}</CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3">
-            <div className="flex flex-wrap gap-2">
-              {members.map((m, i) => (
-                <Badge key={i} variant={m.role === "owner" ? "default" : "secondary"}>
-                  {m.name ?? m.email ?? "이름 없음"}
-                </Badge>
-              ))}
-            </div>
-            <p className="text-muted-foreground text-xs">초대 코드 만들기, 아기 추가, 가족 나가기는 Claude에서 합니다.</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <KeyRound className="size-4" /> 계정
-            </CardTitle>
-            <CardDescription>{req.session!.email ?? ""}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild variant="outline">
-              <a href="/account/password">비밀번호 변경</a>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+    <ReportView
+      family={{ name: ctx.familyName, timezone: ctx.timezone, babies: ctx.babies }}
+      q={q}
+      todayStr={todayStr}
+      nowMin={h! * 60 + m!}
+      records={records}
+      monthRecords={monthRecords}
+      last={last}
+      members={members}
+      email={req.session!.email ?? ""}
+    />
   );
 }
 
