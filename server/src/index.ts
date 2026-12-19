@@ -11,6 +11,7 @@ import { SITE_JS, siteCss } from "./web/layout.js";
 import { portal } from "./web/portal.js";
 import { BRAND_DIR } from "./web/assets.js";
 import { finishLogin, loadSession, logout, startLogin } from "./web/session.js";
+import { syncCatalog } from "./catalog.js";
 
 const app = express();
 app.set("trust proxy", true);
@@ -151,6 +152,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: () => void) => {
 });
 
 await migrate();
+await syncCatalog();
 startRetention();
 const httpServer = app.listen(config.port, () => {
   console.log(`baby-log MCP server on :${config.port} (resource ${config.resourceUrl}, issuer ${config.issuer})`);

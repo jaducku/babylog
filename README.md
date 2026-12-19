@@ -60,6 +60,13 @@ MCP 도구 (모델이 쓰는 것):
 - 계정 1개는 가족 1개에 속한다. 초대 코드(8자, 7일, 1회용)로 배우자·조부모가 합류해 같은 기록을 본다.
 - 시각은 가족 시간대(기본 `Asia/Seoul`) 기준. `at`은 `HH:MM` 또는 ISO 8601.
 - 분유는 가족 단위 기준정보다. 재고 = 아직 안 뜯은 통 수. 수유량으로 재고를 깎지는 않는다.
+- 분유 목록(글로벌 기준정보): 국내 판매 분유를 우리가 수집해 `server/data/formula_catalog.csv`(판매 단위 1행: 제품라인×단계×형태×용량)에
+  넣고, 서버가 시작할 때마다 `formula_catalog` 테이블에 `code` 기준으로 반영한다(CSV에서 빠진 행은 지우지 않고 `listed=false`).
+  `market`은 `kr`(국내 정식 유통)/`import`(해외 직구·병행수입판, 이름에 "(독일판)" 등). `serving_basis`는 조유 기준의 ml가
+  물 양(`water`, 유럽판 "4.6g + 물 30ml")인지 완성량(`finished`, 국내판 "1스푼으로 40ml")인지. `notes` 열은 수집 메모로 서버는 읽지 않는다.
+  가족이 `manage_formula(catalog)`로 찾아 `add_product`에 `catalog`(code)를 주면 이름·용량·조유 기준·개봉 후 사용 일수를 가족 제품에
+  복사하고 `formula_products.catalog_id`로 연결한다(복사라서 목록을 고쳐도 지난 비용은 그대로). 기록 화면의 분유 등록도 목록 검색부터 시작한다.
+  CSV를 고친 뒤 `npm run check:catalog`로 검증한다(CI도 돌린다).
 - 분유 비용: 제품에 용량(g)·조유 기준(분유 g당 물 ml)이 있고 가격을 알면 분유 수유마다
   `수유량 × 분유g ÷ 물ml ÷ 용량 × 가격`(원, 반올림)을 계산해 기록(`records.formula_cost_won`)에 남긴다.
   가격은 통마다 둔다(`formula_cans.price_won`). 수유 날 쓰던 통의 가격을 쓰고, 통에 가격이 없으면 제품의 기본 가격을 쓴다.
