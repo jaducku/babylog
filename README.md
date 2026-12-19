@@ -1,3 +1,145 @@
-# babylog
+# Baby Log
 
-새 프로젝트를 준비 중입니다.
+아기 수유·기저귀 기록을 가족이 함께 남기는 **MCP 전용 SaaS**. Claude 같은 MCP 클라이언트에 커넥터로 연결해서
+말로 기록하고, 기록 화면은 MCP App(대화 안에 뜨는 UI)으로 제공한다. 웹은 기록을 입력하지 않는다: 서비스 소개·가입과
+보기 전용 리포트(사용자 포털), 운영자용 관측 화면(어드민 콘솔)만 있다.
+
+## 구성
+
+```
+Claude (커스텀 커넥터)
+  │  OAuth 2.1 (PKCE, 동적 클라이언트 등록)
+  ├──────────────► keycloak/   Keycloak 렐름 baby-log: 회원가입·로그인·토큰 발급
+  │  Bearer JWT
+  └──────────────► server/     MCP 서버 (Streamable HTTP, /mcp) + MCP App UI
+                        └────► Postgres (가족·아기·기록)
+
+브라우저 ──► server/  /  /app  /admin   (Keycloak 로그인 → httpOnly 세션 쿠키, 토큰은 서버에만)
+```
+
+| 경로 | 내용 |
+|---|---|
+| `/` | 서비스 소개, 회원가입·로그인, 커넥터 주소 |
+| `/connect`, `/privacy`, `/terms` | 연결 방법, 개인정보 처리방침, 이용약관 |
+| `/app` | 내 가족 리포트(보기 전용): 마지막 수유·기저귀, 7/30일 그래프와 일별 표, 날짜별 기록, CSV 내보내기 |
+| `/admin` | 운영 콘솔(렐름 역할 `admin`만): 대시보드, 도구별 통계·오류 코드, 호출 이력, 사용자 활동 |
+
+| 폴더 | 내용 |
+|---|---|
+| `server/` | Node/TypeScript MCP 서버. `src/` 서버, `ui/` MCP App 화면(React, 단일 HTML로 번들) |
+| `keycloak/` | Keycloak 이미지. `baby-log-realm.json`은 첫 부팅 시드, `sync/sync.ts`(kc-sync)가 매 시작 시 렐름 설정을 맞춘다. `theme/baby-log`은 로그인 화면 테마 |
+| `docker-compose.yml` | 로컬 개발용 Postgres + Keycloak |
+
+## 기능
+
+MCP 도구 (모델이 쓰는 것):
+
+| 도구 | 하는 일 |
+|---|---|
+| `show_baby_log` | 기록 화면(MCP App) 열기: 마지막 수유/기저귀 경과, 하루 요약, 타임라인, 빠른 기록 |
+| `log_feeding` | 수유 기록: 분유·유축(ml) / 직수(좌·우·양쪽, 분). 분유는 등록한 제품(`formula`, 생략하면 마지막에 쓴 제품) |
+| `log_diaper` | 기저귀 기록: 소변·대변·둘 다, 대변 색·상태 |
+| `get_records` | 기간별 기록 조회 + 화면: `type=feeding` 수유 화면(양·횟수·직수, 기간이면 일별 차트), `type=diaper` 기저귀 화면(소변·대변 구분, 일별 차트) |
+| `edit_record` | 기록 수정·삭제 |
+| `manage_formula` | 분유 기준정보 + 화면: 제품 등록·수정·빼기(구매가격·용량·조유 기준 포함), 통 추가(통별 유통기한), 개봉·다 씀, 통 수정·삭제, 재고·임박 알림 |
+| `manage_family` | 가족 만들기, 아기 추가·수정, 초대 코드 발급, 코드로 참여, 나가기 |
+
+`get_dashboard`는 화면 전용 도구(`visibility: ["app"]`)라 모델에게는 보이지 않는다.
+
+기록 화면(MCP App):
+
+- 휴대폰 폭 기준의 한 화면: 마지막 수유·기저귀 경과, 큰 기록 버튼 두 개, 날짜별 목록. 행을 누르면 수정·삭제.
+- 새 수유는 직전 수유를 기본값으로 연다(같은 종류·양, 직수는 반대쪽). 대부분 시각만 보고 저장하면 된다.
+- 기록 화면의 "마지막 수유/기저귀" 카드를 누르면 최근 7일 수유·기저귀 화면으로 간다. 기간(오늘·7·14·30일)을 바꾸고, 날짜를 누르면 그날 기록을 본다.
+- "분유" 화면: 제품별 새 통 개수, 사용 중인 통(개봉일·사용 기한), 새 통 목록(유통기한, D-day)과 개봉·삭제, 통 추가.
+  분유 수유 폼에서는 등록한 제품을 고르고(기본값은 직전 제품), 유통기한 임박 알림은 기록 화면 위에도 보인다.
+  제품 카드에 1통 가격·용량·100ml당 비용이 보이고, 분유 수유 기록과 오늘 요약에 비용이 붙는다.
+- 화면에서 기록·수정하면 `updateModelContext`로 Claude에게 알려서, 이어지는 대화에서 같은 기록을 또 남기지 않게 한다.
+- 호스트 테마(라이트/다크)·글꼴·안전 영역(safe area)을 따른다.
+
+- 계정 1개는 가족 1개에 속한다. 초대 코드(8자, 7일, 1회용)로 배우자·조부모가 합류해 같은 기록을 본다.
+- 시각은 가족 시간대(기본 `Asia/Seoul`) 기준. `at`은 `HH:MM` 또는 ISO 8601.
+- 분유는 가족 단위 기준정보다. 재고 = 아직 안 뜯은 통 수. 수유량으로 재고를 깎지는 않는다.
+- 분유 비용: 제품에 용량(g)·조유 기준(분유 g당 물 ml)이 있고 가격을 알면 분유 수유마다
+  `수유량 × 분유g ÷ 물ml ÷ 용량 × 가격`(원, 반올림)을 계산해 기록(`records.formula_cost_won`)에 남긴다.
+  가격은 통마다 둔다(`formula_cans.price_won`). 수유 날 쓰던 통의 가격을 쓰고, 통에 가격이 없으면 제품의 기본 가격을 쓴다.
+  묶음 총액 나누기 같은 해석은 도구가 아니라 에이전트가 한다(도구 인자는 1통 가격 `price` 하나).
+  기록 당시 가격 기준이라 가격을 바꿔도 지난 기록은 그대로이고, 비용이 비어 있던 기록만 새 가격으로 채운다.
+  수유량이나 제품을 고치면 그 기록은 현재 가격으로 다시 계산한다. 포털 리포트·CSV에도 분유 비용이 나온다.
+  새 통을 개봉하면(지정하지 않으면 유통기한이 가장 이른 통) 그 제품의 쓰던 통은 다 쓴 것으로 처리한다.
+  사용 기한은 미개봉이면 유통기한, 개봉했으면 유통기한과 개봉일+개봉 후 사용 일수(기본 28일) 중 이른 날.
+  알림: 유통기한·사용 기한 지남, 미개봉 통 유통기한 30일 이내, 개봉한 통 사용 기한 3일 이내, 새 통 없음.
+
+## 화면 디자인
+
+세 화면 모두 shadcn/ui 컴포넌트를 쓰고, 브랜드 색은 코랄(Rausch `#ff385c`, 채운 버튼은 흰 글자 대비 4.5:1을 위해 한 단계 짙은
+`#de1d4b` / 다크 `#e61e4d`)과 따뜻한 무채색(`#222`·`#6a6a6a`·`#f7f7f7`)이다. 테마 토큰(라이트/다크)은
+`server/src/components/theme.css` 하나에 있다. 차트 계열은 코랄·파랑·청록 순서.
+
+| 화면 | 구현 | 스타일 빌드 |
+|---|---|---|
+| MCP App (`server/ui`) | React + shadcn 컴포넌트(`server/src/components/ui`), Radix | Vite + `@tailwindcss/vite`, 단일 HTML |
+| 포털·운영 콘솔 (`server/src/web/*.tsx`) | 같은 컴포넌트를 서버에서 `renderToStaticMarkup`으로 그린다(클라이언트 React 없음, CSP `script-src 'self'`) | `npm run build:css` → `dist/web/site.css` |
+| Keycloak 로그인 (`keycloak/theme/baby-log/login`) | FreeMarker 템플릿(부모 테마 `base`), 클래스는 `server/src/kc/login.css` | `npm run build:kc-css` → 테마의 `resources/css/login.<해시>.css`와 `theme.properties`(커밋한다. 파일 이름이 바뀌어야 브라우저가 새 CSS를 받는다) |
+
+브랜드(베이비로그) 이미지는 `brand/source.png`에서 `python3 brand/make-assets.py`로 만든다(Pillow, numpy 필요). 결과는
+`server/public/brand`(포털 로고·헤더 모노그램, MCP 서버/커넥터·앱 아이콘은 코랄 바탕 흰 모노그램, 파비콘은 작은 크기에서도 읽히는 단순한 "b"(`favicon.svg`·`favicon.ico`)), Keycloak 테마 `resources/img`, `server/ui/src/mark.png`(MCP App)에 커밋한다.
+
+shadcn 컴포넌트는 레지스트리 없이 `server/src/components/ui`에 직접 둔다. 다크 모드: MCP App은 호스트(Claude)의 `data-theme`,
+포털·콘솔은 머리글의 달/해 버튼으로 고른 값(쿠키 `theme`, 서버가 `<html data-theme>`로 렌더링해 깜빡임 없음), 고르지 않았으면
+`prefers-color-scheme`을 따른다. Keycloak 로그인은 기기 설정을 따른다. 테마 CSS를 바꾸면 `npm run build:kc-css`로 로그인 테마 CSS도 다시 만들어
+커밋한다(CI가 확인한다). 로그인 테마는 kc-sync가 렐름 `loginTheme`으로 지정하고, 계정 콘솔은 기본 테마를 쓴다.
+
+## 로컬 개발
+
+```bash
+docker compose up -d                 # Postgres :5432, Keycloak :8180 (admin/admin)
+cd server
+cp .env.example .env
+npm install
+npm run build:ui                     # MCP App 화면 번들 (dist/ui/index.html)
+npm run dev                          # MCP 서버 :3000/mcp
+npm run smoke                        # 회원가입 → 동의 → 토큰 → 도구 호출까지 전체 흐름 점검 (Playwright)
+npm run smoke:web                    # 포털 가입 → 리포트·CSV → admin 역할 부여 → 운영 콘솔에 사용자 데이터가 없는지 점검
+npm run smoke:ui                     # 390px 화면에서 MCP App 흐름(시작·기록·수정·삭제·초대)과 Claude 컨텍스트 전달 점검
+```
+
+`smoke:ui`는 `scripts/ui-harness/`의 최소 MCP Apps 호스트로 화면을 띄운다. `SHOTS=<폴더>`를 주면 화면을 저장한다.
+GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 타입 검사와 빌드를 돌리고, 커밋된 로그인 테마 CSS가 소스와 같은지 확인한다. 스모크 테스트는 로컬 스택이 필요해 CI에 넣지 않았다.
+
+웹 포털은 http://localhost:3000 에서 열린다.
+
+## 배포 (Railway, 프로젝트 `baby-log`)
+
+`main` 브랜치만 `production` 환경에 배포한다. 서비스 4개:
+
+| 서비스 | 소스 | 필수 변수 |
+|---|---|---|
+| `Postgres` | Railway Postgres | – |
+| `Postgres-Keycloak` | Railway Postgres | – |
+| `keycloak` | 이 리포, Root Directory `keycloak` | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`(공개 URL), `KC_HTTP_PORT=8080`, `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`, `MCP_RESOURCE_URL`(= 서버 공개 URL + `/mcp`) |
+| `server` | 이 리포, Root Directory `server` | `DATABASE_URL`, `PUBLIC_URL`(서버 공개 URL), `OIDC_ISSUER`(= Keycloak 공개 URL + `/realms/baby-log`), `PORTAL_CLIENT_SECRET`, `SESSION_SECRET`(32자 이상) |
+
+웹 로그인은 `keycloak`의 `PORTAL_URL`(= 서버 공개 URL)·`PORTAL_CLIENT_SECRET`과 `server`의 같은 `PORTAL_CLIENT_SECRET`으로 켠다.
+`server`에서 선택: `CONTACT_EMAIL`(개인정보 처리방침에 표시), `ADMIN_LOGS_URL`(운영 콘솔의 서버 로그 링크).
+
+운영자 지정: Keycloak 관리 콘솔 → 렐름 `baby-log` → Users → 해당 사용자 → Role mapping → `admin` 부여 후 다시 로그인.
+역할 회수는 세션 만료(최대 12시간) 뒤에 반영된다.
+
+렐름 JSON은 **처음 부팅할 때만** 임포트된다. 그 뒤의 렐름 변경(설정·로그인 테마, 사용자 프로필, 클라이언트 스코프, 동적 등록 정책,
+`admin` 역할, 포털 클라이언트)은 `keycloak/sync/sync.ts`에 적고, Keycloak이 뜰 때마다 kc-sync가 적용한다. kc-sync는
+`KC_SYNC_CLIENT_ID`/`KC_SYNC_CLIENT_SECRET`(master 렐름 서비스 계정)이 있으면 그것으로, 없으면 부트스트랩 관리자 계정으로
+로그인한다. 포털 클라이언트는 `PORTAL_URL`, `PORTAL_CLIENT_SECRET`이 있을 때만 만든다.
+
+## 운영 관측과 데이터 접근
+
+- 도구 호출마다 `tool_calls`에 시각·사용자 id·도구·결과(`ok`/`user_error`/`rejected`/`server_error`)·오류 코드·소요 시간·클라이언트만
+  남긴다. 인자, 결과, 오류 메시지는 남기지 않는다. 90일 지나면 지운다.
+- 운영자 조회는 DB 역할 `babylog_operator`로 실행한다. 이 역할은 `tool_calls`와 집계 뷰(`operator_users`, `operator_daily`,
+  `operator_totals`)만 읽을 수 있고, 기록·아기·가족·사용자 테이블은 DB가 거부한다. 운영 콘솔(`server/src/web/admin.tsx`)의
+  모든 조회는 `asOperator()`를 거친다. 사용자 id는 앞 8자리만 보이고, 이름·이메일은 표시하지 않는다.
+
+## Claude에 연결
+
+Claude → 설정 → 커넥터 → **커스텀 커넥터 추가** → URL에 `https://<server 도메인>/mcp`.
+연결하면 Keycloak 로그인/회원가입 화면이 뜨고, 동의 후 바로 쓸 수 있다.

@@ -1,0 +1,221 @@
+/**
+ * End-to-end smoke test of the connector flow, the way Claude does it:
+ * protected-resource discovery → Keycloak dynamic client registration →
+ * sign-up + consent in a real browser → PKCE token exchange → MCP tool calls.
+ *
+ *   MCP_URL=http://localhost:3000/mcp npx tsx scripts/smoke.ts [email] [password]
+ *
+ * Needs Playwright with Chromium available (require("playwright")).
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { Client } from "@modelcontextprotocol/client";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { chromium } from "playwright";
+
+const MCP_URL = process.env.MCP_URL ?? "http://localhost:3000/mcp";
+const REDIRECT = "http://localhost:8765/callback";
+const email = process.argv[2] ?? `smoke-${Date.now()}@example.com`;
+const password = process.argv[3] ?? "Smoke-test-123!";
+
+const b64url = (b: Buffer) => b.toString("base64url");
+
+async function getToken(): Promise<string> {
+  const unauth = await fetch(MCP_URL, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const www = unauth.headers.get("www-authenticate") ?? "";
+  const prmUrl = /resource_metadata="([^"]+)"/.exec(www)?.[1];
+  if (unauth.status !== 401 || !prmUrl) throw new Error(`expected 401 challenge, got ${unauth.status} ${www}`);
+  const prm = await (await fetch(prmUrl)).json();
+  const issuer: string = prm.authorization_servers[0];
+  const as = await (await fetch(`${issuer}/.well-known/openid-configuration`)).json();
+  console.log("AS:", as.issuer);
+
+  const reg = await fetch(as.registration_endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Smoke test",
+      redirect_uris: [REDIRECT],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      // Claude sends the scopes the resource advertises; Keycloak's DCR policy checks them.
+      scope: prm.scopes_supported.join(" "),
+    }),
+  });
+  if (!reg.ok) throw new Error(`DCR failed: ${reg.status} ${await reg.text()}`);
+  const client = await reg.json();
+  console.log("DCR client:", client.client_id);
+
+  const verifier = b64url(randomBytes(32));
+  const challenge = b64url(createHash("sha256").update(verifier).digest());
+  const auth = new URL(as.authorization_endpoint);
+  auth.search = new URLSearchParams({
+    response_type: "code",
+    client_id: client.client_id,
+    redirect_uri: REDIRECT,
+    scope: prm.scopes_supported.join(" "),
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state: "xyz",
+    resource: prm.resource,
+  }).toString();
+
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ locale: "ko-KR" });
+  let code: string | null = null;
+  const callback = createServer((req, res) => {
+    code = new URL(req.url!, REDIRECT).searchParams.get("code");
+    res.end("ok");
+  }).listen(8765);
+  if (process.env.DEBUG) page.on("framenavigated", (f) => f === page.mainFrame() && console.log("nav", f.url().slice(0, 120)));
+  await page.goto(auth.toString());
+  await page.waitForSelector("#kc-form-login, #kc-register-form, a[href*='registration']");
+  if (process.env.LOGIN) {
+    await page.fill("#username", email);
+    await page.fill("#password", password);
+    await page.click("[type=submit]");
+  } else if (await page.locator("a[href*='registration']").count()) {
+    await page.click("a[href*='registration']");
+    await page.waitForSelector("#email");
+    await page.fill("#email", email);
+    await page.fill("#password", password);
+    await page.fill("#password-confirm", password);
+    if (await page.locator("#firstName").count()) await page.fill("#firstName", "스모크");
+    if (await page.locator("#lastName").count()) await page.fill("#lastName", "테스트");
+    await page.click("[type=submit]");
+  }
+  // Consent screen (anonymous DCR clients require it).
+  await page.waitForLoadState();
+  if (!code && (await page.locator("#kc-login, [name=accept]").count())) {
+    await page.screenshot({ path: process.env.CONSENT_SHOT ?? "/tmp/consent.png" });
+    await page.click("#kc-login, [name=accept]");
+  }
+  for (let i = 0; i < 50 && !code; i++) await page.waitForTimeout(100);
+  if (!code) {
+    await page.screenshot({ path: "/tmp/smoke-fail.png" });
+    console.log(page.url());
+    throw new Error("no authorization code");
+  }
+  await browser.close();
+  callback.close();
+
+  const tok = await fetch(as.token_endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: REDIRECT,
+      client_id: client.client_id,
+      code_verifier: verifier,
+      resource: prm.resource,
+    }),
+  });
+  const t = await tok.json();
+  if (!t.access_token) throw new Error(`token exchange failed: ${JSON.stringify(t)}`);
+  const claims = JSON.parse(Buffer.from(t.access_token.split(".")[1], "base64url").toString());
+  console.log("token aud:", claims.aud, "scope:", claims.scope, "refresh:", Boolean(t.refresh_token));
+  return t.access_token;
+}
+
+const token = process.env.TOKEN ?? (await getToken());
+if (process.env.PRINT_TOKEN) {
+  console.log(`TOKEN=${token}`);
+  process.exit(0);
+}
+const mcp = new Client({ name: "smoke", version: "0" });
+await mcp.connect(
+  new StreamableHTTPClientTransport(new URL(MCP_URL), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }),
+);
+const tools = await mcp.listTools();
+console.log("tools:", tools.tools.map((t) => t.name).join(", "));
+
+const call = async (name: string, args: Record<string, unknown>) => {
+  const r = await mcp.callTool({ name, arguments: args });
+  const text = (r.content as { type: string; text?: string }[]).map((c) => c.text).join("\n");
+  console.log(`\n> ${name} ${JSON.stringify(args)}${r.isError ? "  [ERROR]" : ""}\n${text}`);
+  return r;
+};
+const text = (r: Awaited<ReturnType<typeof call>>) => (r.content as { text?: string }[]).map((c) => c.text ?? "").join("\n");
+await call("manage_family", { action: "status" });
+await call("manage_family", { action: "create", baby_name: "하율", birth_date: "2026-11-02" });
+await call("log_feeding", { kind: "formula", amount_ml: 120, at: "00:30" });
+await call("log_feeding", { kind: "breast", side: "left", duration_min: 15 });
+await call("log_diaper", { kind: "both", stool_color: "yellow", stool_texture: "soft", memo: "양 많음" });
+const recs = await call("get_records", {});
+const first = (recs.structuredContent as { records: { id: string }[] }).records.at(-1)!;
+await call("edit_record", { id: first.id, amount_ml: 140 });
+await call("log_diaper", { kind: "wet", at: "2099-01-01T00:00:00Z" });
+await call("manage_family", { action: "invite" });
+
+// formula master data: products, cans with expiry, open / finish, feeding picks the product
+const assert = (cond: unknown, msg: string) => {
+  if (!cond) throw new Error(`smoke: ${msg}`);
+};
+type Inv = { products: { id: string; name: string; stock: number; opened: { id: string; expires_on: string } | null; cans: { id: string; expires_on: string }[] }[]; alerts: { kind: string }[] };
+const soon = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
+await call("manage_formula", { action: "add_product", name: "앱솔루트 명작 2단계", count: 2, expires_on: "2027-06-30" });
+const firstNow = ((await call("get_records", { days: 2 })).structuredContent as { records: { id: string; formula_name: string | null }[] }).records.find((r) => r.id === first.id);
+assert(firstNow?.formula_name === "앱솔루트 명작 2단계", "formula feedings logged before any product adopt the first product");
+await call("manage_formula", { action: "add_cans", product: "앱솔", count: 1, expires_on: soon });
+await call("manage_formula", { action: "add_product", name: "임페리얼 XO", use_within_days: 21 });
+const dup = await call("manage_formula", { action: "add_product", name: "임페리얼 xo" });
+assert(dup.isError, "duplicate product name is refused");
+let inv = (await call("manage_formula", { action: "open_can", product: "앱솔" })).structuredContent as unknown as Inv;
+let absolute = inv.products.find((p) => p.name.startsWith("앱솔"))!;
+assert(absolute.stock === 2 && absolute.opened, "open_can opens one can");
+assert(absolute.opened!.expires_on === soon, "the can expiring first was opened");
+assert(inv.alerts.some((a) => a.kind === "out_of_stock"), "product without cans is flagged");
+inv = (await call("manage_formula", { action: "open_can", product: "앱솔루트 명작 2단계" })).structuredContent as unknown as Inv;
+absolute = inv.products.find((p) => p.name.startsWith("앱솔"))!;
+assert(absolute.stock === 1 && absolute.opened, "opening another can finishes the previous one");
+const fed = await call("log_feeding", { kind: "formula", amount_ml: 160, formula: "임페리얼" });
+assert((fed.structuredContent as { record: { formula_name: string } }).record.formula_name === "임페리얼 XO", "feeding records the product");
+const fed2 = await call("log_feeding", { kind: "formula", amount_ml: 150 });
+assert((fed2.structuredContent as { record: { formula_name: string } }).record.formula_name === "임페리얼 XO", "feeding defaults to last used product");
+const amb = await call("log_feeding", { kind: "formula", amount_ml: 100, formula: "없는분유" });
+assert(amb.isError, "unknown product is refused");
+type Rec = { record: { id: string; formula_cost_won: number | null } };
+assert((fed.structuredContent as unknown as Rec).record.formula_cost_won === null, "no cost before the product has pricing");
+// price 30,000원 for 800g; 4.3g powder per 30ml → 160ml = 860원, 100ml = 538원
+const priced = await call("manage_formula", { action: "update_product", product: "임페리얼", price: 30000, can_grams: 800, serving_g: 4.3, serving_ml: 30 });
+assert(text(priced).includes("지난 수유 2건"), "adding pricing costs the earlier feedings");
+let rec = (await call("get_records", { days: 1 })).structuredContent as { records: { id: string; formula_cost_won: number | null }[] };
+assert(rec.records.find((r) => r.id === (fed.structuredContent as unknown as Rec).record.id)?.formula_cost_won === 860, "earlier 160ml feeding costs 860원");
+const fed3 = await call("log_feeding", { kind: "formula", amount_ml: 100 });
+assert((fed3.structuredContent as unknown as Rec).record.formula_cost_won === 538, "100ml feeding costs 538원");
+assert(text(fed3).includes("538원"), "feeding reply shows the cost");
+await call("manage_formula", { action: "update_product", product: "임페리얼", price: 40000 });
+const fed3e = await call("edit_record", { id: (fed3.structuredContent as unknown as Rec).record.id, amount_ml: 200 });
+assert((fed3e.structuredContent as unknown as Rec).record.formula_cost_won === 1433, "editing the amount reprices at the current price");
+rec = (await call("get_records", { days: 1 })).structuredContent as typeof rec;
+assert(rec.records.find((r) => r.id === (fed.structuredContent as unknown as Rec).record.id)?.formula_cost_won === 860, "a price change keeps past costs");
+assert(text(await call("manage_formula", { action: "list" })).includes("100ml당 약 717원"), "inventory shows the cost per 100ml");
+// price per can: the open can cost 25,000원, then three cans bought for 78,900원 (26,300원 each)
+await call("manage_formula", { action: "add_product", name: "압타밀 프로누트라 1단계", count: 1, can_grams: 800, serving_g: 4.3, serving_ml: 30 });
+await call("manage_formula", { action: "open_can", product: "압타밀" });
+const unpriced = await call("log_feeding", { kind: "formula", amount_ml: 100, formula: "압타밀" });
+assert((unpriced.structuredContent as unknown as Rec).record.formula_cost_won === null, "no cost before the can has a price");
+type CanInv = { products: { name: string; price_won: number | null; opened: { id: string; price_won: number | null } | null; cans: { price_won: number | null }[] }[] };
+let aptamil = ((await call("manage_formula", { action: "list" })).structuredContent as unknown as CanInv).products.find((p) => p.name.startsWith("압타밀"))!;
+const canPriced = await call("manage_formula", { action: "update_can", can_id: aptamil.opened!.id, price: 25000 });
+assert(text(canPriced).includes("지난 수유 1건"), "pricing the open can costs the earlier feeding");
+rec = (await call("get_records", { days: 1 })).structuredContent as typeof rec;
+assert(rec.records.find((r) => r.id === (unpriced.structuredContent as unknown as Rec).record.id)?.formula_cost_won === 448, "feeding costs 448원 at the open can's 25,000원");
+await call("manage_formula", { action: "add_cans", product: "압타밀", count: 3, price: 26300 });
+aptamil = ((await call("manage_formula", { action: "list" })).structuredContent as unknown as CanInv).products.find((p) => p.name.startsWith("압타밀"))!;
+assert(aptamil.cans.length === 3 && aptamil.cans.every((c) => c.price_won === 26300), "new cans keep their own price");
+const stillOld = await call("log_feeding", { kind: "formula", amount_ml: 100, formula: "압타밀" });
+assert((stillOld.structuredContent as unknown as Rec).record.formula_cost_won === 448, "feedings use the price of the can in use");
+await call("manage_formula", { action: "open_can", product: "압타밀" });
+const newCan = await call("log_feeding", { kind: "formula", amount_ml: 100, formula: "압타밀" });
+assert((newCan.structuredContent as unknown as Rec).record.formula_cost_won === 471, "after opening a new can feedings use its 26,300원");
+const edited = await call("edit_record", { id: (fed2.structuredContent as { record: { id: string } }).record.id, kind: "pumped" });
+assert((edited.structuredContent as { record: { formula_name: string | null } }).record.formula_name === null, "non-formula feeding drops the product");
+await call("manage_formula", { action: "finish_can", product: "앱솔" });
+await call("manage_formula", { action: "update_can", can_id: absolute.cans[0]!.id, expires_on: "2027-07-01" });
+inv = (await call("manage_formula", { action: "list" })).structuredContent as unknown as Inv;
+assert(!inv.products.find((p) => p.name.startsWith("앱솔"))!.opened, "finish_can closes the opened can");
+await call("show_baby_log", {});
+await mcp.close();
