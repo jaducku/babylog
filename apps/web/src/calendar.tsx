@@ -63,23 +63,25 @@ export function MonthCalendar({ month, todayStr, selected, byDate, dayHref, mont
     <div className="grid grid-cols-1 gap-3">
       <div className="flex items-center justify-between gap-2">
         <Button asChild variant="ghost" size="icon-lg">
-          <a href={monthHref(shiftMonth(month, -1))} aria-label="이전 달" title="이전 달">
+          <a href={monthHref(shiftMonth(month, -1))} data-cal-link="prev" aria-label="이전 달" title="이전 달">
             <ChevronLeft className="size-5" />
           </a>
         </Button>
         <div className="flex items-center gap-2">
-          <h3 className="text-lg font-semibold tabular-nums">
+          <h3 data-cal-title className="text-lg font-semibold tabular-nums">
             {y}년 {m}월
           </h3>
           {month !== thisMonth && (
             <Button asChild variant="outline" size="sm">
-              <a href={monthHref(thisMonth)}>이번 달</a>
+              <a href={monthHref(thisMonth)} data-cal-link={month < thisMonth ? "next" : "prev"}>
+                이번 달
+              </a>
             </Button>
           )}
         </div>
         {canNext ? (
           <Button asChild variant="ghost" size="icon-lg">
-            <a href={monthHref(shiftMonth(month, 1))} aria-label="다음 달" title="다음 달">
+            <a href={monthHref(shiftMonth(month, 1))} data-cal-link="next" aria-label="다음 달" title="다음 달">
               <ChevronRight className="size-5" />
             </a>
           </Button>
@@ -90,7 +92,7 @@ export function MonthCalendar({ month, todayStr, selected, byDate, dayHref, mont
         )}
       </div>
 
-      <table className="w-full table-fixed border-separate border-spacing-0.5 sm:border-spacing-1">
+      <table data-cal-grid className="w-full table-fixed border-separate border-spacing-0.5 sm:border-spacing-1">
         <thead>
           <tr>
             {[...WEEKDAYS].map((w, i) => (
@@ -135,10 +137,11 @@ function DayCell({ date, todayStr, selected, sum, href }: { date: string; todayS
     <>
       <span
         className={cn(
-          "flex size-7 items-center justify-center rounded-full text-sm tabular-nums",
-          sunday && !isSel && "text-destructive/80",
-          isToday && !isSel && "text-primary font-semibold ring-primary ring-1 ring-inset",
-          isSel && "bg-primary text-primary-foreground font-semibold",
+          "flex size-7 items-center justify-center rounded-full text-sm tabular-nums transition-colors duration-200",
+          sunday && "text-destructive/80",
+          isToday && "text-primary ring-primary font-semibold ring-1 ring-inset",
+          // Selection follows aria-current so the page script can move it the moment a day is tapped.
+          "group-aria-[current=date]:bg-primary group-aria-[current=date]:text-primary-foreground group-aria-[current=date]:font-semibold group-aria-[current=date]:ring-0",
         )}
       >
         {day}
@@ -174,7 +177,12 @@ function DayCell({ date, todayStr, selected, sum, href }: { date: string; todayS
       href={href}
       aria-label={label}
       aria-current={isSel ? "date" : undefined}
-      className={cn(cls, "hover:bg-muted/60 active:bg-muted transition-colors", isSel && "bg-muted", !counts && !isSel && "text-muted-foreground")}
+      data-cal-link="day"
+      className={cn(
+        cls,
+        "group hover:bg-muted/60 active:bg-muted aria-[current=date]:bg-muted transition-[background-color,scale] duration-150 active:scale-95",
+        !counts && "text-muted-foreground aria-[current=date]:text-foreground",
+      )}
     >
       {body}
     </a>
@@ -270,7 +278,7 @@ export function DayRecords({ records, showAuthor }: { records: RecordRow[]; show
             title: <span className="text-foreground">{p.label}</span>,
             aside: p.figure ? <span className="text-base font-semibold">{p.figure}</span> : undefined,
             lines: [
-              p.facts,
+              p.facts.length ? [<span className="break-keep">{p.facts.join(" · ")}</span>] : [],
               r.memo ? [<span className="text-foreground/80 break-words whitespace-normal">“{r.memo}”</span>] : [],
               author
                 ? [
@@ -314,3 +322,90 @@ export function DayRecords({ records, showAuthor }: { records: RecordRow[]; show
     </>
   );
 }
+
+// ---------------------------------------------------------------- page script (/static/report.js)
+
+/**
+ * Page script of the report (served as /static/report.js).
+ *
+ * Elapsed times (time[data-ago], e.g. 마지막 수유) count on in the browser from the
+ * record's timestamp, once a minute and when the tab comes back, with no request
+ * to the server. Same wording as ago() in @babylog/core/format.
+ *
+ * Calendar: Without it every
+ * link is a plain page load; with it a tapped day or month is fetched and only the
+ * calendar block is swapped, inside a view transition where the browser has one:
+ * the day card slides up, the month grid slides toward the month chosen. The
+ * tapped day is marked at once and a bar shows on the day card while it loads.
+ */
+export const REPORT_JS = `(() => {
+  function ago(iso) {
+    const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+    if (min < 1) return "방금";
+    if (min < 60) return min + "분 전";
+    const h = Math.floor(min / 60), m = min % 60;
+    if (h < 24) return m ? h + "시간 " + m + "분 전" : h + "시간 전";
+    return Math.floor(h / 24) + "일 전";
+  }
+  function tick() {
+    document.querySelectorAll("time[data-ago]").forEach((t) => {
+      const text = ago(t.dateTime);
+      if (t.textContent !== text) t.textContent = text;
+    });
+  }
+  tick();
+  setInterval(tick, 30000);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && tick());
+
+  const ROOT = "[data-cal-root]";
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let ctrl;
+
+  async function go(url, { push, link } = {}) {
+    const root = document.querySelector(ROOT);
+    if (!root) return location.assign(url);
+    ctrl?.abort();
+    ctrl = new AbortController();
+    const kind = link?.dataset.calLink ?? "day";
+    if (kind === "day") {
+      root.querySelectorAll("[data-cal-link=day][aria-current]").forEach((a) => a.removeAttribute("aria-current"));
+      link?.setAttribute("aria-current", "date");
+    }
+    const busy = setTimeout(() => root.setAttribute("aria-busy", "true"), 120);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal, headers: { accept: "text/html" } });
+      if (!res.ok || res.redirected) throw new Error("reload");
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const next = doc.querySelector(ROOT);
+      if (!next) throw new Error("reload");
+      clearTimeout(busy);
+      if (push) history.pushState(null, "", url.split("#")[0]);
+      const swap = () => root.replaceWith(next);
+      document.documentElement.dataset.calNav = kind;
+      if (document.startViewTransition && !reduce.matches) {
+        await document.startViewTransition(swap).finished.catch(() => {});
+      } else {
+        swap();
+        if (!reduce.matches) next.querySelector("[data-cal-day]")?.classList.add("cal-day-in");
+      }
+      delete document.documentElement.dataset.calNav;
+      if (kind === "day") {
+        const card = next.querySelector("[data-cal-day]");
+        const top = card?.getBoundingClientRect().top ?? 0;
+        // Bring the day's card into view when it starts below the fold (phones), keeping the calendar's lower rows above it.
+        if (top > innerHeight - 96) scrollBy({ top: top - innerHeight * 0.4, behavior: reduce.matches ? "auto" : "smooth" });
+      }
+    } catch (e) {
+      clearTimeout(busy);
+      if (e?.name !== "AbortError") location.assign(url);
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest?.("a[data-cal-link]");
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    go(a.href, { push: true, link: a });
+  });
+  addEventListener("popstate", () => document.querySelector(ROOT) && go(location.href));
+})();`;

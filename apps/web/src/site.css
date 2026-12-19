@@ -3,3 +3,68 @@
 @source "../../../packages/web-kit/src";
 @source "../../../packages/ui/src";
 @import "@babylog/ui/theme.css";
+
+/* ---------------------------------------------------------------- report calendar (see REPORT_JS in calendar.tsx) */
+
+/* Loading: a sliding bar on top of the day card and its body dimmed, shown only if the fetch takes a moment. */
+[data-cal-progress] {
+  opacity: 0;
+  transition: opacity 150ms;
+  background: linear-gradient(90deg, transparent, var(--primary), transparent) 0 0 / 40% 100% no-repeat;
+}
+[data-cal-body] {
+  transition: opacity 200ms;
+}
+[data-cal-root][aria-busy="true"] [data-cal-progress] {
+  opacity: 1;
+  animation: cal-progress 1s ease-in-out infinite;
+}
+[data-cal-root][aria-busy="true"] [data-cal-body] {
+  opacity: 0.45;
+}
+@keyframes cal-progress {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+
+/* Swap: the month grid slides toward the month chosen, the day card rises in. */
+[data-cal-grid] { view-transition-name: cal-grid; }
+[data-cal-title] { view-transition-name: cal-title; }
+[data-cal-day] { view-transition-name: cal-day; }
+
+::view-transition-group(cal-day),
+::view-transition-group(cal-grid),
+::view-transition-group(cal-title) {
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+::view-transition-old(cal-day) { animation: 160ms ease-out both cal-fade-out; }
+::view-transition-new(cal-day) { animation: 280ms cubic-bezier(0.2, 0, 0, 1) 60ms both cal-rise; }
+::view-transition-old(cal-day),
+::view-transition-new(cal-day) { height: 100%; object-fit: none; object-position: top; }
+
+[data-cal-nav="day"]::view-transition-old(cal-grid),
+[data-cal-nav="day"]::view-transition-new(cal-grid) { animation: none; }
+[data-cal-nav="next"]::view-transition-old(cal-grid),
+[data-cal-nav="next"]::view-transition-old(cal-title) { animation: 220ms ease-in both cal-out-left; }
+[data-cal-nav="next"]::view-transition-new(cal-grid),
+[data-cal-nav="next"]::view-transition-new(cal-title) { animation: 260ms cubic-bezier(0.2, 0, 0, 1) both cal-in-right; }
+[data-cal-nav="prev"]::view-transition-old(cal-grid),
+[data-cal-nav="prev"]::view-transition-old(cal-title) { animation: 220ms ease-in both cal-out-right; }
+[data-cal-nav="prev"]::view-transition-new(cal-grid),
+[data-cal-nav="prev"]::view-transition-new(cal-title) { animation: 260ms cubic-bezier(0.2, 0, 0, 1) both cal-in-left; }
+
+/* Browsers without view transitions: the new day card still rises in. */
+.cal-day-in { animation: 280ms cubic-bezier(0.2, 0, 0, 1) both cal-rise; }
+
+@keyframes cal-fade-out { to { opacity: 0; } }
+@keyframes cal-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes cal-out-left { to { opacity: 0; transform: translateX(-24px); } }
+@keyframes cal-in-right { from { opacity: 0; transform: translateX(24px); } }
+@keyframes cal-out-right { to { opacity: 0; transform: translateX(24px); } }
+@keyframes cal-in-left { from { opacity: 0; transform: translateX(-24px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-cal-root][aria-busy="true"] [data-cal-progress] { animation: none; background: var(--primary); }
+  .cal-day-in { animation: none; }
+}

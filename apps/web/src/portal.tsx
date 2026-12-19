@@ -32,7 +32,7 @@ import {
 import { brandUrl } from "@babylog/web-kit/assets";
 import { ColumnChart, HALF } from "@babylog/web-kit/charts";
 import { CopyField, LinkTabs, PageHeader, send, Stat } from "@babylog/web-kit/layout";
-import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
+import { REPORT_JS, DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
 import { Page } from "./page.js";
 
 /** The user portal: service intro, connector guide, and a view-only report of the user's own family. */
@@ -255,6 +255,10 @@ portal.get("/terms", (req, res) => {
 
 // ---------------------------------------------------------------- report (login required)
 
+portal.get("/static/report.js", (_req, res) => {
+  res.type("text/javascript").set("Cache-Control", "public, max-age=3600").send(REPORT_JS);
+});
+
 function requireLogin(req: Request, res: Response): boolean {
   if (req.session && req.user) return true;
   res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
@@ -268,6 +272,16 @@ function dayLabel(date: string, todayStr: string): string {
   const wd = "일월화수목금토"[new Date(`${date}T12:00:00Z`).getUTCDay()];
   const rel = date === todayStr ? " · 오늘" : date === shiftDate(todayStr, -1) ? " · 어제" : "";
   return `${m}월 ${d}일 (${wd})${rel}`;
+}
+
+/** Time since a record; the report script keeps it counting in the browser. */
+function Ago({ at }: { at: string | Date }) {
+  const iso = new Date(at).toISOString();
+  return (
+    <time data-ago dateTime={iso}>
+      {ago(iso)}
+    </time>
+  );
 }
 
 function feedAmounts(s: DaySummary): string {
@@ -370,8 +384,8 @@ async function report(req: Request, ctx: FamilyContext) {
       </PageHeader>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="마지막 수유" value={last.feeding ? ago(last.feeding.at) : "—"} hint={last.feeding ? `${last.feeding.local_time} · ${detail(last.feeding)}` : "기록 없음"} />
-        <Stat label="마지막 기저귀" value={last.diaper ? ago(last.diaper.at) : "—"} hint={last.diaper ? `${last.diaper.local_time} · ${detail(last.diaper)}` : "기록 없음"} />
+        <Stat label="마지막 수유" value={last.feeding ? <Ago at={last.feeding.at} /> : "—"} hint={last.feeding ? `${last.feeding.local_time} · ${detail(last.feeding)}` : "기록 없음"} />
+        <Stat label="마지막 기저귀" value={last.diaper ? <Ago at={last.diaper.at} /> : "—"} hint={last.diaper ? `${last.diaper.local_time} · ${detail(last.diaper)}` : "기록 없음"} />
         <Stat label="오늘 수유" value={`${todaySum.feedings}회`} hint={feedAmounts(todaySum) || "—"} />
         <Stat label="오늘 기저귀" value={`${todaySum.diapers}회`} hint={`소변 ${todaySum.wet} · 대변 ${todaySum.dirty}`} />
       </div>
@@ -398,48 +412,57 @@ async function report(req: Request, ctx: FamilyContext) {
         </CardContent>
       </Card>
 
-      <Card className="gap-4 pb-2" id="calendar">
-        <CardHeader>
-          <CardTitle>달력</CardTitle>
-          <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>날짜를 누르면 그날 기록을 아래에 보여 줍니다.</span>
-            <span className="inline-flex items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-0.5">
-                <Milk className="text-brand size-3" />
-                수유
+      <div data-cal-root className="grid grid-cols-1 gap-6">
+        <Card className="gap-4 pb-4" id="calendar">
+          <CardHeader>
+            <CardTitle>달력</CardTitle>
+            <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>날짜를 누르면 그날 기록을 아래에 보여 줍니다.</span>
+              <span className="inline-flex items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-0.5">
+                  <Milk className="text-brand size-3" />
+                  수유
+                </span>
+                <span className="inline-flex items-center gap-0.5">
+                  <Droplets className="text-chart-2 size-3" />
+                  기저귀 횟수
+                </span>
               </span>
-              <span className="inline-flex items-center gap-0.5">
-                <Droplets className="text-chart-2 size-3" />
-                기저귀 횟수
-              </span>
-            </span>
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="px-2 sm:px-6">
-          <MonthCalendar
-            month={month}
-            todayStr={todayStr}
-            selected={selected}
-            byDate={monthByDate}
-            dayHref={(date) =>
-              `${link({ baby: babyQ, days: daysQ, date: date === todayStr ? undefined : date })}#calendar`
-            }
-            monthHref={(m) => `${link({ baby: babyQ, days: daysQ, month: m === thisMonth ? undefined : m })}#calendar`}
-          />
-        </CardContent>
-        <div id="day" className="grid grid-cols-1 gap-3 border-t px-2 pt-5 sm:px-6">
-          <div className="flex items-baseline justify-between gap-3 px-2 sm:px-0">
-            <h3 className="font-semibold">{dayLabel(selected, todayStr)}</h3>
-            <span className="text-muted-foreground text-sm tabular-nums">{dayRecords.length}건</span>
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="px-2 sm:px-6">
+            <MonthCalendar
+              month={month}
+              todayStr={todayStr}
+              selected={selected}
+              byDate={monthByDate}
+              dayHref={(date) =>
+                `${link({ baby: babyQ, days: daysQ, date: date === todayStr ? undefined : date })}#calendar`
+              }
+              monthHref={(m) => `${link({ baby: babyQ, days: daysQ, month: m === thisMonth ? undefined : m })}#calendar`}
+            />
+          </CardContent>
+        </Card>
+
+        <Card data-cal-day id="day" className="relative scroll-mt-20 gap-4 overflow-hidden pb-2">
+          <div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />
+          <CardHeader className="grid-cols-[1fr_auto] items-baseline px-4 sm:px-6">
+            <CardTitle>{dayLabel(selected, todayStr)}</CardTitle>
+            <CardDescription className="tabular-nums">{dayRecords.length}건</CardDescription>
+          </CardHeader>
+          <div data-cal-body className="grid grid-cols-1 gap-3">
+            {dayRecords.length > 0 && (
+              <div className="px-4 sm:px-6">
+                <DayTotals sum={monthByDate.get(selected) ?? emptyDay(selected)} />
+              </div>
+            )}
+            <CardContent className="px-2 sm:px-6">
+              <DayRecords records={dayRecords} showAuthor={showAuthor} />
+            </CardContent>
           </div>
-          {dayRecords.length > 0 && (
-            <div className="px-2 sm:px-0">
-              <DayTotals sum={monthByDate.get(selected) ?? emptyDay(selected)} />
-            </div>
-          )}
-          <DayRecords records={dayRecords} showAuthor={showAuthor} />
-        </div>
-      </Card>
+        </Card>
+      </div>
+      <script src="/static/report.js" defer />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
