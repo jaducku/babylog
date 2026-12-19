@@ -82,7 +82,7 @@ export function Page({ title, session, area = "site", nav, children }: PageProps
         <meta name="color-scheme" content="light dark" />
         <title>{`${title} · 베이비로그`}</title>
         <link rel="icon" href="/favicon.ico" sizes="48x48" />
-        <link rel="icon" href="/static/brand/icon-192.png" type="image/png" sizes="192x192" />
+        <link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml" sizes="any" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="stylesheet" href="/static/site.css" />
         <script src="/static/site.js" defer />

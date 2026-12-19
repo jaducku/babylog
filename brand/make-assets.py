@@ -8,8 +8,9 @@ their anti-aliasing, and recoloured to the brand coral. The monogram is the logo
 
 Writes:
   server/public/brand/   logo.png (monogram + wordmark, transparent), mark.png (monogram, transparent),
-                         icon-512.png, icon-192.png, apple-touch-icon.png, favicon.ico (white monogram on coral)
-  keycloak/theme/baby-log/login/resources/img/   mark.png, favicon.ico, icon-192.png
+                         icon-512.png, icon-192.png, apple-touch-icon.png (white monogram on coral),
+                         favicon.svg, favicon.ico (a plain white "b" on coral: the monogram is unreadable at 16px)
+  keycloak/theme/baby-log/login/resources/img/   mark.png, favicon.svg, favicon.ico
   server/ui/src/mark.png (small monogram, inlined into the MCP App bundle)
 """
 from collections import deque
@@ -101,6 +102,32 @@ def icon(mono, size, opaque=False):
     return tile
 
 
+# The favicon "b" on a 64-unit grid: a stem with a round top and a ring (stroke 8), centred on a coral tile.
+B_STROKE, B_STEM_X, B_STEM_TOP, B_RING = 8, 21.5, 16, (32, 37, 10.5)
+
+FAVICON_SVG = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\
+<rect width="64" height="64" rx="14" fill="#{BRAND[0]:02x}{BRAND[1]:02x}{BRAND[2]:02x}"/>\
+<g fill="none" stroke="#fff" stroke-width="{B_STROKE}">\
+<path d="M{B_STEM_X} {B_STEM_TOP}V{B_RING[1]}" stroke-linecap="round"/>\
+<circle cx="{B_RING[0]}" cy="{B_RING[1]}" r="{B_RING[2]}"/></g></svg>
+"""
+
+
+def favicon_b(size, ss=8):
+    """The favicon "b" drawn as pixels (same geometry as FAVICON_SVG), for favicon.ico."""
+    k = size * ss / 64
+    im = Image.new("RGBA", (size * ss, size * ss), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, size * ss - 1, size * ss - 1), 14 * k, fill=(*BRAND, 255))
+    w = B_STROKE * k
+    cx, cy, r = (v * k for v in B_RING)
+    d.ellipse((cx - r - w / 2, cy - r - w / 2, cx + r + w / 2, cy + r + w / 2), outline="white", width=round(w))
+    x = B_STEM_X * k
+    d.rectangle((x - w / 2, B_STEM_TOP * k, x + w / 2, cy), fill="white")
+    d.ellipse((x - w / 2, B_STEM_TOP * k - w / 2, x + w / 2, B_STEM_TOP * k + w / 2), fill="white")
+    return im.resize((size, size), Image.LANCZOS)
+
+
 def fit_height(im, h):
     return im.resize((round(im.width * h / im.height), h), Image.LANCZOS)
 
@@ -121,11 +148,12 @@ def main():
 
     icon(mono, 512).save(pub / "icon-512.png", optimize=True)
     icon(mono, 192).save(pub / "icon-192.png", optimize=True)
-    icon(mono, 192).save(kc / "icon-192.png", optimize=True)
     icon(mono, 180, opaque=True).convert("RGB").save(pub / "apple-touch-icon.png", optimize=True)
-    ico = icon(mono, 256)
-    ico.save(pub / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
-    ico.save(kc / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
+    for d in (pub, kc):
+        (d / "favicon.svg").write_text(FAVICON_SVG)
+        # each size drawn on its own pixel grid rather than scaled down from one image
+        favicon_b(48).save(d / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)],
+                           append_images=[favicon_b(16), favicon_b(32)])
     print("logo", Image.open(pub / "logo.png").size, "mark", header.size)
 
 

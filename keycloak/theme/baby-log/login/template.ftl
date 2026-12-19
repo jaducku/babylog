@@ -9,7 +9,7 @@
     <meta name="robots" content="noindex, nofollow">
     <title>${msg("loginTitle",(realm.displayName!''))}</title>
     <link rel="icon" href="${url.resourcesPath}/img/favicon.ico" sizes="48x48">
-    <link rel="icon" href="${url.resourcesPath}/img/icon-192.png" type="image/png" sizes="192x192">
+    <link rel="icon" href="${url.resourcesPath}/img/favicon.svg" type="image/svg+xml" sizes="any">
     <#if properties.styles?has_content>
         <#list properties.styles?split(' ') as style>
             <link href="${url.resourcesPath}/${style}" rel="stylesheet">
