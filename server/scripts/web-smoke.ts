@@ -123,6 +123,13 @@ for (const path of ["/", "/connect", "/app", "/admin", "/admin/tools", "/admin/c
   await page.goto(`${BASE}${path}`);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
+  if (path.startsWith("/admin/") || path === "/app") {
+    const shown = await page.evaluate(() => ({
+      tables: [...document.querySelectorAll("[data-slot=table-container]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
+      lists: [...document.querySelectorAll("[data-slot=stack-list]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
+    }));
+    check(shown.tables === 0 && shown.lists > 0, `${path} shows lists instead of tables at 390px`);
+  }
 }
 
 // dark mode toggle: chosen on the site, remembered in a cookie, rendered by the server

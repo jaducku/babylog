@@ -33,7 +33,7 @@ import {
 } from "../repo.js";
 import { ColumnChart, HALF } from "./charts.js";
 import { brandUrl } from "./assets.js";
-import { CopyField, LinkTabs, Page, PageHeader, send, Stat, THEME_COOKIE } from "./layout.js";
+import { CopyField, LinkTabs, Page, PageHeader, send, StackList, Stat, THEME_COOKIE } from "./layout.js";
 
 /** The user portal: service intro, connector guide, and a view-only report of the user's own family. */
 export const portal = Router();
@@ -414,7 +414,26 @@ async function report(req: Request, ctx: FamilyContext) {
           <CardDescription>날짜를 누르면 그날 기록을 봅니다.</CardDescription>
         </CardHeader>
         <CardContent className="px-2 sm:px-4">
-          <Table>
+          <StackList
+            items={[...daily].reverse().map((d) => {
+              const none = d.feedings + d.diapers === 0;
+              const feed = [
+                `수유 ${d.feedings}회`,
+                ...(d.formula_ml ? [`분유 ${d.formula_ml}ml`] : []),
+                ...(d.pumped_ml ? [`유축 ${d.pumped_ml}ml`] : []),
+                ...(d.breast_min ? [`직수 ${d.breast_min}분`] : []),
+              ];
+              return {
+                key: d.date,
+                title: dayLabel(d.date, todayStr),
+                href: `${link({ baby: babyQ, days: daysQ, date: d.date === todayStr ? undefined : d.date })}#day`,
+                active: d.date === selected,
+                muted: none,
+                lines: none ? [["기록 없음"]] : [feed, [`기저귀 ${d.diapers}회`, `소변 ${d.wet}`, `대변 ${d.dirty}`]],
+              };
+            })}
+          />
+          <Table containerClassName="hidden sm:block">
             <TableHeader>
               <TableRow>
                 <TableHead>날짜</TableHead>
@@ -462,7 +481,21 @@ async function report(req: Request, ctx: FamilyContext) {
           {dayRecords.length === 0 ? (
             <p className="text-muted-foreground px-2 py-6 text-sm">이 날의 기록이 없습니다.</p>
           ) : (
-            <Table>
+            <>
+              <StackList
+                items={dayRecords.map((r) => ({
+                  key: r.id,
+                  leading: <span className="w-11 shrink-0 self-start font-medium tabular-nums">{r.local_time}</span>,
+                  title: (
+                    <span className="inline-flex items-start gap-1.5">
+                      {r.type === "feeding" ? <Milk className="text-brand mt-0.5 size-4 shrink-0" /> : <Droplets className="text-chart-2 mt-0.5 size-4 shrink-0" />}
+                      <span>{detail(r)}</span>
+                    </span>
+                  ),
+                  lines: [r.memo ? [r.memo] : [], showAuthor && r.created_by_name ? [r.created_by_name] : []],
+                }))}
+              />
+            <Table containerClassName="hidden sm:block">
               <TableHeader>
                 <TableRow>
                   <TableHead>시간</TableHead>
@@ -489,6 +522,7 @@ async function report(req: Request, ctx: FamilyContext) {
                 ))}
               </TableBody>
             </Table>
+            </>
           )}
         </CardContent>
       </Card>

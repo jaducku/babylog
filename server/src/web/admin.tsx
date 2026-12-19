@@ -10,7 +10,7 @@ import { config } from "../config.js";
 import { asOperator } from "../db.js";
 import { cn } from "../lib/utils.js";
 import { ColumnChart, THIRD } from "./charts.js";
-import { LinkTabs, Page, PageHeader, send, Stat, SubNav } from "./layout.js";
+import { LinkTabs, Page, PageHeader, send, StackList, Stat, SubNav } from "./layout.js";
 
 /**
  * Operator console. Every query runs through asOperator(), i.e. as the
@@ -99,6 +99,8 @@ function Empty({ cols, text }: { cols: number; text: string }) {
   );
 }
 
+const bad = (v: unknown, text: string) => (Number(v) > 0 ? <span className="text-destructive font-medium">{text}</span> : text);
+
 const Note = ({ children }: { children: ReactNode }) => <p className="text-muted-foreground text-xs leading-relaxed">{children}</p>;
 
 // ---------------------------------------------------------------- dashboard
@@ -162,8 +164,17 @@ admin.get("/", async (req, res) => {
         </CardContent>
         <CardContent>
           <details className="group">
-            <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-sm">일별 표 보기</summary>
-            <Table className="mt-3">
+            <summary className="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer items-center text-sm sm:min-h-0">일별 표 보기</summary>
+            <StackList
+              className="mt-2"
+              items={[...daily].reverse().map((d) => ({
+                key: String(d.day),
+                title: d.day,
+                aside: `호출 ${num(d.tool_calls)}`,
+                lines: [[`가입 ${num(d.signups)}`, `활성 ${num(d.active_users)}`, `기록 ${num(d.records_created)}`, bad(d.server_errors, `서버 오류 ${num(d.server_errors)}`)]],
+              }))}
+            />
+            <Table className="mt-3" containerClassName="hidden sm:block">
               <TableHeader>
                 <TableRow>
                   <TableHead>날짜</TableHead>
@@ -234,7 +245,20 @@ admin.get("/tools", async (req, res) => {
         />
       </PageHeader>
       <TableCard title="도구" description="성공률은 전체 호출 중 성공 비율">
-        <Table>
+        <StackList
+          empty="호출 없음"
+          items={tools.map((t) => ({
+            key: t.tool,
+            title: <span className="font-mono text-[13px]">{t.tool}</span>,
+            aside: `${num(t.calls)}회`,
+            href: `/admin/calls?tool=${t.tool}`,
+            lines: [
+              [`성공 ${pct(Number(t.ok), Number(t.calls))}`, `사용자 ${num(t.users)}`, `p50 ${ms(t.p50)}`, `p95 ${ms(t.p95)}`],
+              [`사용자 오류 ${num(t.user_error)}`, `거부 ${num(t.rejected)}`, bad(t.server_error, `서버 오류 ${num(t.server_error)}`)],
+            ],
+          }))}
+        />
+        <Table containerClassName="hidden sm:block">
           <TableHeader>
             <TableRow>
               <TableHead>도구</TableHead>
@@ -274,7 +298,17 @@ admin.get("/tools", async (req, res) => {
         </Table>
       </TableCard>
       <TableCard title="오류 코드" description="성공이 아닌 호출을 도구·결과·코드별로 묶었습니다.">
-        <Table>
+        <StackList
+          empty="오류 없음"
+          items={codes.map((c, i) => ({
+            key: String(i),
+            title: <span className="font-mono text-[13px]">{c.error_code ?? "—"}</span>,
+            aside: `${num(c.n)}회`,
+            href: `/admin/calls?tool=${c.tool}&outcome=${c.outcome}`,
+            lines: [[<Outcome value={c.outcome} />, <span className="font-mono text-[13px]">{c.tool}</span>], [`마지막 ${kst(c.last_at)}`]],
+          }))}
+        />
+        <Table containerClassName="hidden sm:block">
           <TableHeader>
             <TableRow>
               <TableHead>도구</TableHead>
@@ -385,7 +419,28 @@ admin.get("/calls", async (req, res) => {
           ) : undefined
         }
       >
-        <Table>
+        <StackList
+          empty="호출 없음"
+          items={rows.map((r) => ({
+            key: String(r.id),
+            title: <span className="font-mono text-[13px]">{r.tool}</span>,
+            aside: <span className="text-muted-foreground">{kst(r.at)}</span>,
+            lines: [
+              [<Outcome value={r.outcome} />, ...(r.error_code ? [<span className="font-mono text-[13px]">{r.error_code}</span>] : []), ms(r.duration_ms)],
+              [
+                r.user_id ? (
+                  <a href={q({ user: r.user_id })} title={r.user_id} className="font-mono text-[13px] underline underline-offset-4">
+                    {shortId(r.user_id)}
+                  </a>
+                ) : (
+                  "사용자 없음"
+                ),
+                ...(r.client ? [r.client] : []),
+              ],
+            ],
+          }))}
+        />
+        <Table containerClassName="hidden sm:block">
           <TableHeader>
             <TableRow>
               <TableHead>시각</TableHead>
@@ -485,7 +540,17 @@ admin.get("/users", async (req, res) => {
           ) : undefined
         }
       >
-        <Table>
+        <StackList
+          empty="사용자 없음"
+          items={rows.map((u) => ({
+            key: u.id,
+            title: <span className="font-mono text-[13px]">{shortId(u.id)}</span>,
+            aside: <Badge variant={u.in_family ? "secondary" : "outline"}>{u.in_family ? "가족 있음" : "가족 없음"}</Badge>,
+            href: `/admin/calls?user=${u.id}`,
+            lines: [[`마지막 접속 ${kst(u.last_seen_at)}`], [`가입 ${kst(u.created_at)}`], [`7일 호출 ${num(u.calls_7d)}`, bad(u.errors_7d, `서버 오류 ${num(u.errors_7d)}`)]],
+          }))}
+        />
+        <Table containerClassName="hidden sm:block">
           <TableHeader>
             <TableRow>
               <TableHead>사용자 id</TableHead>

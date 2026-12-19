@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Response } from "express";
-import { Check, Copy, Moon, Sun } from "lucide-react";
+import { Check, ChevronRight, Copy, Moon, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../components/ui/button.js";
@@ -91,12 +91,12 @@ export function Page({ title, session, area = "site", nav, children }: PageProps
       <body className="min-h-dvh">
         <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
           <div className={cn(container(area), "flex h-14 items-center justify-between gap-4")}>
-            <a href={session ? "/app" : "/"} className="flex items-center gap-2 font-semibold">
+            <a href={session ? "/app" : "/"} className="flex shrink-0 items-center gap-2 font-semibold whitespace-nowrap">
               <img src={brandUrl("mark.png")} alt="" width={30} height={32} className="h-8 w-auto" />
               베이비로그
               {area === "admin" && <span className="text-muted-foreground font-normal">운영</span>}
             </a>
-            <nav className="flex items-center gap-1">
+            <nav className="flex min-w-0 items-center gap-0.5 sm:gap-1">
               <ThemeToggle />
               {session?.admin && area !== "admin" && (
                 <Button asChild variant="ghost" size="sm">
@@ -224,5 +224,72 @@ export function Stat({ label, value, hint, tone }: { label: string; value: React
       <div className={cn("text-2xl font-semibold tracking-tight tabular-nums", tone === "bad" && "text-destructive")}>{value}</div>
       {hint && <div className="text-muted-foreground text-xs">{hint}</div>}
     </div>
+  );
+}
+
+export interface StackItem {
+  key: string;
+  title: ReactNode;
+  /** One figure on the right of the title (a count or a time). */
+  aside?: ReactNode;
+  /** Something before the text, such as a time column or an icon. */
+  leading?: ReactNode;
+  /** Lines of short facts under the title; the facts of a line are joined with a dot. */
+  lines?: ReactNode[][];
+  href?: string;
+  active?: boolean;
+  muted?: boolean;
+}
+
+/**
+ * The phone form of a table: one row per item with a title, a figure on the
+ * right and wrapped facts below, so nothing scrolls sideways. Shown below `sm`;
+ * pair it with the real table in a `hidden sm:block` wrapper.
+ */
+export function StackList({ items, empty, className }: { items: StackItem[]; empty?: string; className?: string }) {
+  if (items.length === 0) {
+    return empty ? <p className={cn("text-muted-foreground px-2 py-8 text-center text-sm sm:hidden", className)}>{empty}</p> : null;
+  }
+  return (
+    <ul data-slot="stack-list" className={cn("divide-y sm:hidden", className)}>
+      {items.map((it) => {
+        const body = (
+          <>
+            {it.leading}
+            <div className="grid min-w-0 flex-1 gap-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className={cn("min-w-0 font-medium break-words", it.muted && "text-muted-foreground font-normal")}>{it.title}</span>
+                {it.aside != null && <span className="shrink-0 text-sm tabular-nums">{it.aside}</span>}
+              </div>
+              {it.lines
+                ?.filter((l) => l.length > 0)
+                .map((line, i) => (
+                  <div key={i} className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm tabular-nums">
+                    {line.map((part, j) => (
+                      <span key={j} className="inline-flex items-center gap-1.5">
+                        {j > 0 && <span aria-hidden="true">·</span>}
+                        {part}
+                      </span>
+                    ))}
+                  </div>
+                ))}
+            </div>
+            {it.href && <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
+          </>
+        );
+        const cls = cn("flex min-h-12 items-center gap-3 rounded-md px-2 py-3", it.active && "bg-muted");
+        return (
+          <li key={it.key}>
+            {it.href ? (
+              <a href={it.href} aria-current={it.active ? "true" : undefined} className={cn(cls, "hover:bg-muted/50 active:bg-muted transition-colors")}>
+                {body}
+              </a>
+            ) : (
+              <div className={cls}>{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

@@ -27,4 +27,5 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 - 화면은 shadcn/ui(브랜드 코랄 + 무채색 테마, 라이트/다크)로 만든다. 색은 하드코딩하지 말고 테마 토큰을 쓴다. 컴포넌트는 `server/src/components/ui`, 테마 토큰은 `server/src/components/theme.css` 하나를
   MCP App·포털·콘솔·Keycloak 로그인 테마가 같이 쓴다. 테마나 로그인 템플릿 클래스를 바꾸면 `npm run build:kc-css` 결과를 커밋한다.
 - 화면은 모바일 퍼스트: 390px 폭에서 먼저 확인하고, 누르는 요소는 44px 이상, 입력 글자는 16px 이상으로 둔다.
+  표는 `sm` 미만에서 `StackList`(`server/src/web/layout.tsx`)로 바꿔 보여 주고 표는 `containerClassName="hidden sm:block"`으로 숨긴다(좌우 스크롤 금지).
 - 변경 후 `npm run typecheck`, 가능하면 로컬 스택에서 `npm run smoke`(MCP), `npm run smoke:ui`(MCP App), `npm run smoke:web`(포털·콘솔)으로 확인한다.
