@@ -6,22 +6,19 @@ on:
   pull_request:
     branches: [dev, main]
 
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+
 jobs:
-  server:
+  build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: server/package-lock.json
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run check:catalog
-      - run: npm run build
+      - run: npx turbo run typecheck build check:catalog
       - name: Keycloak theme CSS is up to date
-        run: npm run build:kc-css && git diff --exit-code -- ../keycloak/theme
+        run: npm run build:kc-css && git diff --exit-code -- apps/keycloak/theme
