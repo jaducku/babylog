@@ -1,0 +1,20 @@
+{
+  "name": "@babylog/keycloak",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Keycloak image for 베이비로그: realm seed, login theme, and the TypeScript entrypoint that applies realm settings (kc-sync) on every start.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build:css": "tailwindcss -i src/login.css -o theme/baby-log/login/resources/css/login.css --minify && tsx scripts/css-hash.ts"
+  },
+  "devDependencies": {
+    "@babylog/tsconfig": "*",
+    "@babylog/ui": "*",
+    "@tailwindcss/cli": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

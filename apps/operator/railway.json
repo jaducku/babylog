@@ -1,0 +1,9 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "apps/operator/Dockerfile",
+    "watchPatterns": ["/apps/operator/**", "/packages/**", "/package.json", "/package-lock.json", "/turbo.json"]
+  },
+  "deploy": { "healthcheckPath": "/health", "restartPolicyType": "ON_FAILURE" }
+}

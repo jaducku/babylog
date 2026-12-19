@@ -1,0 +1,33 @@
+{
+  "name": "@babylog/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared by the MCP servers: database and migrations, token verification, tool-call audit, families and records, formula and the formula catalog.",
+  "exports": {
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "development": "./src/*.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "data"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:catalog": "tsx scripts/check-catalog.ts"
+  },
+  "dependencies": {
+    "jose": "^6.3.1",
+    "postgres": "^3.4.11"
+  },
+  "devDependencies": {
+    "@babylog/tsconfig": "*",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

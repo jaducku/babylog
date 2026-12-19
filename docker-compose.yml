@@ -1,4 +1,4 @@
-# Local development: Postgres + Keycloak. Run the MCP server with `npm run dev` in server/.
+# Local development: Postgres + Keycloak. Run the MCP servers with `npm run dev` at the repository root.
 services:
   postgres:
     image: postgres:16-alpine
@@ -8,11 +8,11 @@ services:
     ports: ["5432:5432"]
     volumes:
       - pg:/var/lib/postgresql/data
-      - ./keycloak/init-local-db.sql:/docker-entrypoint-initdb.d/keycloak.sql:ro
+      - ./apps/keycloak/init-local-db.sql:/docker-entrypoint-initdb.d/keycloak.sql:ro
 
   keycloak:
     build:
-      context: ./keycloak
+      context: ./apps/keycloak
       args:
         KC_IMAGE: keycloak/keycloak:26.4
     environment:
@@ -24,7 +24,8 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       MCP_RESOURCE_URL: http://localhost:3000/mcp
-      # Web portal login client (kc-sync creates it). Must match server/.env.
+      OPERATOR_MCP_RESOURCE_URL: http://localhost:3001/mcp
+      # Web portal login client (kc-sync creates it). Must match apps/server/.env.
       PORTAL_URL: http://localhost:3000
       PORTAL_CLIENT_SECRET: local-portal-secret-change-me
     ports: ["8180:8180"]

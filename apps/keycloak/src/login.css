@@ -1,0 +1,102 @@
+/* Keycloak login theme "baby-log": the shared shadcn zinc theme, as component classes for the FreeMarker templates.
+   Build: npm run build:css in apps/keycloak (writes theme/baby-log/login/resources/css/login.<hash>.css, which is committed). */
+@import "tailwindcss" source(none);
+@source "../theme/baby-log/login";
+@import "@babylog/ui/theme.css";
+
+@layer components {
+  /* shadcn Button */
+  .kc-btn {
+    @apply inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md px-4 text-base font-medium whitespace-nowrap transition-all outline-none sm:h-10 sm:text-sm;
+    @apply focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .kc-btn-primary {
+    @apply bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs;
+  }
+  .kc-btn-outline {
+    @apply bg-background hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50 border shadow-xs;
+  }
+  .kc-btn-block {
+    @apply w-full;
+  }
+  .kc-btn-row {
+    @apply grid grid-cols-1 gap-2 sm:grid-cols-2;
+  }
+
+  /* shadcn Input + Label */
+  .kc-input {
+    @apply border-input dark:bg-input/30 placeholder:text-muted-foreground h-11 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none sm:h-10;
+    @apply focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:opacity-50;
+    @apply aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40;
+  }
+  .kc-label {
+    @apply text-foreground text-sm leading-none font-medium select-none;
+  }
+  .kc-label-row {
+    @apply text-muted-foreground flex items-baseline gap-1 text-sm;
+  }
+  .kc-field {
+    @apply grid gap-2;
+  }
+  .kc-form {
+    @apply grid gap-5;
+  }
+  .kc-error {
+    @apply text-destructive text-sm;
+  }
+  .kc-help {
+    @apply text-muted-foreground text-sm;
+  }
+
+  /* Password field with the show/hide toggle inside it */
+  .kc-input-group {
+    @apply relative flex items-center;
+  }
+  .kc-input-group > .kc-input {
+    @apply pr-12;
+  }
+  .kc-pw-toggle {
+    @apply text-muted-foreground hover:text-foreground absolute right-0 flex size-11 cursor-pointer items-center justify-center rounded-md outline-none sm:size-10;
+    @apply focus-visible:ring-ring/50 focus-visible:ring-[3px];
+  }
+  .kc-icon-eye,
+  .kc-icon-eye-off {
+    @apply block size-4 bg-current;
+    mask: var(--icon) center / contain no-repeat;
+  }
+  .kc-icon-eye {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+  }
+  .kc-icon-eye-off {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49'/%3E%3Cpath d='M14.084 14.158a3 3 0 0 1-4.242-4.242'/%3E%3Cpath d='M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143'/%3E%3Cpath d='m2 2 20 20'/%3E%3C/svg%3E");
+  }
+
+  /* Checkbox ("remember me", "log out other devices") */
+  .kc-check {
+    @apply flex min-h-11 cursor-pointer items-center gap-3 text-sm sm:min-h-9;
+  }
+  .kc-check input,
+  .checkbox input {
+    @apply accent-primary size-4 shrink-0;
+  }
+  .checkbox label {
+    @apply flex min-h-11 cursor-pointer items-center gap-3 text-sm sm:min-h-9;
+  }
+
+  /* shadcn Alert */
+  .kc-alert {
+    @apply bg-card grid grid-cols-[calc(var(--spacing)*4)_1fr] items-start gap-x-3 rounded-lg border px-4 py-3 text-sm;
+  }
+  .kc-alert > svg {
+    @apply size-4 translate-y-0.5;
+  }
+  .kc-alert-error {
+    @apply text-destructive border-destructive/30;
+  }
+
+  /* Links inside the card */
+  .kc-link,
+  .kc-card a:not([class*="kc-btn"]) {
+    @apply text-foreground font-medium underline underline-offset-4 hover:opacity-80;
+  }
+}

@@ -1,0 +1,264 @@
+import postgres from "postgres";
+import { coreConfig as config } from "./config.js";
+
+export const sql = postgres(config.databaseUrl, {
+  max: 10,
+  onnotice: () => {},
+  ssl: /sslmode=require/.test(config.databaseUrl) ? "require" : undefined,
+});
+
+const migrations: string[] = [
+  `
+  create table users (
+    id uuid primary key default gen_random_uuid(),
+    sub text not null unique,
+    email text,
+    name text,
+    created_at timestamptz not null default now()
+  );
+  create table families (
+    id uuid primary key default gen_random_uuid(),
+    name text not null,
+    timezone text not null default 'Asia/Seoul',
+    created_at timestamptz not null default now()
+  );
+  create table family_members (
+    family_id uuid not null references families(id) on delete cascade,
+    user_id uuid not null unique references users(id) on delete cascade,
+    role text not null check (role in ('owner', 'member')),
+    joined_at timestamptz not null default now(),
+    primary key (family_id, user_id)
+  );
+  create table invites (
+    code text primary key,
+    family_id uuid not null references families(id) on delete cascade,
+    created_by uuid not null references users(id),
+    expires_at timestamptz not null,
+    created_at timestamptz not null default now()
+  );
+  create table babies (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    name text not null,
+    birth_date date,
+    created_at timestamptz not null default now()
+  );
+  create table records (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    baby_id uuid not null references babies(id) on delete cascade,
+    type text not null check (type in ('feeding', 'diaper')),
+    at timestamptz not null,
+    feed_kind text check (feed_kind in ('breast', 'formula', 'pumped')),
+    side text check (side in ('left', 'right', 'both')),
+    amount_ml integer check (amount_ml between 0 and 1000),
+    duration_min integer check (duration_min between 0 and 300),
+    diaper_kind text check (diaper_kind in ('wet', 'dirty', 'both')),
+    stool_color text,
+    stool_texture text,
+    memo text,
+    created_by uuid references users(id) on delete set null,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+  create index records_baby_at on records (baby_id, at desc);
+  create index records_family_at on records (family_id, at desc);
+  `,
+  // 2: operator observability. Tool calls are logged without arguments or results,
+  // and the operator role can read only this table and aggregate views, never user data.
+  `
+  alter table users add column last_seen_at timestamptz;
+  create table tool_calls (
+    id bigserial primary key,
+    at timestamptz not null default now(),
+    user_id uuid references users(id) on delete set null,
+    tool text not null,
+    outcome text not null check (outcome in ('ok', 'user_error', 'rejected', 'server_error')),
+    error_code text,
+    duration_ms integer not null,
+    client text
+  );
+  create index tool_calls_at on tool_calls (at desc);
+  create index tool_calls_tool_at on tool_calls (tool, at desc);
+  create index tool_calls_user_at on tool_calls (user_id, at desc);
+
+  do $$ begin
+    if not exists (select from pg_roles where rolname = 'babylog_operator') then
+      create role babylog_operator nologin;
+    end if;
+  end $$;
+  revoke all on all tables in schema public from babylog_operator;
+  grant usage on schema public to babylog_operator;
+  grant select on tool_calls to babylog_operator;
+
+  -- Accounts as the operator sees them: ids and activity, no names or family data.
+  create view operator_users as
+    select u.id, u.created_at, u.last_seen_at, (m.user_id is not null) as in_family
+    from users u left join family_members m on m.user_id = u.id;
+
+  -- Service-wide daily totals (counts only).
+  create view operator_daily as
+    with days as (
+      select generate_series((now() at time zone 'Asia/Seoul')::date - 89,
+                             (now() at time zone 'Asia/Seoul')::date, interval '1 day')::date as day
+    )
+    select d.day,
+      (select count(*) from users where (created_at at time zone 'Asia/Seoul')::date = d.day) as signups,
+      (select count(distinct user_id) from tool_calls where (at at time zone 'Asia/Seoul')::date = d.day) as active_users,
+      (select count(*) from records where (created_at at time zone 'Asia/Seoul')::date = d.day) as records_created,
+      (select count(*) from tool_calls where (at at time zone 'Asia/Seoul')::date = d.day) as tool_calls,
+      (select count(*) from tool_calls where (at at time zone 'Asia/Seoul')::date = d.day and outcome = 'server_error') as server_errors
+    from days d;
+
+  create view operator_totals as
+    select (select count(*) from users) as users,
+           (select count(*) from families) as families,
+           (select count(*) from babies) as babies,
+           (select count(*) from records) as records;
+
+  grant select on operator_users, operator_daily, operator_totals to babylog_operator;
+  `,
+  // 3: formula as family master data. Products are registered once and picked when logging;
+  // each can has its own expiry date and opened / finished dates. No operator grants.
+  `
+  create table formula_products (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    name text not null,
+    use_within_days integer not null default 28 check (use_within_days between 1 and 365),
+    memo text,
+    archived boolean not null default false,
+    created_at timestamptz not null default now()
+  );
+  create unique index formula_products_family_name on formula_products (family_id, lower(name)) where not archived;
+  create table formula_cans (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    product_id uuid not null references formula_products(id) on delete cascade,
+    expires_on date,
+    opened_on date,
+    finished_on date,
+    created_by uuid references users(id) on delete set null,
+    created_at timestamptz not null default now()
+  );
+  create index formula_cans_product on formula_cans (product_id) where finished_on is null;
+  alter table records add column formula_product_id uuid references formula_products(id) on delete set null;
+  `,
+  // 4: formula cost. A product carries its can price and size and its mixing ratio
+  // (serving_g of powder per serving_ml of water); a formula feeding stores what it cost
+  // when it was logged, so a later price change does not rewrite history. No operator grants.
+  `
+  alter table formula_products
+    add column price_won integer check (price_won between 0 and 10000000),
+    add column can_grams integer check (can_grams between 1 and 100000),
+    add column serving_g numeric(6,2) check (serving_g > 0),
+    add column serving_ml integer check (serving_ml between 1 and 1000);
+  alter table records add column formula_cost_won integer;
+  `,
+  // 5: price per can. Cans bought at different times cost different amounts; a feeding is
+  // costed with the price of the can in use that day, else the product's default price.
+  `
+  alter table formula_cans add column price_won integer check (price_won between 0 and 10000000);
+  `,
+  // 6: formula feedings logged before any product was registered belong to the family's
+  // product when it has exactly one; then cost every formula feeding that has no cost yet
+  // (same formula as FORMULA_COST in repo.ts).
+  `
+  update records r set formula_product_id = s.product_id
+  from (
+    select family_id, (array_agg(id))[1] as product_id from formula_products
+    where not archived group by family_id having count(*) = 1
+  ) s
+  where r.family_id = s.family_id and r.feed_kind = 'formula' and r.formula_product_id is null;
+  update records r set formula_cost_won = (
+    select round(r.amount_ml * p.serving_g * coalesce(c.price_won, p.price_won) / (p.serving_ml * p.can_grams))::int
+    from formula_products p
+    join families f on f.id = r.family_id
+    left join lateral (
+      select fc.price_won from formula_cans fc
+      where fc.product_id = p.id and fc.opened_on is not null
+        and fc.opened_on <= (r.at at time zone f.timezone)::date
+        and (fc.finished_on is null or fc.finished_on >= (r.at at time zone f.timezone)::date)
+      order by fc.opened_on desc, fc.created_at desc limit 1
+    ) c on true
+    where p.id = r.formula_product_id)
+  where r.feed_kind = 'formula' and r.formula_cost_won is null and r.amount_ml is not null and r.formula_product_id is not null;
+  `,
+  // 7: global formula catalog: products sold in Korea, collected by us (data/formula_catalog.csv,
+  // synced on every start by catalog.ts), not by users. A family's product may point at the
+  // catalog entry it was picked from; its can size, mixing ratio and use-within days are copied
+  // at that time, so catalog corrections never rewrite a family's costs. Rows dropped from the
+  // CSV stay (families may point at them) with listed = false. Not user data: no family_id.
+  `
+  create table formula_catalog (
+    id uuid primary key default gen_random_uuid(),
+    code text not null unique,
+    market text not null check (market in ('kr', 'import')),
+    maker text not null,
+    brand text not null,
+    name text not null,
+    stage text,
+    age_from_months smallint,
+    age_to_months smallint,
+    form text not null check (form in ('powder', 'stick', 'liquid')),
+    can_grams integer check (can_grams between 1 and 100000),
+    pack_count integer check (pack_count between 1 and 1000),
+    serving_g numeric(6,2) check (serving_g > 0),
+    serving_ml integer check (serving_ml between 1 and 1000),
+    -- serving_ml is the water added ('water', e.g. European labels) or the milk made
+    -- ('finished', Korean labels: "1스푼으로 40ml")
+    serving_basis text check (serving_basis in ('water', 'finished')),
+    use_within_days integer check (use_within_days between 1 and 365),
+    kcal_per_100ml numeric(5,1),
+    milk_base text,
+    origin_country text,
+    tags text[] not null default '{}',
+    aliases text[] not null default '{}',
+    barcode text,
+    discontinued boolean not null default false,
+    source_url text,
+    verified_on date,
+    listed boolean not null default true,
+    updated_at timestamptz not null default now()
+  );
+  alter table formula_products add column catalog_id uuid references formula_catalog(id) on delete set null;
+  `,
+  // 8: the catalog is edited from chat by operators (manage_formula_catalog); the CSV only
+  // seeds codes not in the table yet. notes keeps the research memo; updated_by who changed it last.
+  `
+  alter table formula_catalog
+    add column notes text,
+    add column updated_by uuid references users(id) on delete set null;
+  -- a family product picked from the catalog keeps whether serving_ml is water or milk made
+  alter table formula_products add column serving_basis text check (serving_basis in ('water', 'finished'));
+  `,
+];
+
+/**
+ * Run queries as the operator: inside a transaction switched to the restricted
+ * `babylog_operator` role, so the database itself refuses any read of user data.
+ */
+export function asOperator<T>(fn: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
+  return sql.begin(async (tx) => {
+    await tx`set local role babylog_operator`;
+    await tx`set local transaction read only`;
+    return fn(tx);
+  }) as Promise<T>;
+}
+
+export async function migrate(): Promise<void> {
+  await sql`create table if not exists schema_migrations (version int primary key, applied_at timestamptz not null default now())`;
+  await sql.begin(async (tx) => {
+    // Serialize concurrent boots.
+    await tx`select pg_advisory_xact_lock(424242)`;
+    const rows = await tx<{ version: number }[]>`select version from schema_migrations`;
+    const done = new Set(rows.map((r) => r.version));
+    for (let i = 0; i < migrations.length; i++) {
+      const version = i + 1;
+      if (done.has(version)) continue;
+      await tx.unsafe(migrations[i]!);
+      await tx`insert into schema_migrations (version) values (${version})`;
+      console.log(`migration ${version} applied`);
+    }
+  });
+}
