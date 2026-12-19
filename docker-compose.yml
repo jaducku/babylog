@@ -1,4 +1,4 @@
-# Local development: Postgres + Keycloak. Run the MCP servers with `npm run dev` at the repository root.
+# Local development: Postgres + Keycloak. Run the four apps with `npm run dev` at the repository root.
 services:
   postgres:
     image: postgres:16-alpine
@@ -25,9 +25,12 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       MCP_RESOURCE_URL: http://localhost:3000/mcp
       OPERATOR_MCP_RESOURCE_URL: http://localhost:3001/mcp
-      # Web portal login client (kc-sync creates it). Must match apps/server/.env.
-      PORTAL_URL: http://localhost:3000
+      # User web app login client (kc-sync creates it). Must match apps/web/.env.
+      PORTAL_URL: http://localhost:3002
       PORTAL_CLIENT_SECRET: local-portal-secret-change-me
+      # Admin portal client: login + account management (kc-sync creates it). Must match apps/admin/.env.
+      ADMIN_URL: http://localhost:3003
+      ADMIN_CLIENT_SECRET: local-admin-secret-change-me
     ports: ["8180:8180"]
     depends_on: [postgres]
 

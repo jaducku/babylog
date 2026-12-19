@@ -5,6 +5,7 @@ export const sql = postgres(config.databaseUrl, {
   max: 10,
   onnotice: () => {},
   ssl: /sslmode=require/.test(config.databaseUrl) ? "require" : undefined,
+  connection: config.databaseRole && /^[a-z_][a-z0-9_]*$/.test(config.databaseRole) ? { options: `-c role=${config.databaseRole}` } : {},
 });
 
 const migrations: string[] = [

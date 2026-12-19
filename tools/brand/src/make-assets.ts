@@ -8,11 +8,11 @@
  * "Babylog" wordmark under it.
  *
  * Writes:
- *   apps/server/public/brand/  logo.png (monogram + wordmark, transparent), mark.png (monogram, transparent),
+ *   packages/web-kit/public/brand/  logo.png (monogram + wordmark, transparent), mark.png (monogram, transparent),
  *                              icon-512.png, icon-192.png, apple-touch-icon.png (white monogram on coral),
  *                              favicon.svg, favicon.ico (a plain white "b" on coral: the monogram is unreadable at 16px)
  *   apps/keycloak/theme/baby-log/login/resources/img/  mark.png, favicon.svg, favicon.ico
- *   apps/server/ui/src/mark.png (small monogram, inlined into the MCP App bundle)
+ *   apps/mcp/ui/src/mark.png (small monogram, inlined into the MCP App bundle)
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -198,7 +198,7 @@ function versionLoginImages(kc: string) {
 }
 
 async function main() {
-  const pub = path.join(ROOT, "apps/server/public/brand");
+  const pub = path.join(ROOT, "packages/web-kit/public/brand");
   const kc = path.join(ROOT, "apps/keycloak/theme/baby-log/login/resources/img");
   mkdirSync(pub, { recursive: true });
   mkdirSync(kc, { recursive: true });
@@ -208,7 +208,7 @@ async function main() {
   const header = await fitHeight(paint(mono), 128); // shown up to 64px tall
   writeFileSync(path.join(pub, "mark.png"), header);
   writeFileSync(path.join(kc, "mark.png"), header);
-  writeFileSync(path.join(ROOT, "apps/server/ui/src/mark.png"), header);
+  writeFileSync(path.join(ROOT, "apps/mcp/ui/src/mark.png"), header);
 
   writeFileSync(path.join(pub, "icon-512.png"), await icon(mono, 512));
   writeFileSync(path.join(pub, "icon-192.png"), await icon(mono, 192));
