@@ -155,6 +155,11 @@ const migrations: string[] = [
     add column serving_ml integer check (serving_ml between 1 and 1000);
   alter table records add column formula_cost_won integer;
   `,
+  // 5: price per can. Cans bought at different times cost different amounts; a feeding is
+  // costed with the price of the can in use that day, else the product's default price.
+  `
+  alter table formula_cans add column price_won integer check (price_won between 0 and 10000000);
+  `,
 ];
 
 /**

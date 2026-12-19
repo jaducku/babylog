@@ -81,6 +81,7 @@ export interface FormulaCan {
   opened_on: string | null;
   use_by: string | null;
   days_left: number | null;
+  price_won: number | null;
 }
 
 export interface FormulaProduct {
@@ -92,6 +93,7 @@ export interface FormulaProduct {
   can_grams: number | null;
   serving_g: number | null;
   serving_ml: number | null;
+  current_price: number | null;
   cost_per_100ml: number | null;
   last_used_at: string | null;
   stock: number;

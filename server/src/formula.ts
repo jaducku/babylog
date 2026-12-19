@@ -17,6 +17,8 @@ export interface FormulaCan {
   /** Last day to use it: the expiry date, or for an opened can the earlier of expiry and opened + use_within_days. */
   use_by: string | null;
   days_left: number | null;
+  /** What this can cost (won); null uses the product's default price. */
+  price_won: number | null;
 }
 
 export interface FormulaProduct {
@@ -24,14 +26,16 @@ export interface FormulaProduct {
   name: string;
   use_within_days: number;
   memo: string | null;
-  /** Price of one can (won). */
+  /** Default price of one can (won), for cans bought without a price of their own. */
   price_won: number | null;
   /** Powder in one can (g). */
   can_grams: number | null;
   /** Mixing ratio from the can: serving_g of powder per serving_ml of water. */
   serving_g: number | null;
   serving_ml: number | null;
-  /** Cost of 100ml of milk (won), when all four pricing fields are known. */
+  /** Price used for feedings now: the opened can's, else the default, else the next can's. */
+  current_price: number | null;
+  /** Cost of 100ml of milk (won) at current_price, when the can size and mixing ratio are known. */
   cost_per_100ml: number | null;
   last_used_at: string | null;
   /** Unopened cans. */
@@ -62,9 +66,8 @@ const USE_SOON_DAYS = 3;
 export async function inventory(ctx: FamilyContext): Promise<Inventory> {
   const tz = ctx.timezone;
   const today = await localToday(ctx);
-  const products = await sql<Omit<FormulaProduct, "stock" | "opened" | "cans">[]>`
+  const products = await sql<Omit<FormulaProduct, "stock" | "opened" | "cans" | "current_price" | "cost_per_100ml">[]>`
     select p.id, p.name, p.use_within_days, p.memo, p.price_won, p.can_grams, p.serving_g::float8 as serving_g, p.serving_ml,
-      (100 * p.serving_g * p.price_won / (p.serving_ml * p.can_grams))::float8 as cost_per_100ml,
       (select max(r.at) from records r where r.formula_product_id = p.id) as last_used_at
     from formula_products p
     where p.family_id = ${ctx.familyId} and not p.archived
@@ -75,7 +78,8 @@ export async function inventory(ctx: FamilyContext): Promise<Inventory> {
       to_char(c.expires_on, 'YYYY-MM-DD') as expires_on,
       to_char(c.opened_on, 'YYYY-MM-DD') as opened_on,
       to_char(u.use_by, 'YYYY-MM-DD') as use_by,
-      (u.use_by - ${today}::date) as days_left
+      (u.use_by - ${today}::date) as days_left,
+      c.price_won
     from formula_cans c
     join formula_products p on p.id = c.product_id
     cross join lateral (
@@ -88,7 +92,11 @@ export async function inventory(ctx: FamilyContext): Promise<Inventory> {
   const list: FormulaProduct[] = products.map((p) => {
     const mine = cans.filter((c) => c.product_id === p.id);
     const unopened = mine.filter((c) => c.status === "unopened");
-    return { ...p, stock: unopened.length, opened: mine.find((c) => c.status === "opened") ?? null, cans: unopened };
+    const opened = mine.find((c) => c.status === "opened") ?? null;
+    const current_price = (opened ? (opened.price_won ?? p.price_won) : (p.price_won ?? unopened[0]?.price_won)) ?? null;
+    const cost_per_100ml =
+      current_price != null && p.can_grams && p.serving_g && p.serving_ml ? (100 * p.serving_g * current_price) / (p.serving_ml * p.can_grams) : null;
+    return { ...p, current_price, cost_per_100ml, stock: unopened.length, opened, cans: unopened };
   });
 
   const alerts: FormulaAlert[] = [];
@@ -175,7 +183,7 @@ function pricingColumns(p: Pricing): Record<string, number | null> {
  * Give a cost to the product's formula feedings that have none yet (logged before the
  * pricing was complete). Feedings that already have a cost keep it.
  */
-async function priceUncosted(ctx: FamilyContext, productId: string): Promise<number> {
+export async function priceUncosted(ctx: FamilyContext, productId: string): Promise<number> {
   const rows = await sql`
     update records r set formula_cost_won = ${FORMULA_COST}
     where r.formula_product_id = ${productId} and r.family_id = ${ctx.familyId}
@@ -233,11 +241,17 @@ export async function archiveProduct(ctx: FamilyContext, id: string) {
   await sql`update formula_products set archived = true where id = ${id} and family_id = ${ctx.familyId}`;
 }
 
-export async function addCans(ctx: FamilyContext, user: User, productId: string, count: number, expiresOn?: string) {
+export async function addCans(ctx: FamilyContext, user: User, productId: string, count: number, expiresOn?: string, priceWon?: number) {
   await sql`
-    insert into formula_cans (family_id, product_id, expires_on, created_by)
-    select ${ctx.familyId}, ${productId}, ${expiresOn ?? null}::date, ${user.id}
+    insert into formula_cans (family_id, product_id, expires_on, price_won, created_by)
+    select ${ctx.familyId}, ${productId}, ${expiresOn ?? null}::date, ${priceWon ?? null}::int, ${user.id}
     from generate_series(1, ${count}::int)`;
+}
+
+/** Price of one can from a per-can price or a bundle total, or undefined when neither was given. */
+export function canPrice(price: number | null | undefined, totalPrice: number | null | undefined, count: number): number | undefined {
+  if (totalPrice != null) return Math.round(totalPrice / count);
+  return price ?? undefined;
 }
 
 async function localToday(ctx: FamilyContext): Promise<string> {
@@ -301,16 +315,22 @@ export async function finishCan(ctx: FamilyContext, opts: { productId?: string; 
   if (rows.length === 0) throw new UserError("NO_OPEN_CAN", "개봉한 통이 없습니다.");
 }
 
-export async function updateCan(ctx: FamilyContext, canId: string, input: { expiresOn?: string | null; openedOn?: string }) {
+export async function updateCan(
+  ctx: FamilyContext,
+  canId: string,
+  input: { expiresOn?: string | null; openedOn?: string; priceWon?: number | null },
+): Promise<{ priced: number }> {
   const can = await getCan(ctx, canId);
   const set: Record<string, unknown> = {};
   if (input.expiresOn !== undefined) set.expires_on = input.expiresOn;
+  if (input.priceWon !== undefined) set.price_won = input.priceWon;
   if (input.openedOn !== undefined) {
     if (!can.opened_on) throw new UserError("CAN_NOT_OPEN", "아직 개봉하지 않은 통입니다. open_can 을 쓰세요.");
     set.opened_on = input.openedOn;
   }
-  if (Object.keys(set).length === 0) throw new UserError("MISSING_ARG", "바꿀 항목(expires_on, opened_on)을 주세요.");
+  if (Object.keys(set).length === 0) throw new UserError("MISSING_ARG", "바꿀 항목(expires_on, opened_on, price)을 주세요.");
   await sql`update formula_cans set ${sql(set)} where id = ${can.id}`;
+  return { priced: "price_won" in set || "opened_on" in set ? await priceUncosted(ctx, can.product_id) : 0 };
 }
 
 /** Delete a can entered by mistake. */
@@ -319,20 +339,30 @@ export async function removeCan(ctx: FamilyContext, canId: string) {
   await sql`delete from formula_cans where id = ${can.id}`;
 }
 
-/** "1통 32,000원 · 800g · 스푼 4.3g당 물 30ml · 100ml당 약 573원", or what is missing. */
-export function describePricing(p: Pick<FormulaProduct, "price_won" | "can_grams" | "serving_g" | "serving_ml" | "cost_per_100ml">): string {
+const krw = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
+
+/** What a product still needs before feedings get a cost, as the model should ask for it; empty when nothing. */
+export function missingPricing(p: Pick<FormulaProduct, "current_price" | "can_grams" | "serving_g" | "serving_ml">): string[] {
+  return [
+    p.current_price == null ? "통 가격(update_can 의 price, 또는 기본 가격 update_product price)" : "",
+    p.can_grams == null ? "1통 용량 g(update_product can_grams)" : "",
+    p.serving_g == null || p.serving_ml == null ? "조유 기준: 분유 몇 g에 물 몇 ml(update_product serving_g, serving_ml; 통 뒷면 조유표)" : "",
+  ].filter(Boolean);
+}
+
+/** "800g · 분유 4.3g당 물 30ml · 기본 32,000원 · 100ml당 약 573원", or what is missing. */
+export function describePricing(p: FormulaProduct): string {
   const parts: string[] = [];
-  if (p.price_won != null) parts.push(`1통 ${p.price_won.toLocaleString("ko-KR")}원`);
   if (p.can_grams != null) parts.push(`${p.can_grams}g`);
   if (p.serving_g != null && p.serving_ml != null) parts.push(`분유 ${p.serving_g}g당 물 ${p.serving_ml}ml`);
-  if (p.cost_per_100ml != null) return [...parts, `100ml당 약 ${Math.round(p.cost_per_100ml).toLocaleString("ko-KR")}원`].join(" · ");
-  const missing = [
-    p.price_won == null && "구매가격(price)",
-    p.can_grams == null && "용량(can_grams)",
-    (p.serving_g == null || p.serving_ml == null) && "조유 기준(serving_g, serving_ml)",
-  ].filter(Boolean);
-  return [...parts, `비용 계산에 필요: ${missing.join(", ")}`].join(" · ");
+  if (p.price_won != null) parts.push(`기본 가격 1통 ${krw(p.price_won)}`);
+  if (p.cost_per_100ml != null) parts.push(`지금 100ml당 약 ${krw(p.cost_per_100ml)}`);
+  const missing = missingPricing(p);
+  if (missing.length) parts.push(`비용 계산에 필요: ${missing.join(", ")}`);
+  return parts.join(" · ");
 }
+
+const priceText = (c: FormulaCan) => (c.price_won != null ? ` · ${krw(c.price_won)}` : "");
 
 /** Inventory as text for the model. */
 export function describeInventory(inv: Inventory): string {
@@ -343,10 +373,10 @@ export function describeInventory(inv: Inventory): string {
     lines.push(`  - ${describePricing(p)}`);
     if (p.opened) {
       const o = p.opened;
-      lines.push(`  - 사용 중: ${o.opened_on} 개봉${o.use_by ? `, ${o.use_by}까지 (${dday(o.days_left!)})` : ""} (id: ${o.id})`);
+      lines.push(`  - 사용 중: ${o.opened_on} 개봉${o.use_by ? `, ${o.use_by}까지 (${dday(o.days_left!)})` : ""}${priceText(o)} (id: ${o.id})`);
     }
     for (const c of p.cans) {
-      lines.push(`  - 새 통: 유통기한 ${c.expires_on ? `${c.expires_on} (${dday(c.days_left!)})` : "미입력"} (id: ${c.id})`);
+      lines.push(`  - 새 통: 유통기한 ${c.expires_on ? `${c.expires_on} (${dday(c.days_left!)})` : "미입력"}${priceText(c)} (id: ${c.id})`);
     }
   }
   if (inv.alerts.length) lines.push("", "알림:", ...inv.alerts.map((a) => `- ${a.text}`));

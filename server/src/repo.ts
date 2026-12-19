@@ -305,11 +305,22 @@ export async function addRecord(
 
 /**
  * Cost of a formula feeding in won: amount × (powder per ml) ÷ can size × can price.
- * Null unless the feeding has an amount and its product has all four pricing fields.
+ * The price is that of the can in use on the feeding's day (the latest opened by then and
+ * not finished before), else the product's default price. Null unless the feeding has an
+ * amount and the product has a can size, a mixing ratio and a price.
  */
 export const FORMULA_COST = sql`(
-  select round(r.amount_ml * p.serving_g * p.price_won / (p.serving_ml * p.can_grams))::int
-  from formula_products p where p.id = r.formula_product_id and r.feed_kind = 'formula')`;
+  select round(r.amount_ml * p.serving_g * coalesce(c.price_won, p.price_won) / (p.serving_ml * p.can_grams))::int
+  from formula_products p
+  join families f on f.id = r.family_id
+  left join lateral (
+    select fc.price_won from formula_cans fc
+    where fc.product_id = p.id and fc.opened_on is not null
+      and fc.opened_on <= (r.at at time zone f.timezone)::date
+      and (fc.finished_on is null or fc.finished_on >= (r.at at time zone f.timezone)::date)
+    order by fc.opened_on desc, fc.created_at desc limit 1
+  ) c on true
+  where p.id = r.formula_product_id and r.feed_kind = 'formula')`;
 
 /** Work out and store what a record cost from its product's current pricing. */
 async function priceRecord(id: string) {

@@ -190,6 +190,25 @@ assert((fed3e.structuredContent as unknown as Rec).record.formula_cost_won === 1
 rec = (await call("get_records", { days: 1 })).structuredContent as typeof rec;
 assert(rec.records.find((r) => r.id === (fed.structuredContent as unknown as Rec).record.id)?.formula_cost_won === 860, "a price change keeps past costs");
 assert(text(await call("manage_formula", { action: "list" })).includes("100ml당 약 717원"), "inventory shows the cost per 100ml");
+// price per can: the open can cost 25,000원, then three cans bought for 78,900원 (26,300원 each)
+await call("manage_formula", { action: "add_product", name: "압타밀 프로누트라 1단계", count: 1, can_grams: 800, serving_g: 4.3, serving_ml: 30 });
+await call("manage_formula", { action: "open_can", product: "압타밀" });
+const unpriced = await call("log_feeding", { kind: "formula", amount_ml: 100, formula: "압타밀" });
+assert((unpriced.structuredContent as unknown as Rec).record.formula_cost_won === null && text(unpriced).includes("통 가격"), "feeding without a can price says what is missing");
+type CanInv = { products: { name: string; price_won: number | null; opened: { id: string; price_won: number | null } | null; cans: { price_won: number | null }[] }[] };
+let aptamil = ((await call("manage_formula", { action: "list" })).structuredContent as unknown as CanInv).products.find((p) => p.name.startsWith("압타밀"))!;
+const canPriced = await call("manage_formula", { action: "update_can", can_id: aptamil.opened!.id, price: 25000 });
+assert(text(canPriced).includes("지난 수유 1건"), "pricing the open can costs the earlier feeding");
+rec = (await call("get_records", { days: 1 })).structuredContent as typeof rec;
+assert(rec.records.find((r) => r.id === (unpriced.structuredContent as unknown as Rec).record.id)?.formula_cost_won === 448, "feeding costs 448원 at the open can's 25,000원");
+await call("manage_formula", { action: "add_cans", product: "압타밀", count: 3, total_price: 78900 });
+aptamil = ((await call("manage_formula", { action: "list" })).structuredContent as unknown as CanInv).products.find((p) => p.name.startsWith("압타밀"))!;
+assert(aptamil.cans.length === 3 && aptamil.cans.every((c) => c.price_won === 26300) && aptamil.price_won === 26300, "bundle total is split per can and becomes the default");
+const stillOld = await call("log_feeding", { kind: "formula", amount_ml: 100, formula: "압타밀" });
+assert((stillOld.structuredContent as unknown as Rec).record.formula_cost_won === 448, "feedings use the price of the can in use");
+await call("manage_formula", { action: "open_can", product: "압타밀" });
+const newCan = await call("log_feeding", { kind: "formula", amount_ml: 100, formula: "압타밀" });
+assert((newCan.structuredContent as unknown as Rec).record.formula_cost_won === 471, "after opening a new can feedings use its 26,300원");
 const edited = await call("edit_record", { id: (fed2.structuredContent as { record: { id: string } }).record.id, kind: "pumped" });
 assert((edited.structuredContent as { record: { formula_name: string | null } }).record.formula_name === null, "non-formula feeding drops the product");
 await call("manage_formula", { action: "finish_can", product: "앱솔" });

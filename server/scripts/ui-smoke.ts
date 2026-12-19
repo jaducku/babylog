@@ -182,6 +182,12 @@ try {
   check((await app.inputValue(".edit-product input[placeholder='예: 32000']")) === "32000", "edit form shows the saved price");
   await shot(page, "13-formula-edit");
   await app.click(".product button[aria-label$='수정']");
+  await app.click("button[aria-label='사용 중인 통 가격 고치기']");
+  await app.fill(".can-price input", "25000");
+  await app.click(".can-price button:has-text('저장')");
+  await app.waitForSelector(".opened .can-price-text:has-text('25,000원')");
+  check(await app.locator(".product .price:has-text('100ml당 약 448원')").count(), "pricing the open can changes the cost per 100ml");
+  check(await app.locator(".cans .can-price-text:has-text('32,000원')").count() === 2, "new cans keep their own price");
   await app.click("button[aria-label='기록 화면으로']");
   await app.waitForSelector(".formula-warning");
   check(true, "home shows the formula warning");
@@ -192,7 +198,7 @@ try {
   await app.click("button:has-text('저장')");
   await app.waitForSelector("button.row:has-text('분유 · 앱솔루트 명작 2단계')");
   check(true, "formula feeding saved with its product");
-  check(await app.locator("button.row:has-text('120ml · 688원')").count(), "formula feeding shows its cost");
+  check(await app.locator("button.row:has-text('120ml · 538원')").count(), "formula feeding shows its cost");
 
   const viaFormula = await open("light", `&tool=manage_formula&args=${encodeURIComponent(JSON.stringify({ action: "list" }))}`);
   await viaFormula.app.waitForSelector(".product:has-text('앱솔루트')");
