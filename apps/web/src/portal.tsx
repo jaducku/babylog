@@ -106,7 +106,7 @@ portal.get("/", (req, res) => {
           <Feature icon={<Droplets />} title="기저귀" text="소변·대변, 변 색과 상태를 함께." />
           <Feature icon={<Users />} title="가족 공유" text="초대 코드 하나로 배우자·조부모와 같은 기록을." />
           <Feature icon={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
-          <Feature icon={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 하루 리듬과 달력, CSV 내려받기 (보기 전용)." />
+          <Feature icon={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력, CSV 내려받기 (보기 전용)." />
           <Feature icon={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
         </div>
       </section>
