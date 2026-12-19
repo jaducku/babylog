@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../components/ui/button.js";
 import { cn } from "../lib/utils.js";
+import { brandUrl } from "./assets.js";
 import type { Session } from "./session.js";
 
 /** Tailwind build of site.css (npm run build:css), shipped as dist/web/site.css. */
@@ -81,9 +82,9 @@ export function Page({ title, session, area = "site", nav, children }: PageProps
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         <title>{`${title} · 베이비로그`}</title>
-        <link rel="icon" href="/favicon.ico" sizes="48x48" />
-        <link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml" sizes="any" />
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="icon" href={brandUrl("favicon.ico", "/favicon.ico")} sizes="48x48" />
+        <link rel="icon" href={brandUrl("favicon.svg")} type="image/svg+xml" sizes="any" />
+        <link rel="apple-touch-icon" href={brandUrl("apple-touch-icon.png", "/apple-touch-icon.png")} />
         <link rel="stylesheet" href="/static/site.css" />
         <script src="/static/site.js" defer />
       </head>
@@ -91,7 +92,7 @@ export function Page({ title, session, area = "site", nav, children }: PageProps
         <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
           <div className={cn(container(area), "flex h-14 items-center justify-between gap-4")}>
             <a href={session ? "/app" : "/"} className="flex items-center gap-2 font-semibold">
-              <img src="/static/brand/mark.png" alt="" width={30} height={32} className="h-8 w-auto" />
+              <img src={brandUrl("mark.png")} alt="" width={30} height={32} className="h-8 w-auto" />
               베이비로그
               {area === "admin" && <span className="text-muted-foreground font-normal">운영</span>}
             </a>

@@ -1,6 +1,5 @@
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express, { type Request, type Response } from "express";
 import { CallAudit, clientName, logError, startRetention } from "./audit.js";
 import { AuthError, userFromToken, verifyToken } from "./auth.js";
@@ -10,6 +9,7 @@ import { createMcpServer } from "./mcp.js";
 import { admin } from "./web/admin.js";
 import { SITE_JS, siteCss } from "./web/layout.js";
 import { portal } from "./web/portal.js";
+import { BRAND_DIR } from "./web/assets.js";
 import { finishLogin, loadSession, logout, startLogin } from "./web/session.js";
 
 const app = express();
@@ -125,8 +125,6 @@ const webHeaders = (_req: Request, res: Response, next: () => void) => {
 const web = express.Router();
 web.use(webHeaders);
 web.get("/static/site.css", (_req, res) => void res.type("text/css").set("Cache-Control", "public, max-age=3600").send(siteCss()));
-// Brand images (brand/make-assets.py). <server>/public works from dist/ and from src/ (tsx).
-const BRAND_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "brand");
 web.use("/static/brand", express.static(BRAND_DIR, { maxAge: "1d" }));
 web.get("/favicon.ico", (_req, res) => res.set("Cache-Control", "public, max-age=86400").sendFile(path.join(BRAND_DIR, "favicon.ico")));
 web.get("/apple-touch-icon.png", (_req, res) => res.set("Cache-Control", "public, max-age=86400").sendFile(path.join(BRAND_DIR, "apple-touch-icon.png")));

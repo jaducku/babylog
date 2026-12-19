@@ -10,6 +10,7 @@ import { config } from "./config.js";
 import { ago, describeRecord, describeSummary } from "./format.js";
 import * as formula from "./formula.js";
 import * as repo from "./repo.js";
+import { brandUrl } from "./web/assets.js";
 
 const UI_URI = "ui://baby-log/app.html";
 const UI_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "ui", "index.html");
@@ -86,8 +87,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       version: "0.1.0",
       websiteUrl: config.publicUrl,
       icons: [
-        { src: `${config.publicUrl}/static/brand/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] },
-        { src: `${config.publicUrl}/static/brand/icon-192.png`, mimeType: "image/png", sizes: ["192x192"] },
+        { src: `${config.publicUrl}${brandUrl("icon-512.png")}`, mimeType: "image/png", sizes: ["512x512"] },
+        { src: `${config.publicUrl}${brandUrl("icon-192.png")}`, mimeType: "image/png", sizes: ["192x192"] },
       ],
     },
     {

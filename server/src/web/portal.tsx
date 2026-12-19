@@ -32,6 +32,7 @@ import {
   type FamilyContext,
 } from "../repo.js";
 import { ColumnChart, HALF } from "./charts.js";
+import { brandUrl } from "./assets.js";
 import { CopyField, LinkTabs, Page, PageHeader, send, Stat, THEME_COOKIE } from "./layout.js";
 
 /** The user portal: service intro, connector guide, and a view-only report of the user's own family. */
@@ -66,7 +67,7 @@ portal.get("/", (req, res) => {
     res,
     <Page title="아기 수유·기저귀 기록" session={s}>
       <section className="mx-auto flex max-w-2xl flex-col items-center gap-6 py-6 text-center sm:py-12">
-        <img src="/static/brand/logo.png" alt="베이비로그 Babylog" width={141} height={160} className="h-40 w-auto sm:h-48" />
+        <img src={brandUrl("logo.png")} alt="베이비로그 Babylog" width={141} height={160} className="h-40 w-auto sm:h-48" />
         <Badge variant="outline" className="gap-1.5 px-3 py-1">
           <MessageSquareText />
           Claude 커넥터

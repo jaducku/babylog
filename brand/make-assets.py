@@ -13,6 +13,8 @@ Writes:
   keycloak/theme/baby-log/login/resources/img/   mark.png, favicon.svg, favicon.ico
   server/ui/src/mark.png (small monogram, inlined into the MCP App bundle)
 """
+import hashlib
+import re
 from collections import deque
 from pathlib import Path
 
@@ -154,7 +156,20 @@ def main():
         # each size drawn on its own pixel grid rather than scaled down from one image
         favicon_b(48).save(d / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)],
                            append_images=[favicon_b(16), favicon_b(32)])
+    version_login_images(kc)
     print("logo", Image.open(pub / "logo.png").size, "mark", header.size)
+
+
+def version_login_images(kc):
+    """Keycloak serves theme files under a fixed path with a long cache: add each image's content hash to its URL."""
+    ftl = ROOT / "keycloak/theme/baby-log/login/template.ftl"
+
+    def versioned(m):
+        digest = hashlib.sha256((kc / m.group(1)).read_bytes()).hexdigest()[:10]
+        return f"img/{m.group(1)}?v={digest}"
+
+    text = re.sub(r"img/(mark\.png|favicon\.svg|favicon\.ico)(\?v=[0-9a-f]+)?", versioned, ftl.read_text())
+    ftl.write_text(text)
 
 
 if __name__ == "__main__":
