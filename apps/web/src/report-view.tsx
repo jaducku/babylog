@@ -7,6 +7,7 @@ import { ago, recordDetail as detail, won } from "@babylog/core/format";
 import { shiftDate, summarize, type DaySummary, type RecordRow } from "@babylog/core/repo";
 import { LinkTabs, PageHeader } from "@babylog/web-kit/layout";
 import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
+import { WeightCard } from "./growth.js";
 import { DayTrack, ElapsedRing, gapText, HourAxis, usualGap } from "./rhythm.js";
 
 /**
@@ -97,12 +98,14 @@ export interface ReportProps {
   /** The last 7 days' records, and the calendar month's. */
   records: RecordRow[];
   monthRecords: RecordRow[];
+  /** The baby's weighings, oldest first. */
+  weights: RecordRow[];
   last: { feeding: RecordRow | null; diaper: RecordRow | null };
   members: { name: string | null; email: string | null; role: string }[];
   email: string;
 }
 
-export function ReportView({ family, q, todayStr, nowMin, records, monthRecords, last, members, email }: ReportProps) {
+export function ReportView({ family, q, todayStr, nowMin, records, monthRecords, weights, last, members, email }: ReportProps) {
   const { baby, days, from, month, selected } = q;
   const thisMonth = todayStr.slice(0, 7);
   const babyQ = family.babies.length > 1 ? baby.id : undefined;
@@ -169,6 +172,8 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
           </div>
         </dl>
       </section>
+
+      <WeightCard weights={weights} todayStr={todayStr} />
 
       <div data-cal-root className="grid grid-cols-1 gap-6">
         <Card className="gap-4 pb-4" id="calendar">

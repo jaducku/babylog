@@ -30,7 +30,7 @@ export interface RecordRow {
   id: string;
   baby_id: string;
   baby_name: string;
-  type: "feeding" | "diaper";
+  type: RecordType;
   at: string;
   local_time: string;
   local_date: string;
@@ -46,9 +46,13 @@ export interface RecordRow {
   formula_name: string | null;
   /** What this formula feeding cost (won), from the product's price, can size and mixing ratio when logged. */
   formula_cost_won: number | null;
+  /** Weight in grams (weight records only). */
+  weight_g: number | null;
   created_by_name: string | null;
 }
 
+export const RECORD_TYPES = ["feeding", "diaper", "weight"] as const;
+export type RecordType = (typeof RECORD_TYPES)[number];
 export const FEED_KINDS = ["breast", "formula", "pumped"] as const;
 export const SIDES = ["left", "right", "both"] as const;
 export const DIAPER_KINDS = ["wet", "dirty", "both"] as const;
@@ -132,6 +136,8 @@ export async function listMembers(ctx: FamilyContext) {
     select u.name, u.email, m.role from family_members m join users u on u.id = m.user_id
     where m.family_id = ${ctx.familyId} order by m.joined_at`;
 }
+
+export const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게" };
 
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -250,6 +256,9 @@ export interface DiaperInput {
   stool_color?: (typeof STOOL_COLORS)[number];
   stool_texture?: (typeof STOOL_TEXTURES)[number];
 }
+export interface WeightInput {
+  weight_g: number;
+}
 
 function recordSelect(tz: string) {
   return sql`
@@ -258,7 +267,7 @@ function recordSelect(tz: string) {
       to_char(r.at at time zone ${tz}, 'YYYY-MM-DD') as local_date,
       r.feed_kind, r.side, r.amount_ml, r.duration_min,
       r.diaper_kind, r.stool_color, r.stool_texture, r.memo,
-      r.formula_product_id, fp.name as formula_name, r.formula_cost_won,
+      r.formula_product_id, fp.name as formula_name, r.formula_cost_won, r.weight_g,
       u.name as created_by_name
     from records r
     join babies b on b.id = r.baby_id
@@ -277,13 +286,14 @@ export async function addRecord(
   ctx: FamilyContext,
   user: User,
   baby: Baby,
-  input: ({ type: "feeding" } & FeedingInput) | ({ type: "diaper" } & DiaperInput),
+  input: ({ type: "feeding" } & FeedingInput) | ({ type: "diaper" } & DiaperInput) | ({ type: "weight" } & WeightInput),
   at?: string,
   memo?: string,
 ): Promise<RecordRow> {
   const t = await resolveTime(at, ctx.timezone);
   const f = input.type === "feeding" ? input : null;
   const d = input.type === "diaper" ? input : null;
+  const w = input.type === "weight" ? input : null;
   if (f && f.feed_kind !== "breast" && f.side) f.side = undefined;
   if (f && f.feed_kind !== "formula") f.formula_product_id = undefined;
   if (d && d.diaper_kind === "wet") {
@@ -292,12 +302,12 @@ export async function addRecord(
   }
   const [row] = await sql<{ id: string }[]>`
     insert into records (family_id, baby_id, type, at, feed_kind, side, amount_ml, duration_min, formula_product_id,
-                         diaper_kind, stool_color, stool_texture, memo, created_by)
+                         diaper_kind, stool_color, stool_texture, weight_g, memo, created_by)
     values (${ctx.familyId}, ${baby.id}, ${input.type}, ${t},
             ${f?.feed_kind ?? null}, ${f?.side ?? null}, ${f?.amount_ml ?? null}, ${f?.duration_min ?? null},
             ${f?.formula_product_id ?? null},
             ${d?.diaper_kind ?? null}, ${d?.stool_color ?? null}, ${d?.stool_texture ?? null},
-            ${memo?.trim() || null}, ${user.id})
+            ${w?.weight_g ?? null}, ${memo?.trim() || null}, ${user.id})
     returning id`;
   await priceRecord(row!.id);
   return getRecord(ctx, row!.id);
@@ -338,6 +348,7 @@ export interface RecordPatch {
   diaper_kind?: DiaperInput["diaper_kind"];
   stool_color?: DiaperInput["stool_color"] | null;
   stool_texture?: DiaperInput["stool_texture"] | null;
+  weight_g?: number;
   memo?: string | null;
 }
 
@@ -347,14 +358,17 @@ export async function updateRecord(ctx: FamilyContext, id: string, patch: Record
   if (patch.at !== undefined) set.at = await resolveTime(patch.at, ctx.timezone);
   if (patch.baby !== undefined) set.baby_id = resolveBaby(ctx, patch.baby).id;
   if (patch.memo !== undefined) set.memo = patch.memo?.trim() || null;
-  const feedKeys = ["feed_kind", "side", "amount_ml", "duration_min", "formula_product_id"] as const;
-  const diaperKeys = ["diaper_kind", "stool_color", "stool_texture"] as const;
-  for (const k of current.type === "feeding" ? feedKeys : diaperKeys) {
+  const keys = {
+    feeding: ["feed_kind", "side", "amount_ml", "duration_min", "formula_product_id"],
+    diaper: ["diaper_kind", "stool_color", "stool_texture"],
+    weight: ["weight_g"],
+  } as const;
+  for (const k of keys[current.type]) {
     if (patch[k] !== undefined) set[k] = patch[k];
   }
-  const other = current.type === "feeding" ? diaperKeys : feedKeys;
+  const other = RECORD_TYPES.filter((t) => t !== current.type).flatMap((t) => keys[t]);
   if (other.some((k) => patch[k] !== undefined && patch[k] !== null)) {
-    throw new UserError("FIELD_MISMATCH", `${current.type === "feeding" ? "수유" : "기저귀"} 기록에는 해당 항목을 쓸 수 없습니다.`);
+    throw new UserError("FIELD_MISMATCH", `${TYPE_NAME[current.type]} 기록에는 해당 항목을 쓸 수 없습니다.`);
   }
   if (current.type === "feeding" && (patch.feed_kind ?? current.feed_kind) !== "formula" && current.formula_product_id) {
     set.formula_product_id = null;
@@ -374,7 +388,7 @@ export async function deleteRecord(ctx: FamilyContext, id: string): Promise<Reco
 
 export async function listRecords(
   ctx: FamilyContext,
-  opts: { babyId?: string; from: string; days: number; type?: "feeding" | "diaper"; limit?: number },
+  opts: { babyId?: string; from: string; days: number; type?: RecordType; limit?: number },
 ): Promise<RecordRow[]> {
   const tz = ctx.timezone;
   return sql<RecordRow[]>`
@@ -402,11 +416,34 @@ export async function lastRecords(ctx: FamilyContext, babyId: string) {
       (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'feeding' order by r.at desc, r.created_at desc limit 1)
       union all
       (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'diaper' order by r.at desc, r.created_at desc limit 1)
+      union all
+      (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'weight' order by r.at desc, r.created_at desc limit 1)
     ) x`;
   return {
     feeding: rows.find((r) => r.type === "feeding") ?? null,
     diaper: rows.find((r) => r.type === "diaper") ?? null,
+    weight: rows.find((r) => r.type === "weight") ?? null,
   };
+}
+
+/** A baby's weighings, oldest first (the latest `limit`). */
+export async function listWeights(ctx: FamilyContext, babyId: string, limit = 400): Promise<RecordRow[]> {
+  const rows = await sql<RecordRow[]>`
+    ${recordSelect(ctx.timezone)}
+    where r.family_id = ${ctx.familyId} and r.baby_id = ${babyId} and r.type = 'weight'
+    order by r.at desc, r.created_at desc
+    limit ${limit}`;
+  return rows.reverse();
+}
+
+/** The weighing before `at` (to say how much was gained), or null. */
+export async function previousWeight(ctx: FamilyContext, babyId: string, at: string | Date, exceptId?: string): Promise<RecordRow | null> {
+  const [row] = await sql<RecordRow[]>`
+    ${recordSelect(ctx.timezone)}
+    where r.family_id = ${ctx.familyId} and r.baby_id = ${babyId} and r.type = 'weight' and r.at < ${new Date(at)}
+      ${exceptId ? sql`and r.id <> ${exceptId}` : sql``}
+    order by r.at desc, r.created_at desc limit 1`;
+  return row ?? null;
 }
 
 export interface DaySummary {
@@ -420,14 +457,21 @@ export interface DaySummary {
   diapers: number;
   wet: number;
   dirty: number;
+  /** The day's last weighing (grams), if any. */
+  weight_g: number | null;
 }
+
+export const emptySummary = (date: string): DaySummary => ({
+  date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0, weight_g: null,
+});
 
 export function summarize(records: RecordRow[]): DaySummary[] {
   const byDate = new Map<string, DaySummary>();
+  const weighedAt = new Map<string, number>();
   for (const r of records) {
     let s = byDate.get(r.local_date);
     if (!s) {
-      s = { date: r.local_date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0 };
+      s = emptySummary(r.local_date);
       byDate.set(r.local_date, s);
     }
     if (r.type === "feeding") {
@@ -438,6 +482,13 @@ export function summarize(records: RecordRow[]): DaySummary[] {
       }
       if (r.feed_kind === "pumped") s.pumped_ml += r.amount_ml ?? 0;
       if (r.feed_kind === "breast") s.breast_min += r.duration_min ?? 0;
+    } else if (r.type === "weight") {
+      // the day's last weighing, whatever order the records come in
+      const t = new Date(r.at).getTime();
+      if (t >= (weighedAt.get(r.local_date) ?? -Infinity)) {
+        weighedAt.set(r.local_date, t);
+        s.weight_g = r.weight_g;
+      }
     } else {
       s.diapers++;
       if (r.diaper_kind === "wet" || r.diaper_kind === "both") s.wet++;

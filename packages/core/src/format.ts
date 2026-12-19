@@ -1,4 +1,4 @@
-import type { DaySummary, RecordRow } from "./repo.js";
+import type { DaySummary, RecordRow, RecordType } from "./repo.js";
 
 export const FEED: Record<string, string> = { breast: "모유(직수)", formula: "분유", pumped: "유축 모유" };
 export const SIDE: Record<string, string> = { left: "왼쪽", right: "오른쪽", both: "양쪽" };
@@ -18,6 +18,8 @@ export function recordDetail(r: RecordRow): string {
     if (r.amount_ml != null) parts.push(`${r.amount_ml}ml`);
     if (r.duration_min != null) parts.push(`${r.duration_min}분`);
     if (r.formula_cost_won != null) parts.push(won(r.formula_cost_won));
+  } else if (r.type === "weight") {
+    parts.push(r.weight_g != null ? kg(r.weight_g) : "몸무게");
   } else {
     parts.push(DIAPER[r.diaper_kind ?? ""] ?? "기저귀");
     if (r.stool_color) parts.push(COLOR[r.stool_color] ?? r.stool_color);
@@ -28,17 +30,35 @@ export function recordDetail(r: RecordRow): string {
 
 /** One record as the model reads it, id included so it can edit the record. */
 export function describeRecord(r: RecordRow): string {
-  const detail = r.type === "diaper" ? `기저귀 ${recordDetail(r)}` : recordDetail(r);
+  const detail = r.type === "diaper" ? `기저귀 ${recordDetail(r)}` : r.type === "weight" ? `몸무게 ${recordDetail(r)}` : recordDetail(r);
   const memo = r.memo ? ` "${r.memo}"` : "";
   return `${r.local_date} ${r.local_time} [${r.baby_name}] ${detail}${memo} (id: ${r.id})`;
 }
 
-export function describeSummary(s: DaySummary): string {
+/** A day's totals; with `type`, only that kind of record. */
+export function describeSummary(s: DaySummary, type?: RecordType): string {
+  const weight = s.weight_g != null ? `몸무게 ${kg(s.weight_g)}` : "";
+  if (type === "weight") return `${s.date}: ${weight || "몸무게 기록 없음"}`;
+  const diaper = `기저귀 ${s.diapers}회 (소변 ${s.wet}, 대변 ${s.dirty})`;
+  if (type === "diaper") return `${s.date}: ${diaper}`;
   const feed: string[] = [`수유 ${s.feedings}회`];
   if (s.formula_ml) feed.push(`분유 ${s.formula_ml}ml${s.formula_cost ? ` (${won(s.formula_cost)})` : ""}`);
   if (s.pumped_ml) feed.push(`유축 ${s.pumped_ml}ml`);
   if (s.breast_min) feed.push(`직수 ${s.breast_min}분`);
-  return `${s.date}: ${feed.join(", ")} / 기저귀 ${s.diapers}회 (소변 ${s.wet}, 대변 ${s.dirty})`;
+  if (type === "feeding") return `${s.date}: ${feed.join(", ")}`;
+  return `${s.date}: ${feed.join(", ")} / ${diaper}${weight ? ` / ${weight}` : ""}`;
+}
+
+/** 6240 (g) → "6.24kg", 6200 → "6.2kg". */
+export function kg(grams: number): string {
+  return `${(grams / 1000).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}kg`;
+}
+
+/** A weight change in grams: "+140g", "-30g", "±0g"; "+1.2kg" from a kilo on. */
+export function gramsDelta(g: number): string {
+  const sign = g > 0 ? "+" : g < 0 ? "-" : "±";
+  const a = Math.abs(g);
+  return a >= 1000 ? `${sign}${kg(a)}` : `${sign}${a.toLocaleString("ko-KR")}g`;
 }
 
 /** 1234 → "1,234원". */

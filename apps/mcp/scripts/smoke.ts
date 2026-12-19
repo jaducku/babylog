@@ -149,10 +149,25 @@ await call("edit_record", { id: first.id, amount_ml: 140 });
 await call("log_diaper", { kind: "wet", at: "2099-01-01T00:00:00Z" });
 await call("manage_family", { action: "invite" });
 
-// formula master data: products, cans with expiry, open / finish, feeding picks the product
 const assert = (cond: unknown, msg: string) => {
   if (!cond) throw new Error(`smoke: ${msg}`);
 };
+
+// weight: logged in kg, stored in grams, told against the previous weighing
+const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+await call("log_weight", { weight_kg: 4.1, at: `${yesterday}T10:00` });
+const w2 = await call("log_weight", { weight_kg: 4.24 });
+assert(!w2.isError && text(w2).includes("4.24kg") && text(w2).includes("+140g"), "log_weight reports the change since the last weighing");
+const wId = (w2.structuredContent as { record: { id: string } }).record.id;
+const wEdit = await call("edit_record", { id: wId, weight_kg: 4.25 });
+assert((wEdit.structuredContent as { record: { weight_g: number } }).record.weight_g === 4250, "edit_record changes a weight");
+assert((await call("edit_record", { id: wId, kind: "wet" })).isError, "a weight record has no kind");
+assert((await call("log_weight", { weight_kg: 0.1 })).isError, "an impossible weight is refused");
+const wRecs = await call("get_records", { type: "weight", days: 2 });
+assert((wRecs.structuredContent as { records: { type: string }[] }).records.every((r) => r.type === "weight"), "get_records(type=weight) lists only weighings");
+assert(text(await call("show_baby_log", {})).includes("최근 몸무게"), "the dashboard tells the latest weight");
+
+// formula master data: products, cans with expiry, open / finish, feeding picks the product
 type Inv = { products: { id: string; name: string; stock: number; opened: { id: string; expires_on: string } | null; cans: { id: string; expires_on: string }[] }[]; alerts: { kind: string }[] };
 const soon = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
 await call("manage_formula", { action: "add_product", name: "앱솔루트 명작 2단계", count: 2, expires_on: "2027-06-30" });

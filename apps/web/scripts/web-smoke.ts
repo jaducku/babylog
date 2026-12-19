@@ -106,9 +106,14 @@ check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0
 check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "held-back elements are shown once the page script has run");
+check((await text(page)).includes("4.25kg") && (await page.locator("[data-weight] circle").count()) >= 2, "report draws the weight line");
+await page.locator("[data-weight]").scrollIntoViewIfNeeded();
+await page.waitForFunction(() => [...document.querySelectorAll("[data-weight] circle")].every((e) => getComputedStyle(e).opacity === "1"));
+check(true, "weight points are shown once scrolled into view");
 const csv = await page.request.get(`${BASE}/app/export.csv`);
 const csvText = await csv.text();
 check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
+check(csvText.includes("몸무게,") && csvText.includes(",4.25,"), "CSV export has the weights");
 const anon = await (await fetch(`${BASE}/app/export.csv`, { redirect: "manual" })).status;
 check(anon === 302, "CSV export needs a session");
 

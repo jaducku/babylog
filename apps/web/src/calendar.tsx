@@ -1,11 +1,11 @@
-import { ChevronLeft, ChevronRight, Droplets, Milk, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, Droplets, Milk, UserRound, Weight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@babylog/ui/components/table";
 import { cn } from "@babylog/ui/utils";
-import { COLOR, DIAPER, FEED, SIDE, TEXTURE, recordDetail, won } from "@babylog/core/format";
-import type { DaySummary, RecordRow } from "@babylog/core/repo";
+import { COLOR, DIAPER, FEED, SIDE, TEXTURE, kg, recordDetail, won } from "@babylog/core/format";
+import { emptySummary, TYPE_NAME, type DaySummary, type RecordRow } from "@babylog/core/repo";
 import { StackList } from "@babylog/web-kit/layout";
 
 // ---------------------------------------------------------------- dates ("YYYY-MM-DD", "YYYY-MM")
@@ -27,9 +27,7 @@ export function shiftMonth(month: string, n: number): string {
 
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
-export const emptyDay = (date: string): DaySummary => ({
-  date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0,
-});
+export const emptyDay = emptySummary;
 
 // ---------------------------------------------------------------- month calendar
 
@@ -128,9 +126,13 @@ function DayCell({ date, todayStr, selected, sum, href }: { date: string; todayS
   const isToday = date === todayStr;
   const isSel = date === selected;
   const sunday = weekday(date) === 0;
-  const counts = sum && sum.feedings + sum.diapers > 0;
+  const counts = sum && (sum.feedings + sum.diapers > 0 || sum.weight_g != null);
   const label = `${Number(date.slice(5, 7))}월 ${day}일${isToday ? " 오늘" : ""}${
-    counts ? `, 수유 ${sum.feedings}회, 기저귀 ${sum.diapers}회` : future ? "" : ", 기록 없음"
+    counts
+      ? `, 수유 ${sum.feedings}회, 기저귀 ${sum.diapers}회${sum.weight_g != null ? `, 몸무게 ${kg(sum.weight_g)}` : ""}`
+      : future
+        ? ""
+        : ", 기록 없음"
   }`;
 
   const body = (
@@ -158,6 +160,11 @@ function DayCell({ date, todayStr, selected, sum, href }: { date: string; todayS
             <span className="inline-flex items-center justify-center gap-0.5">
               <Droplets aria-hidden="true" className="text-chart-2 size-3 shrink-0 sm:size-3.5" />
               {sum.diapers}
+            </span>
+          )}
+          {sum.weight_g != null && (
+            <span className="inline-flex items-center justify-center">
+              <Weight aria-hidden="true" className="text-chart-3 size-3 shrink-0 sm:size-3.5" />
             </span>
           )}
         </span>
@@ -202,6 +209,15 @@ export function DayTotals({ sum }: { sum: DaySummary }) {
     <div className="grid grid-cols-2 gap-2">
       <Box icon={<Milk className="text-brand size-4" />} label="수유" value={`${sum.feedings}회`} facts={feed} extra={sum.formula_cost ? `분유 비용 ${won(sum.formula_cost)}` : undefined} />
       <Box icon={<Droplets className="text-chart-2 size-4" />} label="기저귀" value={`${sum.diapers}회`} facts={[`소변 ${sum.wet} · 대변 ${sum.dirty}`]} />
+      {sum.weight_g != null && (
+        <div className="bg-muted/50 col-span-2 flex items-center gap-2 rounded-lg border px-3 py-2.5">
+          <span className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+            <Weight className="text-chart-3 size-4" />
+            몸무게
+          </span>
+          <span className="ml-auto text-base font-semibold tabular-nums">{kg(sum.weight_g)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -241,6 +257,7 @@ export function recordParts(r: RecordRow): { label: string; figure?: string; fac
     if (r.formula_cost_won != null) facts.push(won(r.formula_cost_won));
     return { label: FEED[r.feed_kind ?? ""] ?? "수유", figure, facts };
   }
+  if (r.type === "weight") return { label: "몸무게", figure: r.weight_g != null ? kg(r.weight_g) : undefined, facts: [] };
   const facts: string[] = [];
   if (r.stool_color) facts.push(COLOR[r.stool_color] ?? r.stool_color);
   if (r.stool_texture) facts.push(TEXTURE[r.stool_texture] ?? r.stool_texture);
@@ -248,6 +265,13 @@ export function recordParts(r: RecordRow): { label: string; figure?: string; fac
 }
 
 function TypeIcon({ r, className }: { r: RecordRow; className?: string }) {
+  if (r.type === "weight") {
+    return (
+      <span className={cn("bg-chart-3/10 text-chart-3 flex size-8 shrink-0 items-center justify-center rounded-full", className)}>
+        <Weight className="size-4" />
+      </span>
+    );
+  }
   return r.type === "feeding" ? (
     <span className={cn("bg-brand/10 text-brand flex size-8 shrink-0 items-center justify-center rounded-full", className)}>
       <Milk className="size-4" />
@@ -309,8 +333,8 @@ export function DayRecords({ records, showAuthor }: { records: RecordRow[]; show
               <TableCell className="font-medium tabular-nums">{r.local_time}</TableCell>
               <TableCell>
                 <Badge variant="secondary" className="gap-1">
-                  {r.type === "feeding" ? <Milk className="text-brand" /> : <Droplets className="text-chart-2" />}
-                  {r.type === "feeding" ? "수유" : "기저귀"}
+                  {r.type === "feeding" ? <Milk className="text-brand" /> : r.type === "weight" ? <Weight className="text-chart-3" /> : <Droplets className="text-chart-2" />}
+                  {TYPE_NAME[r.type]}
                 </Badge>
               </TableCell>
               <TableCell className="tabular-nums">{recordDetail(r)}</TableCell>

@@ -23,7 +23,9 @@ import {
   lastRecords,
   listMembers,
   listRecords,
+  listWeights,
   today,
+  TYPE_NAME,
   type FamilyContext,
 } from "@babylog/core/repo";
 import { brandUrl } from "@babylog/web-kit/assets";
@@ -106,7 +108,7 @@ portal.get("/", (req, res) => {
           <Feature icon={<Droplets />} title="기저귀" text="소변·대변, 변 색과 상태를 함께." />
           <Feature icon={<Users />} title="가족 공유" text="초대 코드 하나로 배우자·조부모와 같은 기록을." />
           <Feature icon={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
-          <Feature icon={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력, CSV 내려받기 (보기 전용)." />
+          <Feature icon={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력과 몸무게 변화, CSV 내려받기 (보기 전용)." />
           <Feature icon={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
         </div>
       </section>
@@ -299,11 +301,12 @@ portal.get("/app", async (req, res) => {
 async function report(req: Request, ctx: FamilyContext) {
   const todayStr = await today(ctx.timezone);
   const q = reportQuery(req.query, ctx.babies, todayStr);
-  const [records, last, members, monthRecords] = await Promise.all([
+  const [records, last, members, monthRecords, weights] = await Promise.all([
     listRecords(ctx, { babyId: q.baby.id, from: q.from, days: q.days, limit: 10000 }),
     lastRecords(ctx, q.baby.id),
     listMembers(ctx),
     listRecords(ctx, { babyId: q.baby.id, from: `${q.month}-01`, days: daysInMonth(q.month), limit: 10000 }),
+    listWeights(ctx, q.baby.id),
   ]);
   const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: ctx.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     .format(new Date())
@@ -317,6 +320,7 @@ async function report(req: Request, ctx: FamilyContext) {
       nowMin={h! * 60 + m!}
       records={records}
       monthRecords={monthRecords}
+      weights={weights}
       last={last}
       members={members}
       email={req.session!.email ?? ""}
@@ -330,13 +334,13 @@ portal.get("/app/export.csv", async (req, res) => {
   if (!ctx) return void res.redirect("/app");
   const baby = ctx.babies.find((b) => b.id === req.query.baby) ?? ctx.babies[0];
   const rows = baby ? await exportRecords(ctx, baby.id) : [];
-  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "분유 비용(원)", "기저귀", "변 색", "변 상태", "메모", "기록한 사람"];
+  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "분유 비용(원)", "기저귀", "변 색", "변 상태", "몸무게(kg)", "메모", "기록한 사람"];
   const lines = rows.map((r) =>
     [
       r.local_date,
       r.local_time,
       r.baby_name,
-      r.type === "feeding" ? "수유" : "기저귀",
+      TYPE_NAME[r.type],
       r.feed_kind ? FEED[r.feed_kind] : "",
       r.formula_name ?? "",
       r.side ? SIDE[r.side] : "",
@@ -346,6 +350,7 @@ portal.get("/app/export.csv", async (req, res) => {
       r.diaper_kind ? DIAPER[r.diaper_kind] : "",
       r.stool_color ? (COLOR[r.stool_color] ?? r.stool_color) : "",
       r.stool_texture ? (TEXTURE[r.stool_texture] ?? r.stool_texture) : "",
+      r.weight_g != null ? r.weight_g / 1000 : "",
       r.memo ?? "",
       r.created_by_name ?? "",
     ].map(csvCell),
