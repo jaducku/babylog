@@ -1,0 +1,26 @@
+{
+  "name": "babylog",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@10.9.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "tools/*"
+  ],
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "check": "turbo run typecheck check:catalog",
+    "dev": "turbo run dev --filter=@babylog/server --filter=@babylog/operator",
+    "build:kc-css": "turbo run build:css --filter=@babylog/keycloak",
+    "brand": "npm run make -w @babylog/brand"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.17",
+    "typescript": "^7.1.2"
+  }
+}
