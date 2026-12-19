@@ -178,6 +178,7 @@ function DayCell({ date, todayStr, selected, sum, href }: { date: string; todayS
       aria-label={label}
       aria-current={isSel ? "date" : undefined}
       data-cal-link="day"
+      data-cal-date={date}
       className={cn(
         cls,
         "group hover:bg-muted/60 active:bg-muted aria-[current=date]:bg-muted transition-[background-color,scale] duration-150 active:scale-95",
@@ -322,90 +323,3 @@ export function DayRecords({ records, showAuthor }: { records: RecordRow[]; show
     </>
   );
 }
-
-// ---------------------------------------------------------------- page script (/static/report.js)
-
-/**
- * Page script of the report (served as /static/report.js).
- *
- * Elapsed times (time[data-ago], e.g. 마지막 수유) count on in the browser from the
- * record's timestamp, once a minute and when the tab comes back, with no request
- * to the server. Same wording as ago() in @babylog/core/format.
- *
- * Calendar: Without it every
- * link is a plain page load; with it a tapped day or month is fetched and only the
- * calendar block is swapped, inside a view transition where the browser has one:
- * the day card slides up, the month grid slides toward the month chosen. The
- * tapped day is marked at once and a bar shows on the day card while it loads.
- */
-export const REPORT_JS = `(() => {
-  function ago(iso) {
-    const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-    if (min < 1) return "방금";
-    if (min < 60) return min + "분 전";
-    const h = Math.floor(min / 60), m = min % 60;
-    if (h < 24) return m ? h + "시간 " + m + "분 전" : h + "시간 전";
-    return Math.floor(h / 24) + "일 전";
-  }
-  function tick() {
-    document.querySelectorAll("time[data-ago]").forEach((t) => {
-      const text = ago(t.dateTime);
-      if (t.textContent !== text) t.textContent = text;
-    });
-  }
-  tick();
-  setInterval(tick, 30000);
-  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && tick());
-
-  const ROOT = "[data-cal-root]";
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  let ctrl;
-
-  async function go(url, { push, link } = {}) {
-    const root = document.querySelector(ROOT);
-    if (!root) return location.assign(url);
-    ctrl?.abort();
-    ctrl = new AbortController();
-    const kind = link?.dataset.calLink ?? "day";
-    if (kind === "day") {
-      root.querySelectorAll("[data-cal-link=day][aria-current]").forEach((a) => a.removeAttribute("aria-current"));
-      link?.setAttribute("aria-current", "date");
-    }
-    const busy = setTimeout(() => root.setAttribute("aria-busy", "true"), 120);
-    try {
-      const res = await fetch(url, { signal: ctrl.signal, headers: { accept: "text/html" } });
-      if (!res.ok || res.redirected) throw new Error("reload");
-      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-      const next = doc.querySelector(ROOT);
-      if (!next) throw new Error("reload");
-      clearTimeout(busy);
-      if (push) history.pushState(null, "", url.split("#")[0]);
-      const swap = () => root.replaceWith(next);
-      document.documentElement.dataset.calNav = kind;
-      if (document.startViewTransition && !reduce.matches) {
-        await document.startViewTransition(swap).finished.catch(() => {});
-      } else {
-        swap();
-        if (!reduce.matches) next.querySelector("[data-cal-day]")?.classList.add("cal-day-in");
-      }
-      delete document.documentElement.dataset.calNav;
-      if (kind === "day") {
-        const card = next.querySelector("[data-cal-day]");
-        const top = card?.getBoundingClientRect().top ?? 0;
-        // Bring the day's card into view when it starts below the fold (phones), keeping the calendar's lower rows above it.
-        if (top > innerHeight - 96) scrollBy({ top: top - innerHeight * 0.4, behavior: reduce.matches ? "auto" : "smooth" });
-      }
-    } catch (e) {
-      clearTimeout(busy);
-      if (e?.name !== "AbortError") location.assign(url);
-    }
-  }
-
-  document.addEventListener("click", (e) => {
-    const a = e.target.closest?.("a[data-cal-link]");
-    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    go(a.href, { push: true, link: a });
-  });
-  addEventListener("popstate", () => document.querySelector(ROOT) && go(location.href));
-})();`;

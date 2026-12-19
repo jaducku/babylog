@@ -4,7 +4,7 @@
 @source "../../../packages/ui/src";
 @import "@babylog/ui/theme.css";
 
-/* ---------------------------------------------------------------- report calendar (see REPORT_JS in calendar.tsx) */
+/* ---------------------------------------------------------------- report calendar (see client/report.ts) */
 
 /* Loading: a sliding bar on top of the day card and its body dimmed, shown only if the fetch takes a moment. */
 [data-cal-progress] {
@@ -67,4 +67,23 @@
 @media (prefers-reduced-motion: reduce) {
   [data-cal-root][aria-busy="true"] [data-cal-progress] { animation: none; background: var(--primary); }
   .cal-day-in { animation: none; }
+}
+
+/* ---------------------------------------------------------------- report motion (client/report.ts) */
+
+/* Track marks scale from their own centre. */
+[data-pop] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* Held back until the page script plays them in (client/motion-on.ts sets and clears the class). */
+.motion-on [data-pop],
+.motion-on [data-rise] {
+  opacity: 0;
+}
+/* The chosen day's row in the rhythm chart lights up under the pointer along with its marks. */
+a[data-rhythm-row]:hover svg,
+a[data-rhythm-row]:focus-visible svg {
+  outline: 1.5px solid var(--ring);
+  outline-offset: 1px;
 }
