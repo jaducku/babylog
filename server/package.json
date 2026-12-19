@@ -9,7 +9,7 @@
   "scripts": {
     "build": "npm run build:ui && npm run build:css && npm run build:server",
     "build:css": "tailwindcss -i src/web/site.css -o dist/web/site.css --minify",
-    "build:kc-css": "tailwindcss -i src/kc/login.css -o ../keycloak/theme/baby-log/login/resources/css/login.css --minify",
+    "build:kc-css": "tailwindcss -i src/kc/login.css -o ../keycloak/theme/baby-log/login/resources/css/login.css --minify && node scripts/kc-css-hash.mjs",
     "build:ui": "vite build",
     "build:server": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json --noEmit",

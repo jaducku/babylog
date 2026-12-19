@@ -32,7 +32,7 @@ import {
   type FamilyContext,
 } from "../repo.js";
 import { ColumnChart, HALF } from "./charts.js";
-import { CopyField, LinkTabs, Page, PageHeader, send, Stat } from "./layout.js";
+import { CopyField, LinkTabs, Page, PageHeader, send, Stat, THEME_COOKIE } from "./layout.js";
 
 /** The user portal: service intro, connector guide, and a view-only report of the user's own family. */
 export const portal = Router();
@@ -40,6 +40,25 @@ export const portal = Router();
 const connectorUrl = () => config.resourceUrl;
 
 // ---------------------------------------------------------------- public pages
+
+/** Remember light / dark for the site (portal and console), then go back to the page it was chosen on. */
+portal.get("/theme", (req, res) => {
+  const mode = req.query.mode === "dark" ? "dark" : "light";
+  res.cookie(THEME_COOKIE, mode, {
+    maxAge: 365 * 86_400_000,
+    sameSite: "lax",
+    secure: config.publicUrl.startsWith("https:"),
+    path: "/",
+  });
+  let back = "/";
+  try {
+    const ref = new URL(req.get("referer") ?? "");
+    if (ref.origin === new URL(config.publicUrl).origin && ref.pathname !== "/theme") back = ref.pathname + ref.search;
+  } catch {
+    // no or foreign referer: home
+  }
+  res.set("Cache-Control", "no-store").redirect(303, back);
+});
 
 portal.get("/", (req, res) => {
   const s = req.session;

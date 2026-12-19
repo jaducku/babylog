@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Response } from "express";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Moon, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../components/ui/button.js";
@@ -35,8 +35,38 @@ export interface PageProps {
   children: ReactNode;
 }
 
+export const THEME_COOKIE = "theme";
+
+/** The colour scheme the person chose on the site ("light" / "dark"), or null to follow the OS. */
+export function chosenTheme(cookieHeader: string | undefined): "light" | "dark" | null {
+  const m = /(?:^|;\s*)theme=(light|dark)(?:;|$)/.exec(cookieHeader ?? "");
+  return (m?.[1] as "light" | "dark" | undefined) ?? null;
+}
+
 export function send(res: Response, page: ReactNode, status = 200) {
-  res.status(status).type("html").send("<!doctype html>" + renderToStaticMarkup(page));
+  let html = renderToStaticMarkup(page);
+  // Rendered on the server so the chosen theme applies before first paint, with no script.
+  const theme = chosenTheme(res.req.headers.cookie);
+  if (theme) html = html.replace("<html ", `<html data-theme="${theme}" `);
+  res.status(status).type("html").send("<!doctype html>" + html);
+}
+
+/** Switch light/dark. Both links are rendered; CSS shows the one that switches away from what is on screen. */
+function ThemeToggle() {
+  return (
+    <>
+      <Button asChild variant="ghost" size="icon-lg" className="dark:hidden">
+        <a href="/theme?mode=dark" aria-label="다크 모드" title="다크 모드">
+          <Moon className="size-5" />
+        </a>
+      </Button>
+      <Button asChild variant="ghost" size="icon-lg" className="hidden dark:inline-flex">
+        <a href="/theme?mode=light" aria-label="라이트 모드" title="라이트 모드">
+          <Sun className="size-5" />
+        </a>
+      </Button>
+    </>
+  );
 }
 
 export function container(area: PageProps["area"]) {
@@ -66,6 +96,7 @@ export function Page({ title, session, area = "site", nav, children }: PageProps
               {area === "admin" && <span className="text-muted-foreground font-normal">운영</span>}
             </a>
             <nav className="flex items-center gap-1">
+              <ThemeToggle />
               {session?.admin && area !== "admin" && (
                 <Button asChild variant="ghost" size="sm">
                   <a href="/admin">운영 콘솔</a>

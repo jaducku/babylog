@@ -45,7 +45,7 @@ check((await text(page)).includes("회원가입"), "landing page offers sign-up"
 check((await text(page)).includes(`${BASE}/mcp`), "landing page shows the connector URL");
 await page.click("a[href='/signup']");
 await page.waitForSelector("#kc-register-form");
-check(await page.locator("link[href$='/css/login.css']").count(), "Keycloak serves the baby-log login theme");
+check(await page.locator("link[href*='/css/login.']").count(), "Keycloak serves the baby-log login theme");
 check(!(await page.locator("#lastName").count()), "sign-up asks for one name field");
 await page.fill("#email", email);
 await page.fill("#password", password);
@@ -124,6 +124,18 @@ for (const path of ["/", "/connect", "/app", "/admin", "/admin/tools", "/admin/c
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
 }
+
+// dark mode toggle: chosen on the site, remembered in a cookie, rendered by the server
+await page.goto(`${BASE}/connect`);
+await page.click("a[aria-label='다크 모드']");
+await page.waitForURL(`${BASE}/connect`);
+check((await page.getAttribute("html", "data-theme")) === "dark", "dark mode toggle switches the page to dark and returns to it");
+check(await page.locator("a[aria-label='라이트 모드']").isVisible(), "dark page offers the light mode toggle");
+await page.goto(`${BASE}/admin`);
+check((await page.getAttribute("html", "data-theme")) === "dark", "chosen theme applies across the site");
+await page.click("a[aria-label='라이트 모드']");
+check((await page.getAttribute("html", "data-theme")) === "light", "light mode toggle switches back");
+await page.context().clearCookies({ name: "theme" });
 await page.setViewportSize({ width: 1280, height: 720 });
 
 for (const [name, path] of [["landing", "/"], ["report", "/app"], ["admin", "/admin"], ["calls", "/admin/calls"]] as const) {

@@ -65,19 +65,22 @@ MCP 도구 (모델이 쓰는 것):
 
 ## 화면 디자인
 
-세 화면 모두 shadcn/ui 컴포넌트와 zinc 테마를 쓴다. 테마 토큰(라이트/다크)은 `server/src/components/theme.css` 하나에 있다.
+세 화면 모두 shadcn/ui 컴포넌트를 쓰고, 브랜드 색은 코랄(Rausch `#ff385c`, 채운 버튼은 흰 글자 대비 4.5:1을 위해 한 단계 짙은
+`#de1d4b` / 다크 `#e61e4d`)과 따뜻한 무채색(`#222`·`#6a6a6a`·`#f7f7f7`)이다. 테마 토큰(라이트/다크)은
+`server/src/components/theme.css` 하나에 있다. 차트 계열은 코랄·파랑·청록 순서.
 
 | 화면 | 구현 | 스타일 빌드 |
 |---|---|---|
 | MCP App (`server/ui`) | React + shadcn 컴포넌트(`server/src/components/ui`), Radix | Vite + `@tailwindcss/vite`, 단일 HTML |
 | 포털·운영 콘솔 (`server/src/web/*.tsx`) | 같은 컴포넌트를 서버에서 `renderToStaticMarkup`으로 그린다(클라이언트 React 없음, CSP `script-src 'self'`) | `npm run build:css` → `dist/web/site.css` |
-| Keycloak 로그인 (`keycloak/theme/baby-log/login`) | FreeMarker 템플릿(부모 테마 `base`), 클래스는 `server/src/kc/login.css` | `npm run build:kc-css` → 테마의 `resources/css/login.css`(커밋한다) |
+| Keycloak 로그인 (`keycloak/theme/baby-log/login`) | FreeMarker 템플릿(부모 테마 `base`), 클래스는 `server/src/kc/login.css` | `npm run build:kc-css` → 테마의 `resources/css/login.<해시>.css`와 `theme.properties`(커밋한다. 파일 이름이 바뀌어야 브라우저가 새 CSS를 받는다) |
 
 브랜드(베이비로그) 이미지는 `brand/source.png`에서 `python3 brand/make-assets.py`로 만든다(Pillow, numpy 필요). 결과는
 `server/public/brand`(포털 헤더·파비콘·MCP 서버 아이콘), Keycloak 테마 `resources/img`, `server/ui/src/mark.png`(MCP App)에 커밋한다.
 
-shadcn 컴포넌트는 레지스트리 없이 `server/src/components/ui`에 직접 둔다. 다크 모드는 MCP 호스트의 `data-theme` 또는
-브라우저의 `prefers-color-scheme`을 따른다. 테마 CSS를 바꾸면 `npm run build:kc-css`로 로그인 테마 CSS도 다시 만들어
+shadcn 컴포넌트는 레지스트리 없이 `server/src/components/ui`에 직접 둔다. 다크 모드: MCP App은 호스트(Claude)의 `data-theme`,
+포털·콘솔은 머리글의 달/해 버튼으로 고른 값(쿠키 `theme`, 서버가 `<html data-theme>`로 렌더링해 깜빡임 없음), 고르지 않았으면
+`prefers-color-scheme`을 따른다. Keycloak 로그인은 기기 설정을 따른다. 테마 CSS를 바꾸면 `npm run build:kc-css`로 로그인 테마 CSS도 다시 만들어
 커밋한다(CI가 확인한다). 로그인 테마는 kc-sync가 렐름 `loginTheme`으로 지정하고, 계정 콘솔은 기본 테마를 쓴다.
 
 ## 로컬 개발
