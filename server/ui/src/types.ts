@@ -87,12 +87,14 @@ export interface FormulaCan {
 export interface FormulaProduct {
   id: string;
   name: string;
+  catalog_code: string | null;
   use_within_days: number;
   memo: string | null;
   price_won: number | null;
   can_grams: number | null;
   serving_g: number | null;
   serving_ml: number | null;
+  serving_basis: "water" | "finished" | null;
   current_price: number | null;
   cost_per_100ml: number | null;
   last_used_at: string | null;
@@ -115,4 +117,28 @@ export interface FormulaView {
   today: string;
   products: FormulaProduct[];
   alerts: FormulaAlert[];
+  /** manage_formula(catalog) search results, when the screen was opened by a search. */
+  catalog?: CatalogItem[];
+}
+
+/** An entry of the global formula catalog (products sold in Korea). */
+export interface CatalogItem {
+  id: string;
+  code: string;
+  market: "kr" | "import";
+  maker: string;
+  brand: string;
+  name: string;
+  stage: string | null;
+  age_from_months: number | null;
+  age_to_months: number | null;
+  form: "powder" | "stick" | "liquid";
+  can_grams: number | null;
+  serving_g: number | null;
+  serving_ml: number | null;
+  serving_basis: "water" | "finished" | null;
+  use_within_days: number | null;
+  origin_country: string | null;
+  tags: string[];
+  discontinued: boolean;
 }

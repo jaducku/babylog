@@ -8,6 +8,7 @@ import { type CallAudit, logError } from "./audit.js";
 import type { User } from "./auth.js";
 import { config } from "./config.js";
 import { ago, describeRecord, describeSummary } from "./format.js";
+import * as catalog from "./catalog.js";
 import * as formula from "./formula.js";
 import * as repo from "./repo.js";
 import { brandUrl } from "./web/assets.js";
@@ -60,7 +61,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   };
 }
 
-export function createMcpServer(user: User, audit: CallAudit | null = null): McpServer {
+export function createMcpServer(user: User, audit: CallAudit | null = null, opts: { admin?: boolean } = {}): McpServer {
   /** Run a handler, turning domain errors into tool errors the model can read, and audit the outcome. */
   function guard<A>(fn: (args: A) => Promise<CallToolResult>) {
     return async (args: A): Promise<CallToolResult> => {
@@ -97,6 +98,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
         "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
         "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
+        "등록할 때는 먼저 manage_formula(catalog)로 국내 판매 분유 목록에서 찾아 그 code 로 등록한다. " +
         `긴 기간 그래프·표나 CSV 내려받기는 웹 리포트(${config.publicUrl}/app, 같은 계정으로 로그인)를 안내한다.`,
     },
   );
@@ -306,11 +308,18 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
 
   // ------------------------------------------------------------ formula
   const pricedText = (n: number) => (n ? ` 비용이 없던 지난 수유 ${n}건에 비용을 계산해 넣었습니다.` : "");
-  const pricing = (a: { price?: number | null; can_grams?: number | null; serving_g?: number | null; serving_ml?: number | null }) => ({
+  const pricing = (a: {
+    price?: number | null;
+    can_grams?: number | null;
+    serving_g?: number | null;
+    serving_ml?: number | null;
+    serving_basis?: "water" | "finished" | null;
+  }) => ({
     priceWon: a.price,
     canGrams: a.can_grams,
     servingG: a.serving_g,
     servingMl: a.serving_ml,
+    servingBasis: a.serving_basis,
   });
   registerAppTool(
     server,
@@ -320,27 +329,33 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       description:
         "분유 제품과 통(재고·유통기한)을 관리하고 분유 화면을 연다. " +
         "list=제품별 새 통 개수, 사용 중인 통, 유통기한 임박 알림 보기. " +
-        "add_product=제품 등록(name, 개봉 후 사용 일수 use_within_days 기본 28, count·expires_on 을 주면 통도 함께 추가). " +
+        "catalog=국내 판매 분유 목록 찾기(query: 제품·브랜드·단계·별칭, 예 '명작 2단계', '독일 압타밀 1'). " +
+        "add_product=제품 등록: 먼저 catalog 로 찾아 catalog 에 그 code 를 주면 이름·용량·조유 기준·개봉 후 사용 일수가 채워진다. " +
+        "목록에 없으면 name(개봉 후 사용 일수 use_within_days 기본 28)으로 직접 등록. count·expires_on 을 주면 통도 함께 추가. " +
         "비용: 제품의 용량 can_grams·조유 기준 serving_g/serving_ml 과 통 가격 price(add_cans·update_can, " +
         "update_product 는 가격 없는 통의 기본값)가 있으면 분유 수유마다 그날 쓰던 통 가격으로 비용을 기록한다. " +
-        "update_product / remove_product=제품 수정·목록에서 빼기(product). " +
+        "update_product / remove_product=제품 수정·목록에서 빼기(product). update_product 에 catalog 를 주면 목록 제품과 연결하고 값을 채운다. " +
         "add_cans=통 추가(product, count, 통마다 유통기한 expires_on; 유통기한이 다르면 나눠서 호출). " +
         "open_can=새 통 개봉(product 면 유통기한이 가장 이른 통, 또는 can_id; 쓰던 통은 다 쓴 것으로 처리). " +
         "finish_can=사용 중인 통을 다 씀(product 또는 can_id). update_can=통의 유통기한·개봉일 고치기(can_id). " +
         "remove_can=잘못 넣은 통 삭제(can_id). 날짜는 가족 시간대 기준이며 on 을 생략하면 오늘.",
       inputSchema: z.object({
         action: z.enum([
-          "list", "add_product", "update_product", "remove_product",
+          "list", "catalog", "add_product", "update_product", "remove_product",
           "add_cans", "open_can", "finish_can", "update_can", "remove_can",
         ]),
         product: z.string().optional().describe("분유 이름 또는 id"),
+        query: z.string().max(100).optional().describe("분유 목록 검색어 (catalog)"),
+        catalog: z.string().max(100).optional().describe("분유 목록 제품 code (catalog 결과). add_product, update_product"),
         name: z.string().min(1).max(60).optional().describe("제품 이름 (add_product, update_product)"),
         use_within_days: z.number().int().min(1).max(365).optional().describe("개봉 후 사용 일수"),
         memo: z.string().max(200).nullable().optional(),
         price: z.number().int().min(0).max(10_000_000).nullable().optional().describe("1통 가격(원)"),
         can_grams: z.number().int().min(1).max(100_000).nullable().optional().describe("용량: 1통 분유 무게(g)"),
         serving_g: z.number().positive().max(1000).nullable().optional().describe("조유 기준: 분유 몇 g에 (예: 스푼 1개 4.3g)"),
-        serving_ml: z.number().int().min(1).max(1000).nullable().optional().describe("조유 기준: 물 몇 ml (예: 30ml)"),
+        serving_ml: z.number().int().min(1).max(1000).nullable().optional().describe("조유 기준: 물 몇 ml (예: 30ml), 또는 완성량 ml"),
+        serving_basis: z.enum(["water", "finished"]).nullable().optional()
+          .describe("serving_ml 이 물 양이면 water, 완성량이면 finished('1스푼으로 40ml'). catalog 로 등록하면 채워진다"),
         count: z.number().int().min(1).max(24).optional().describe("추가할 통 개수. 기본 1"),
         expires_on: dateSchema.nullable().optional().describe("통의 유통기한 YYYY-MM-DD"),
         opened_on: dateSchema.optional().describe("개봉일 고치기 (update_can)"),
@@ -356,9 +371,25 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       switch (a.action) {
         case "list":
           break;
+        case "catalog": {
+          const hits = await catalog.searchCatalog(a.query ?? "", 30);
+          const text = hits.length
+            ? `분유 목록 '${a.query ?? ""}' 검색 결과 ${hits.length}개${hits.length === 30 ? "(더 있으면 검색어를 좁히세요)" : ""}:\n` +
+              hits.map((h) => `- ${catalog.describeCatalog(h)}`).join("\n")
+            : `분유 목록에서 '${a.query ?? ""}'을(를) 찾지 못했습니다. 다른 이름으로 찾거나 name 으로 직접 등록하세요.`;
+          const inv = await formula.inventory(ctx);
+          return ok(text, { view: "formula", message: null, ...inv, catalog: hits });
+        }
         case "add_product": {
-          if (!a.name) throw new repo.UserError("MISSING_ARG", "name(분유 이름)이 필요합니다.");
-          const p = await formula.addProduct(ctx, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo ?? undefined, ...pricing(a) });
+          if (!a.name && !a.catalog) throw new repo.UserError("MISSING_ARG", "catalog(분유 목록 code) 또는 name(분유 이름)이 필요합니다.");
+          const picked = a.catalog ? await catalog.resolveCatalog(a.catalog) : undefined;
+          const p = await formula.addProduct(ctx, {
+            name: a.name,
+            catalog: picked,
+            useWithinDays: a.use_within_days,
+            memo: a.memo ?? undefined,
+            ...pricing(a),
+          });
           const n = a.count ?? (a.expires_on ? 1 : 0);
           if (n) await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined, a.price ?? undefined);
           message = `분유 '${p.name}'을(를) 등록했습니다${n ? ` (새 통 ${n}개${a.expires_on ? `, 유통기한 ${a.expires_on}` : ""})` : ""}.`;
@@ -366,7 +397,14 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         }
         case "update_product": {
           const p = await formula.findProduct(ctx, a.product);
-          const row = await formula.updateProduct(ctx, p.id, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo, ...pricing(a) });
+          const picked = a.catalog ? await catalog.resolveCatalog(a.catalog) : undefined;
+          const row = await formula.updateProduct(ctx, p.id, {
+            name: a.name,
+            catalog: picked,
+            useWithinDays: a.use_within_days,
+            memo: a.memo,
+            ...pricing(a),
+          });
           message = `분유 '${row.name}'을(를) 수정했습니다.${pricedText(row.priced)}`;
           break;
         }
@@ -411,6 +449,103 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       return ok(message ? `${message}\n\n${text}` : text, { view: "formula", message, ...inv });
     }),
   );
+
+  // ------------------------------------------------------------ formula catalog (operators)
+  if (opts.admin) {
+    const item = z.object({
+      code: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(80)
+        .describe("고유키: 소문자·숫자·하이픈 {제조사}-{라인}-{단계}-{형태}-{용량}, 예 maeil-myungjak2fl-2-powder-800, aptamil-de-pronutra-1-powder-800"),
+      market: z.enum(["kr", "import"]).optional().describe("kr=국내 정식 유통, import=해외 직구·병행수입판"),
+      maker: z.string().min(1).max(40).optional().describe("제조·브랜드사 (매일유업, 뉴트리시아, 힙 …)"),
+      brand: z.string().min(1).max(60).optional().describe("제품라인 (앱솔루트 명작 2FL)"),
+      name: z.string().min(1).max(80).optional().describe("앱에 보일 이름 (앱솔루트 명작 2FL 2단계 800g, 압타밀 프로누트라 1 (독일판) 800g)"),
+      stage: z.string().max(10).nullable().optional().describe("단계: Pre, 1, 2, 3, 4 …"),
+      age_from_months: z.number().int().min(0).max(120).nullable().optional(),
+      age_to_months: z.number().int().min(0).max(120).nullable().optional(),
+      form: z.enum(["powder", "stick", "liquid"]).optional(),
+      can_grams: z.number().int().min(1).max(100_000).nullable().optional().describe("1 판매단위 총 g (스틱은 개수×g)"),
+      pack_count: z.number().int().min(1).max(1000).nullable().optional().describe("스틱·큐브 개수"),
+      serving_g: z.number().positive().max(1000).nullable().optional().describe("조유 기준 분유 g (스푼 1개 무게)"),
+      serving_ml: z.number().int().min(1).max(1000).nullable().optional().describe("조유 기준 ml"),
+      serving_basis: z.enum(["water", "finished"]).nullable().optional()
+        .describe("serving_ml 이 물 양이면 water(유럽판 '4.6g+물30ml'), 완성량이면 finished(국내판 '1스푼으로 40ml')"),
+      use_within_days: z.number().int().min(1).max(365).nullable().optional().describe("개봉 후 사용 일수 (4주=28)"),
+      kcal_per_100ml: z.number().positive().max(9999).nullable().optional(),
+      milk_base: z.enum(["cow", "goat", "soy", "other"]).nullable().optional(),
+      origin_country: z.string().max(30).nullable().optional().describe("제조국 (대한민국, 독일 …)"),
+      tags: z.array(z.enum(catalog.TAGS)).optional(),
+      aliases: z.array(z.string().min(1).max(40)).max(30).optional().describe("검색 별칭 (명작, 독일압타밀 …). 주면 통째로 바뀐다"),
+      barcode: z.string().max(20).nullable().optional(),
+      discontinued: z.boolean().optional(),
+      source_url: z.string().url().max(500).nullable().optional().describe("근거 페이지"),
+      verified_on: dateSchema.nullable().optional().describe("확인한 날 YYYY-MM-DD"),
+      notes: z.string().max(2000).nullable().optional().describe("조사 메모: 무엇을 어디서 확인했는지, 남은 것"),
+    });
+    server.registerTool(
+      "manage_formula_catalog",
+      {
+        title: "분유 목록 관리 (운영자)",
+        description:
+          "운영자 전용: 모든 가족이 고르는 분유 목록(국내 판매 분유 기준정보)을 관리한다. " +
+          "search=찾기(query, 숨긴 것 포함하려면 include_unlisted), get=한 제품 전체 정보(code), " +
+          "save=추가·수정(items 배열, code 기준. 없는 code 는 새로 만들며 market·maker·brand·name·form 필수, " +
+          "있는 code 는 준 항목만 바뀌고 null 은 지운다. 하나라도 틀리면 아무것도 저장하지 않는다), " +
+          "unlist / relist=목록에서 숨기기·다시 보이기(code). " +
+          "한 행은 판매 단위(제품라인×단계×형태×용량). 조유 기준은 제품 표시값만 넣고 추측하지 않는다. " +
+          "이미 고른 가족의 값은 바뀌지 않는다(등록 때 복사).",
+        inputSchema: z.object({
+          action: z.enum(["search", "get", "save", "unlist", "relist"]),
+          query: z.string().max(100).optional(),
+          include_unlisted: z.boolean().optional(),
+          code: z.string().max(80).optional(),
+          items: z.array(item).min(1).max(50).optional(),
+        }),
+        annotations: { destructiveHint: true },
+      },
+      guard(async (a) => {
+        const need = (v: unknown, what: string) => {
+          if (v == null || v === "") throw new repo.UserError("MISSING_ARG", `${what}가 필요합니다.`);
+        };
+        switch (a.action) {
+          case "search": {
+            const hits = await catalog.searchCatalog(a.query ?? "", 100, { unlisted: a.include_unlisted });
+            const missing = (h: catalog.CatalogHit) =>
+              [h.serving_g == null && h.form !== "liquid" && "조유", h.use_within_days == null && "개봉후일수", h.kcal_per_100ml == null && "kcal"]
+                .filter(Boolean).join("·");
+            return ok(
+              hits.length
+                ? `${hits.length}개${hits.length === 100 ? "(최대 100개, 검색어를 좁히세요)" : ""}:\n` +
+                    hits.map((h) => `- ${catalog.describeCatalog(h)}${missing(h) ? ` [없음: ${missing(h)}]` : ""}`).join("\n")
+                : "찾는 제품이 없습니다.",
+              { items: hits },
+            );
+          }
+          case "get": {
+            need(a.code, "code");
+            const c = await catalog.getCatalog(a.code!);
+            if (!c) throw new repo.UserError("CATALOG_NOT_FOUND", `분유 목록에 code '${a.code}'가 없습니다.`);
+            return ok(JSON.stringify(c, null, 2), { item: c });
+          }
+          case "save": {
+            need(a.items, "items");
+            const saved = await catalog.saveCatalog(a.items!, user.id);
+            const made = saved.filter((s) => s.created).length;
+            return ok(
+              `저장했습니다: 새 제품 ${made}개, 수정 ${saved.length - made}개\n` +
+                saved.map((s) => `- ${s.created ? "추가" : "수정"} ${s.name} (code: ${s.code})`).join("\n"),
+              { saved },
+            );
+          }
+          case "unlist":
+          case "relist": {
+            need(a.code, "code");
+            const r = await catalog.setListed(a.code!, a.action === "relist", user.id);
+            return ok(`${r.name} (code: ${r.code})을(를) 목록에서 ${a.action === "relist" ? "다시 보이게 했습니다" : "숨겼습니다"}.`);
+          }
+        }
+      }),
+    );
+  }
 
   // ------------------------------------------------------------ family
   server.registerTool(

@@ -158,6 +158,15 @@ try {
   const inDays = (n: number) => seoul(new Date(Date.now() + n * 86_400_000));
   await app.click("header button:has-text('분유')");
   await app.waitForSelector("h1:has-text('분유')");
+  // the catalog: search, pick (fills can size and mixing ratio), go back, then type one in by hand
+  await app.fill(".catalog-picker input[type=search]", "1단계");
+  await app.waitForSelector(".catalog-hits button");
+  check(true, "catalog search lists products");
+  await shot(page, "14-formula-catalog");
+  await app.click(".catalog-hits button >> nth=0");
+  check((await app.inputValue(".add-product input[placeholder='예: 800']")) !== "", "picking a catalog product fills the can size");
+  await app.click(".add-product button[aria-label='다시 찾기']");
+  await app.click(".catalog-picker button:has-text('직접 입력')");
   await app.fill("input[placeholder='예: 앱솔루트 명작 2단계']", "앱솔루트 명작 2단계");
   await app.click(".add-product button[aria-label='통 늘리기']");
   await app.fill(".add-product input[type=date]", inDays(10));

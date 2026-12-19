@@ -2,7 +2,7 @@ import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import path from "node:path";
 import express, { type Request, type Response } from "express";
 import { CallAudit, clientName, logError, startRetention } from "./audit.js";
-import { AuthError, userFromToken, verifyToken } from "./auth.js";
+import { AuthError, isAdmin, userFromToken, verifyToken } from "./auth.js";
 import { config } from "./config.js";
 import { migrate, sql } from "./db.js";
 import { createMcpServer } from "./mcp.js";
@@ -11,6 +11,7 @@ import { SITE_JS, siteCss } from "./web/layout.js";
 import { portal } from "./web/portal.js";
 import { BRAND_DIR } from "./web/assets.js";
 import { finishLogin, loadSession, logout, startLogin } from "./web/session.js";
+import { seedCatalog } from "./catalog.js";
 
 const app = express();
 app.set("trust proxy", true);
@@ -71,8 +72,11 @@ async function handleMcp(req: Request, res: Response) {
   if (!header?.startsWith("Bearer ")) return challenge(res);
 
   let user;
+  let admin = false;
   try {
-    user = await userFromToken(await verifyToken(header.slice(7)));
+    const payload = await verifyToken(header.slice(7));
+    admin = isAdmin(payload);
+    user = await userFromToken(payload);
   } catch (err) {
     if (err instanceof AuthError) return challenge(res, "invalid_token");
     throw err;
@@ -88,7 +92,7 @@ async function handleMcp(req: Request, res: Response) {
   res.on("finish", () => audit?.record("rejected", "INVALID_REQUEST"));
 
   // Stateless: a fresh server bound to this user for every request.
-  const server = createMcpServer(user, audit);
+  const server = createMcpServer(user, audit, { admin });
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     transport.close().catch(() => {});
@@ -151,6 +155,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: () => void) => {
 });
 
 await migrate();
+await seedCatalog();
 startRetention();
 const httpServer = app.listen(config.port, () => {
   console.log(`baby-log MCP server on :${config.port} (resource ${config.resourceUrl}, issuer ${config.issuer})`);

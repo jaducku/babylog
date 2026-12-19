@@ -28,7 +28,7 @@ import { cn } from "../../src/lib/utils";
 import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, shiftDate, won } from "./labels";
 import { FormulaScreen } from "./formula";
 import { Report, type ReportArgs } from "./report";
-import type { Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, Side } from "./types";
+import type { CatalogItem, Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, Side } from "./types";
 import "./index.css";
 import markUrl from "./mark.png";
 
@@ -50,7 +50,7 @@ async function call(name: string, args: Record<string, unknown>): Promise<Record
   const res = await app.callServerTool({ name, arguments: args });
   const text = res.content?.find((c) => c.type === "text")?.text ?? "";
   if (res.isError) throw new ToolError(text || "요청에 실패했습니다.");
-  const readOnly = name === "get_dashboard" || name === "get_records" || (name === "manage_formula" && args.action === "list");
+  const readOnly = name === "get_dashboard" || name === "get_records" || (name === "manage_formula" && (args.action === "list" || args.action === "catalog"));
   if (!readOnly && text) noteAction(text);
   return (res.structuredContent ?? {}) as Record<string, unknown>;
 }
@@ -177,6 +177,15 @@ function Root() {
     }
   }
 
+  /** Search the formula catalog without leaving the screen (errors just mean no results). */
+  async function searchCatalog(query: string): Promise<CatalogItem[]> {
+    try {
+      return ((await call("manage_formula", { action: "catalog", query })) as unknown as FormulaView).catalog ?? [];
+    } catch {
+      return [];
+    }
+  }
+
   function closeFormula() {
     setFormula(null);
     // stock and products may have changed: refresh the home screen
@@ -206,7 +215,7 @@ function Root() {
       {report ? (
         <Report v={report} shared={shared} open={openReport} onBack={closeReport} />
       ) : formula ? (
-        <FormulaScreen v={formula} act={formulaAction} onBack={closeFormula} />
+        <FormulaScreen v={formula} act={formulaAction} search={searchCatalog} onBack={closeFormula} />
       ) : !data ? (
         <p className="text-muted-foreground py-10 text-center text-sm">불러오는 중…</p>
       ) : data.family ? (
