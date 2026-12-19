@@ -160,6 +160,30 @@ const migrations: string[] = [
   `
   alter table formula_cans add column price_won integer check (price_won between 0 and 10000000);
   `,
+  // 6: formula feedings logged before any product was registered belong to the family's
+  // product when it has exactly one; then cost every formula feeding that has no cost yet
+  // (same formula as FORMULA_COST in repo.ts).
+  `
+  update records r set formula_product_id = s.product_id
+  from (
+    select family_id, (array_agg(id))[1] as product_id from formula_products
+    where not archived group by family_id having count(*) = 1
+  ) s
+  where r.family_id = s.family_id and r.feed_kind = 'formula' and r.formula_product_id is null;
+  update records r set formula_cost_won = (
+    select round(r.amount_ml * p.serving_g * coalesce(c.price_won, p.price_won) / (p.serving_ml * p.can_grams))::int
+    from formula_products p
+    join families f on f.id = r.family_id
+    left join lateral (
+      select fc.price_won from formula_cans fc
+      where fc.product_id = p.id and fc.opened_on is not null
+        and fc.opened_on <= (r.at at time zone f.timezone)::date
+        and (fc.finished_on is null or fc.finished_on >= (r.at at time zone f.timezone)::date)
+      order by fc.opened_on desc, fc.created_at desc limit 1
+    ) c on true
+    where p.id = r.formula_product_id)
+  where r.feed_kind = 'formula' and r.formula_cost_won is null and r.amount_ml is not null and r.formula_product_id is not null;
+  `,
 ];
 
 /**

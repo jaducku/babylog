@@ -184,12 +184,25 @@ function pricingColumns(p: Pricing): Record<string, number | null> {
  * pricing was complete). Feedings that already have a cost keep it.
  */
 export async function priceUncosted(ctx: FamilyContext, productId: string): Promise<number> {
+  await adoptUnlinked(ctx, productId);
   const rows = await sql`
     update records r set formula_cost_won = ${FORMULA_COST}
     where r.formula_product_id = ${productId} and r.family_id = ${ctx.familyId}
       and r.formula_cost_won is null and r.amount_ml is not null
     returning r.id`;
   return rows.length;
+}
+
+/**
+ * Formula feedings logged with no product (before any was registered) belong to the
+ * family's product when it has only one, so they show its name and get a cost.
+ */
+async function adoptUnlinked(ctx: FamilyContext, productId: string) {
+  await sql`
+    update records r set formula_product_id = ${productId}
+    where r.family_id = ${ctx.familyId} and r.feed_kind = 'formula' and r.formula_product_id is null
+      and (select count(*) from formula_products p where p.family_id = ${ctx.familyId} and not p.archived) = 1
+      and exists (select 1 from formula_products p where p.id = ${productId} and p.family_id = ${ctx.familyId} and not p.archived)`;
 }
 
 export async function addProduct(ctx: FamilyContext, input: { name: string; useWithinDays?: number; memo?: string } & Pricing) {
@@ -206,6 +219,7 @@ export async function addProduct(ctx: FamilyContext, input: { name: string; useW
         ...pricing,
       })}
       returning id, name`;
+    await priceUncosted(ctx, row!.id);
     return row!;
   } catch (err) {
     if (isUniqueViolation(err)) throw new UserError("FORMULA_EXISTS", `'${name}'은(는) 이미 등록되어 있습니다.`);

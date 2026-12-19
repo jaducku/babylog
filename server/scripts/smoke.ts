@@ -156,6 +156,8 @@ const assert = (cond: unknown, msg: string) => {
 type Inv = { products: { id: string; name: string; stock: number; opened: { id: string; expires_on: string } | null; cans: { id: string; expires_on: string }[] }[]; alerts: { kind: string }[] };
 const soon = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
 await call("manage_formula", { action: "add_product", name: "앱솔루트 명작 2단계", count: 2, expires_on: "2027-06-30" });
+const firstNow = ((await call("get_records", { days: 2 })).structuredContent as { records: { id: string; formula_name: string | null }[] }).records.find((r) => r.id === first.id);
+assert(firstNow?.formula_name === "앱솔루트 명작 2단계", "formula feedings logged before any product adopt the first product");
 await call("manage_formula", { action: "add_cans", product: "앱솔", count: 1, expires_on: soon });
 await call("manage_formula", { action: "add_product", name: "임페리얼 XO", use_within_days: 21 });
 const dup = await call("manage_formula", { action: "add_product", name: "임페리얼 xo" });
