@@ -244,6 +244,51 @@ async function syncPortalClient() {
   log(`portal client (${url})`);
 }
 
+/**
+ * The admin portal's own client: operators log in through it (the portal checks the realm role admin),
+ * and its service account manages accounts (list, suspend, admin role) through the admin API.
+ */
+async function syncAdminClient() {
+  const url = env("ADMIN_URL")?.replace(/\/+$/, "");
+  const secret = env("ADMIN_CLIENT_SECRET");
+  if (!url || !secret) return log("admin portal client skipped (ADMIN_URL / ADMIN_CLIENT_SECRET not set)");
+  const rep = {
+    clientId: "baby-log-admin",
+    name: "베이비로그 운영",
+    enabled: true,
+    protocol: "openid-connect",
+    publicClient: false,
+    clientAuthenticatorType: "client-secret",
+    secret,
+    standardFlowEnabled: true,
+    directAccessGrantsEnabled: false,
+    implicitFlowEnabled: false,
+    serviceAccountsEnabled: true,
+    fullScopeAllowed: true,
+    consentRequired: false,
+    rootUrl: url,
+    baseUrl: "/",
+    redirectUris: [`${url}/auth/callback`],
+    webOrigins: [url],
+    attributes: { "post.logout.redirect.uris": `${url}/*`, "pkce.code.challenge.method": "S256" },
+    defaultClientScopes: ["basic", "profile", "email", "roles", "web-origins", "acr"],
+    optionalClientScopes: [],
+  };
+  const [existing] = await api<any[]>("GET", `/clients?clientId=${rep.clientId}`);
+  if (existing) await api("PUT", `/clients/${existing.id}`, { ...existing, ...rep });
+  else await api("POST", "/clients", rep);
+  const [client] = await api<any[]>("GET", `/clients?clientId=${rep.clientId}`);
+  // Only what account management needs: no realm, client or role administration.
+  const account = await api<any>("GET", `/clients/${client.id}/service-account-user`);
+  const [realmManagement] = await api<any[]>("GET", "/clients?clientId=realm-management");
+  const roles = [];
+  for (const name of ["view-users", "query-users", "manage-users"]) {
+    roles.push(await api<any>("GET", `/clients/${realmManagement.id}/roles/${name}`));
+  }
+  await api("POST", `/users/${account.id}/role-mappings/clients/${realmManagement.id}`, roles);
+  log(`admin portal client (${url})`);
+}
+
 // ----------------------------------------------------------------- main
 
 /** Apply the realm settings to the running Keycloak. Throws when it cannot. */
@@ -256,5 +301,6 @@ export async function sync(): Promise<void> {
   await syncRegistrationPolicies();
   await syncRoles();
   await syncPortalClient();
+  await syncAdminClient();
   log("done");
 }

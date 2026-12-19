@@ -1,0 +1,33 @@
+{
+  "name": "@babylog/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Admin portal for operators (realm role admin): service observation (tool-call metadata, aggregates) and account management through Keycloak. It cannot read user data.",
+  "scripts": {
+    "build": "tailwindcss -i src/site.css -o dist/site.css --minify && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "dev": "tsx watch --conditions=development --env-file=.env src/index.ts"
+  },
+  "dependencies": {
+    "@babylog/core": "*",
+    "@babylog/ui": "*",
+    "@babylog/web-kit": "*",
+    "express": "^5.3.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@babylog/tsconfig": "*",
+    "@tailwindcss/cli": "^4.3.5",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
