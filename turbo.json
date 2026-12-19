@@ -11,6 +11,7 @@
     },
     "check:catalog": {},
     "build:css": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/ui/src/theme.css"],
       "outputs": ["theme/baby-log/login/resources/css/**", "theme/baby-log/login/theme.properties"]
     },
     "dev": {
