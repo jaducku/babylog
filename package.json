@@ -15,7 +15,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "check": "turbo run typecheck check:catalog",
-    "dev": "turbo run dev --filter=@babylog/server --filter=@babylog/operator",
+    "dev": "turbo run dev --filter=./apps/*",
     "build:kc-css": "turbo run build:css --filter=@babylog/keycloak",
     "brand": "npm run make -w @babylog/brand"
   },

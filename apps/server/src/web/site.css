@@ -1,4 +1,0 @@
-@import "tailwindcss" source(none);
-@source "./";
-@source "../../../../packages/ui/src";
-@import "@babylog/ui/theme.css";

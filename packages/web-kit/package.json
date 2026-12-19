@@ -1,0 +1,58 @@
+{
+  "name": "@babylog/web-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "What our server-rendered web apps share: Keycloak login with a session cookie, the page shell, charts, static routes and the brand images.",
+  "exports": {
+    "./assets": {
+      "types": "./dist/assets.d.ts",
+      "development": "./src/assets.ts",
+      "default": "./dist/assets.js"
+    },
+    "./auth": {
+      "types": "./dist/auth.d.ts",
+      "development": "./src/auth.ts",
+      "default": "./dist/auth.js"
+    },
+    "./routes": {
+      "types": "./dist/routes.d.ts",
+      "development": "./src/routes.ts",
+      "default": "./dist/routes.js"
+    },
+    "./layout": {
+      "types": "./dist/layout.d.ts",
+      "development": "./src/layout.tsx",
+      "default": "./dist/layout.js"
+    },
+    "./charts": {
+      "types": "./dist/charts.d.ts",
+      "development": "./src/charts.tsx",
+      "default": "./dist/charts.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@babylog/ui": "*",
+    "express": "^5.3.0",
+    "jose": "^6.3.1",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@babylog/tsconfig": "*",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  },
+  "files": [
+    "dist",
+    "public"
+  ]
+}
