@@ -44,6 +44,8 @@ export interface RecordRow {
   memo: string | null;
   formula_product_id: string | null;
   formula_name: string | null;
+  /** What this formula feeding cost (won), from the product's price, can size and mixing ratio when logged. */
+  formula_cost_won: number | null;
   created_by_name: string | null;
 }
 
@@ -256,7 +258,7 @@ function recordSelect(tz: string) {
       to_char(r.at at time zone ${tz}, 'YYYY-MM-DD') as local_date,
       r.feed_kind, r.side, r.amount_ml, r.duration_min,
       r.diaper_kind, r.stool_color, r.stool_texture, r.memo,
-      r.formula_product_id, fp.name as formula_name,
+      r.formula_product_id, fp.name as formula_name, r.formula_cost_won,
       u.name as created_by_name
     from records r
     join babies b on b.id = r.baby_id
@@ -297,7 +299,21 @@ export async function addRecord(
             ${d?.diaper_kind ?? null}, ${d?.stool_color ?? null}, ${d?.stool_texture ?? null},
             ${memo?.trim() || null}, ${user.id})
     returning id`;
+  await priceRecord(row!.id);
   return getRecord(ctx, row!.id);
+}
+
+/**
+ * Cost of a formula feeding in won: amount × (powder per ml) ÷ can size × can price.
+ * Null unless the feeding has an amount and its product has all four pricing fields.
+ */
+export const FORMULA_COST = sql`(
+  select round(r.amount_ml * p.serving_g * p.price_won / (p.serving_ml * p.can_grams))::int
+  from formula_products p where p.id = r.formula_product_id and r.feed_kind = 'formula')`;
+
+/** Work out and store what a record cost from its product's current pricing. */
+async function priceRecord(id: string) {
+  await sql`update records r set formula_cost_won = ${FORMULA_COST} where r.id = ${id}`;
 }
 
 export interface RecordPatch {
@@ -335,6 +351,7 @@ export async function updateRecord(ctx: FamilyContext, id: string, patch: Record
   if (Object.keys(set).length === 0) return current;
   set.updated_at = new Date();
   await sql`update records set ${sql(set)} where id = ${id} and family_id = ${ctx.familyId}`;
+  if ("amount_ml" in set || "formula_product_id" in set || "feed_kind" in set) await priceRecord(id);
   return getRecord(ctx, id);
 }
 
@@ -385,6 +402,8 @@ export interface DaySummary {
   date: string;
   feedings: number;
   formula_ml: number;
+  /** Cost of the day's formula feedings that have a cost (won). */
+  formula_cost: number;
   pumped_ml: number;
   breast_min: number;
   diapers: number;
@@ -397,12 +416,15 @@ export function summarize(records: RecordRow[]): DaySummary[] {
   for (const r of records) {
     let s = byDate.get(r.local_date);
     if (!s) {
-      s = { date: r.local_date, feedings: 0, formula_ml: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0 };
+      s = { date: r.local_date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0 };
       byDate.set(r.local_date, s);
     }
     if (r.type === "feeding") {
       s.feedings++;
-      if (r.feed_kind === "formula") s.formula_ml += r.amount_ml ?? 0;
+      if (r.feed_kind === "formula") {
+        s.formula_ml += r.amount_ml ?? 0;
+        s.formula_cost += r.formula_cost_won ?? 0;
+      }
       if (r.feed_kind === "pumped") s.pumped_ml += r.amount_ml ?? 0;
       if (r.feed_kind === "breast") s.breast_min += r.duration_min ?? 0;
     } else {

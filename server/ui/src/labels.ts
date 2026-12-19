@@ -21,12 +21,18 @@ export function recordText(r: RecordRow): string {
     if (r.side) p.push(SIDE[r.side]);
     if (r.amount_ml != null) p.push(`${r.amount_ml}ml`);
     if (r.duration_min != null) p.push(`${r.duration_min}분`);
+    if (r.formula_cost_won != null) p.push(won(r.formula_cost_won));
     return p.join(" · ");
   }
   const p: string[] = [DIAPER_TEXT[r.diaper_kind ?? "wet"]];
   if (r.stool_color) p.push(COLORS[r.stool_color as keyof typeof COLORS]?.[0] ?? r.stool_color);
   if (r.stool_texture) p.push(TEXTURES[r.stool_texture as keyof typeof TEXTURES] ?? r.stool_texture);
   return p.join(" · ");
+}
+
+/** 1234 → "1,234원" */
+export function won(n: number): string {
+  return `${Math.round(n).toLocaleString("ko-KR")}원`;
 }
 
 export function ago(iso: string, now: number): string {

@@ -25,7 +25,7 @@ import { Separator } from "../../src/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "../../src/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "../../src/components/ui/toggle-group";
 import { cn } from "../../src/lib/utils";
-import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, shiftDate } from "./labels";
+import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, shiftDate, won } from "./labels";
 import { FormulaScreen } from "./formula";
 import { Report, type ReportArgs } from "./report";
 import type { Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, Side } from "./types";
@@ -316,6 +316,7 @@ function summaryParts(s: Ready["summary"]): string[] {
   return [
     `수유 ${s.feedings}회`,
     ...(ml ? [`${ml}ml`] : []),
+    ...(s.formula_cost ? [`분유 ${won(s.formula_cost)}`] : []),
     ...(s.breast_min ? [`직수 ${s.breast_min}분`] : []),
     `기저귀 ${s.diapers}회`,
     ...(s.dirty ? [`대변 ${s.dirty}`] : []),

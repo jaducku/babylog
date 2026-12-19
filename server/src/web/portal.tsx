@@ -17,7 +17,7 @@ import { Button } from "../components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table.js";
 import { config } from "../config.js";
-import { ago, COLOR, DIAPER, FEED, recordDetail as detail, SIDE, TEXTURE } from "../format.js";
+import { ago, COLOR, DIAPER, FEED, recordDetail as detail, SIDE, TEXTURE, won } from "../format.js";
 import { cn } from "../lib/utils.js";
 import {
   exportRecords,
@@ -291,7 +291,7 @@ function dayLabel(date: string, todayStr: string): string {
 
 function feedAmounts(s: DaySummary): string {
   const p: string[] = [];
-  if (s.formula_ml) p.push(`분유 ${s.formula_ml}ml`);
+  if (s.formula_ml) p.push(`분유 ${s.formula_ml}ml${s.formula_cost ? ` (${won(s.formula_cost)})` : ""}`);
   if (s.pumped_ml) p.push(`유축 ${s.pumped_ml}ml`);
   if (s.breast_min) p.push(`직수 ${s.breast_min}분`);
   return p.join(" · ");
@@ -356,9 +356,10 @@ async function report(req: Request, ctx: FamilyContext) {
   const daily: DaySummary[] = [];
   for (let i = 0; i < days; i++) {
     const date = shiftDate(from, i);
-    daily.push(byDate.get(date) ?? { date, feedings: 0, formula_ml: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0 });
+    daily.push(byDate.get(date) ?? { date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0 });
   }
   const todaySum = daily[daily.length - 1]!;
+  const periodCost = daily.reduce((n, d) => n + d.formula_cost, 0);
   const tick = (d: string) => String(Number(d.slice(8)));
   const showAuthor = members.length > 1;
   const series = (key: "feedings" | "diapers") =>
@@ -392,7 +393,9 @@ async function report(req: Request, ctx: FamilyContext) {
         <CardHeader className="sm:grid-cols-[1fr_auto]">
           <div className="grid grid-cols-1 gap-1.5">
             <CardTitle>기간 요약</CardTitle>
-            <CardDescription>막대에 올리면 날짜별 값이 보입니다.</CardDescription>
+            <CardDescription>
+              막대에 올리면 날짜별 값이 보입니다.{periodCost > 0 && ` 이 기간 분유 비용 ${won(periodCost)}.`}
+            </CardDescription>
           </div>
           <LinkTabs
             className="sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:self-start"
@@ -419,7 +422,7 @@ async function report(req: Request, ctx: FamilyContext) {
               const none = d.feedings + d.diapers === 0;
               const feed = [
                 `수유 ${d.feedings}회`,
-                ...(d.formula_ml ? [`분유 ${d.formula_ml}ml`] : []),
+                ...(d.formula_ml ? [`분유 ${d.formula_ml}ml${d.formula_cost ? ` (${won(d.formula_cost)})` : ""}`] : []),
                 ...(d.pumped_ml ? [`유축 ${d.pumped_ml}ml`] : []),
                 ...(d.breast_min ? [`직수 ${d.breast_min}분`] : []),
               ];
@@ -439,6 +442,7 @@ async function report(req: Request, ctx: FamilyContext) {
                 <TableHead>날짜</TableHead>
                 <TableHead className="text-right">수유</TableHead>
                 <TableHead className="text-right">분유</TableHead>
+                <TableHead className="text-right">분유 비용</TableHead>
                 <TableHead className="text-right">유축</TableHead>
                 <TableHead className="text-right">직수</TableHead>
                 <TableHead className="text-right">기저귀</TableHead>
@@ -460,6 +464,7 @@ async function report(req: Request, ctx: FamilyContext) {
                   </TableCell>
                   <TableCell className="text-right">{d.feedings}</TableCell>
                   <TableCell className="text-right">{d.formula_ml ? `${d.formula_ml}ml` : "—"}</TableCell>
+                  <TableCell className="text-right">{d.formula_cost ? won(d.formula_cost) : "—"}</TableCell>
                   <TableCell className="text-right">{d.pumped_ml ? `${d.pumped_ml}ml` : "—"}</TableCell>
                   <TableCell className="text-right">{d.breast_min ? `${d.breast_min}분` : "—"}</TableCell>
                   <TableCell className="text-right">{d.diapers}</TableCell>
@@ -570,7 +575,7 @@ portal.get("/app/export.csv", async (req, res) => {
   if (!ctx) return void res.redirect("/app");
   const baby = ctx.babies.find((b) => b.id === req.query.baby) ?? ctx.babies[0];
   const rows = baby ? await exportRecords(ctx, baby.id) : [];
-  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "기저귀", "변 색", "변 상태", "메모", "기록한 사람"];
+  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "분유 비용(원)", "기저귀", "변 색", "변 상태", "메모", "기록한 사람"];
   const lines = rows.map((r) =>
     [
       r.local_date,
@@ -582,6 +587,7 @@ portal.get("/app/export.csv", async (req, res) => {
       r.side ? SIDE[r.side] : "",
       r.amount_ml ?? "",
       r.duration_min ?? "",
+      r.formula_cost_won ?? "",
       r.diaper_kind ? DIAPER[r.diaper_kind] : "",
       r.stool_color ? (COLOR[r.stool_color] ?? r.stool_color) : "",
       r.stool_texture ? (TEXTURE[r.stool_texture] ?? r.stool_texture) : "",

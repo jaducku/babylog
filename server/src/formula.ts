@@ -1,6 +1,6 @@
 import { sql } from "./db.js";
 import type { User } from "./auth.js";
-import { type FamilyContext, UserError } from "./repo.js";
+import { FORMULA_COST, type FamilyContext, UserError } from "./repo.js";
 
 /**
  * Formula as family master data: products registered once, and cans of each product
@@ -24,6 +24,15 @@ export interface FormulaProduct {
   name: string;
   use_within_days: number;
   memo: string | null;
+  /** Price of one can (won). */
+  price_won: number | null;
+  /** Powder in one can (g). */
+  can_grams: number | null;
+  /** Mixing ratio from the can: serving_g of powder per serving_ml of water. */
+  serving_g: number | null;
+  serving_ml: number | null;
+  /** Cost of 100ml of milk (won), when all four pricing fields are known. */
+  cost_per_100ml: number | null;
   last_used_at: string | null;
   /** Unopened cans. */
   stock: number;
@@ -54,7 +63,8 @@ export async function inventory(ctx: FamilyContext): Promise<Inventory> {
   const tz = ctx.timezone;
   const today = await localToday(ctx);
   const products = await sql<Omit<FormulaProduct, "stock" | "opened" | "cans">[]>`
-    select p.id, p.name, p.use_within_days, p.memo,
+    select p.id, p.name, p.use_within_days, p.memo, p.price_won, p.can_grams, p.serving_g::float8 as serving_g, p.serving_ml,
+      (100 * p.serving_g * p.price_won / (p.serving_ml * p.can_grams))::float8 as cost_per_100ml,
       (select max(r.at) from records r where r.formula_product_id = p.id) as last_used_at
     from formula_products p
     where p.family_id = ${ctx.familyId} and not p.archived
@@ -144,13 +154,49 @@ function isUniqueViolation(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: string }).code === "23505";
 }
 
-export async function addProduct(ctx: FamilyContext, input: { name: string; useWithinDays?: number; memo?: string }) {
+/** Can price, can size and mixing ratio; null clears a field. */
+export interface Pricing {
+  priceWon?: number | null;
+  canGrams?: number | null;
+  servingG?: number | null;
+  servingMl?: number | null;
+}
+
+function pricingColumns(p: Pricing): Record<string, number | null> {
+  const set: Record<string, number | null> = {};
+  if (p.priceWon !== undefined) set.price_won = p.priceWon;
+  if (p.canGrams !== undefined) set.can_grams = p.canGrams;
+  if (p.servingG !== undefined) set.serving_g = p.servingG;
+  if (p.servingMl !== undefined) set.serving_ml = p.servingMl;
+  return set;
+}
+
+/**
+ * Give a cost to the product's formula feedings that have none yet (logged before the
+ * pricing was complete). Feedings that already have a cost keep it.
+ */
+async function priceUncosted(ctx: FamilyContext, productId: string): Promise<number> {
+  const rows = await sql`
+    update records r set formula_cost_won = ${FORMULA_COST}
+    where r.formula_product_id = ${productId} and r.family_id = ${ctx.familyId}
+      and r.formula_cost_won is null and r.amount_ml is not null
+    returning r.id`;
+  return rows.length;
+}
+
+export async function addProduct(ctx: FamilyContext, input: { name: string; useWithinDays?: number; memo?: string } & Pricing) {
   const name = input.name.trim();
   if (!name) throw new UserError("MISSING_ARG", "name(분유 이름)이 필요합니다.");
+  const pricing = pricingColumns(input);
   try {
     const [row] = await sql<{ id: string; name: string }[]>`
-      insert into formula_products (family_id, name, use_within_days, memo)
-      values (${ctx.familyId}, ${name}, ${input.useWithinDays ?? 28}, ${input.memo?.trim() || null})
+      insert into formula_products ${sql({
+        family_id: ctx.familyId,
+        name,
+        use_within_days: input.useWithinDays ?? 28,
+        memo: input.memo?.trim() || null,
+        ...pricing,
+      })}
       returning id, name`;
     return row!;
   } catch (err) {
@@ -162,17 +208,20 @@ export async function addProduct(ctx: FamilyContext, input: { name: string; useW
 export async function updateProduct(
   ctx: FamilyContext,
   id: string,
-  input: { name?: string; useWithinDays?: number; memo?: string | null },
-) {
-  const set: Record<string, unknown> = {};
+  input: { name?: string; useWithinDays?: number; memo?: string | null } & Pricing,
+): Promise<{ id: string; name: string; priced: number }> {
+  const set: Record<string, unknown> = pricingColumns(input);
   if (input.name?.trim()) set.name = input.name.trim();
   if (input.useWithinDays !== undefined) set.use_within_days = input.useWithinDays;
   if (input.memo !== undefined) set.memo = input.memo?.trim() || null;
-  if (Object.keys(set).length === 0) throw new UserError("MISSING_ARG", "바꿀 항목(name, use_within_days, memo)을 주세요.");
+  if (Object.keys(set).length === 0) {
+    throw new UserError("MISSING_ARG", "바꿀 항목(name, use_within_days, memo, price, can_grams, serving_g, serving_ml)을 주세요.");
+  }
   try {
     const [row] = await sql<{ id: string; name: string }[]>`
       update formula_products set ${sql(set)} where id = ${id} and family_id = ${ctx.familyId} returning id, name`;
-    return row!;
+    const priced = Object.keys(pricingColumns(input)).length ? await priceUncosted(ctx, id) : 0;
+    return { ...row!, priced };
   } catch (err) {
     if (isUniqueViolation(err)) throw new UserError("FORMULA_EXISTS", `'${input.name}'은(는) 이미 등록되어 있습니다.`);
     throw err;
@@ -270,12 +319,28 @@ export async function removeCan(ctx: FamilyContext, canId: string) {
   await sql`delete from formula_cans where id = ${can.id}`;
 }
 
+/** "1통 32,000원 · 800g · 스푼 4.3g당 물 30ml · 100ml당 약 573원", or what is missing. */
+export function describePricing(p: Pick<FormulaProduct, "price_won" | "can_grams" | "serving_g" | "serving_ml" | "cost_per_100ml">): string {
+  const parts: string[] = [];
+  if (p.price_won != null) parts.push(`1통 ${p.price_won.toLocaleString("ko-KR")}원`);
+  if (p.can_grams != null) parts.push(`${p.can_grams}g`);
+  if (p.serving_g != null && p.serving_ml != null) parts.push(`분유 ${p.serving_g}g당 물 ${p.serving_ml}ml`);
+  if (p.cost_per_100ml != null) return [...parts, `100ml당 약 ${Math.round(p.cost_per_100ml).toLocaleString("ko-KR")}원`].join(" · ");
+  const missing = [
+    p.price_won == null && "구매가격(price)",
+    p.can_grams == null && "용량(can_grams)",
+    (p.serving_g == null || p.serving_ml == null) && "조유 기준(serving_g, serving_ml)",
+  ].filter(Boolean);
+  return [...parts, `비용 계산에 필요: ${missing.join(", ")}`].join(" · ");
+}
+
 /** Inventory as text for the model. */
 export function describeInventory(inv: Inventory): string {
   if (inv.products.length === 0) return "등록된 분유가 없습니다. add_product 로 등록하세요.";
   const lines: string[] = [];
   for (const p of inv.products) {
     lines.push(`■ ${p.name} (id: ${p.id}) · 새 통 ${p.stock}개 · 개봉 후 ${p.use_within_days}일 내 사용${p.memo ? ` · ${p.memo}` : ""}`);
+    lines.push(`  - ${describePricing(p)}`);
     if (p.opened) {
       const o = p.opened;
       lines.push(`  - 사용 중: ${o.opened_on} 개봉${o.use_by ? `, ${o.use_by}까지 (${dday(o.days_left!)})` : ""} (id: ${o.id})`);

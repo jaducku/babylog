@@ -22,6 +22,7 @@ export interface RecordRow {
   memo: string | null;
   formula_product_id: string | null;
   formula_name: string | null;
+  formula_cost_won: number | null;
   created_by_name: string | null;
 }
 
@@ -29,6 +30,7 @@ export interface Summary {
   date: string;
   feedings: number;
   formula_ml: number;
+  formula_cost: number;
   pumped_ml: number;
   breast_min: number;
   diapers: number;
@@ -86,6 +88,11 @@ export interface FormulaProduct {
   name: string;
   use_within_days: number;
   memo: string | null;
+  price_won: number | null;
+  can_grams: number | null;
+  serving_g: number | null;
+  serving_ml: number | null;
+  cost_per_100ml: number | null;
   last_used_at: string | null;
   stock: number;
   opened: FormulaCan | null;

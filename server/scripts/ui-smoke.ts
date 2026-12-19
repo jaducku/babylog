@@ -161,9 +161,14 @@ try {
   await app.fill("input[placeholder='예: 앱솔루트 명작 2단계']", "앱솔루트 명작 2단계");
   await app.click(".add-product button[aria-label='통 늘리기']");
   await app.fill(".add-product input[type=date]", inDays(10));
+  await app.fill(".add-product input[placeholder='예: 32000']", "32000");
+  await app.fill(".add-product input[placeholder='예: 800']", "800");
+  await app.fill(".add-product input[placeholder='예: 4.3']", "4.3");
+  await app.fill(".add-product input[placeholder='예: 30']", "30");
   await app.click(".add-product button:has-text('등록')");
   await app.waitForSelector(".product:has-text('새 통 2개')");
   check(true, "product registered with two cans and their expiry");
+  check(await app.locator(".product .price:has-text('100ml당 약 573원')").count(), "product shows price and cost per 100ml");
   await app.click(".cans button:has-text('개봉') >> nth=0");
   await app.waitForSelector(".product:has-text('새 통 1개') .opened:has-text('사용 중')");
   check(true, "a can opened from the list");
@@ -173,6 +178,10 @@ try {
   await app.waitForSelector(".product:has-text('새 통 2개')");
   check(await app.locator(".formula-alerts:has-text('미개봉')").count(), "can expiring within 30 days is flagged");
   await shot(page, "10-formula");
+  await app.click(".product button[aria-label$='수정']");
+  check((await app.inputValue(".edit-product input[placeholder='예: 32000']")) === "32000", "edit form shows the saved price");
+  await shot(page, "13-formula-edit");
+  await app.click(".product button[aria-label$='수정']");
   await app.click("button[aria-label='기록 화면으로']");
   await app.waitForSelector(".formula-warning");
   check(true, "home shows the formula warning");
@@ -183,6 +192,7 @@ try {
   await app.click("button:has-text('저장')");
   await app.waitForSelector("button.row:has-text('분유 · 앱솔루트 명작 2단계')");
   check(true, "formula feeding saved with its product");
+  check(await app.locator("button.row:has-text('120ml · 688원')").count(), "formula feeding shows its cost");
 
   const viaFormula = await open("light", `&tool=manage_formula&args=${encodeURIComponent(JSON.stringify({ action: "list" }))}`);
   await viaFormula.app.waitForSelector(".product:has-text('앱솔루트')");

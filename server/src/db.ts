@@ -144,6 +144,17 @@ const migrations: string[] = [
   create index formula_cans_product on formula_cans (product_id) where finished_on is null;
   alter table records add column formula_product_id uuid references formula_products(id) on delete set null;
   `,
+  // 4: formula cost. A product carries its can price and size and its mixing ratio
+  // (serving_g of powder per serving_ml of water); a formula feeding stores what it cost
+  // when it was logged, so a later price change does not rewrite history. No operator grants.
+  `
+  alter table formula_products
+    add column price_won integer check (price_won between 0 and 10000000),
+    add column can_grams integer check (can_grams between 1 and 100000),
+    add column serving_g numeric(6,2) check (serving_g > 0),
+    add column serving_ml integer check (serving_ml between 1 and 1000);
+  alter table records add column formula_cost_won integer;
+  `,
 ];
 
 /**

@@ -43,7 +43,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     formula.inventory(ctx),
   ]);
   const summary = repo.summarize(records)[0] ?? {
-    date: day, feedings: 0, formula_ml: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0,
+    date: day, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0,
   };
   return {
     now: now.toISOString(),
@@ -305,6 +305,12 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
   );
 
   // ------------------------------------------------------------ formula
+  const pricing = (a: { price?: number | null; can_grams?: number | null; serving_g?: number | null; serving_ml?: number | null }) => ({
+    priceWon: a.price,
+    canGrams: a.can_grams,
+    servingG: a.serving_g,
+    servingMl: a.serving_ml,
+  });
   registerAppTool(
     server,
     "manage_formula",
@@ -314,6 +320,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         "분유 제품과 통(재고·유통기한)을 관리하고 분유 화면을 연다. " +
         "list=제품별 새 통 개수, 사용 중인 통, 유통기한 임박 알림 보기. " +
         "add_product=제품 등록(name, 개봉 후 사용 일수 use_within_days 기본 28, count·expires_on 을 주면 통도 함께 추가). " +
+        "제품의 구매가격 price(1통, 원)·용량 can_grams(g)·조유 기준(분유 serving_g g당 물 serving_ml ml, 통 뒷면 조유표)을 " +
+        "모두 넣으면 분유 수유마다 수유량으로 비용을 계산해 기록에 남긴다(기록 당시 가격 기준). " +
         "update_product / remove_product=제품 수정·목록에서 빼기(product). " +
         "add_cans=통 추가(product, count, 통마다 유통기한 expires_on; 유통기한이 다르면 나눠서 호출). " +
         "open_can=새 통 개봉(product 면 유통기한이 가장 이른 통, 또는 can_id; 쓰던 통은 다 쓴 것으로 처리). " +
@@ -328,6 +336,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         name: z.string().min(1).max(60).optional().describe("제품 이름 (add_product, update_product)"),
         use_within_days: z.number().int().min(1).max(365).optional().describe("개봉 후 사용 일수"),
         memo: z.string().max(200).nullable().optional(),
+        price: z.number().int().min(0).max(10_000_000).nullable().optional().describe("구매가격: 1통 가격(원)"),
+        can_grams: z.number().int().min(1).max(100_000).nullable().optional().describe("용량: 1통 분유 무게(g)"),
+        serving_g: z.number().positive().max(1000).nullable().optional().describe("조유 기준: 분유 몇 g에 (예: 스푼 1개 4.3g)"),
+        serving_ml: z.number().int().min(1).max(1000).nullable().optional().describe("조유 기준: 물 몇 ml (예: 30ml)"),
         count: z.number().int().min(1).max(24).optional().describe("추가할 통 개수. 기본 1"),
         expires_on: dateSchema.nullable().optional().describe("통의 유통기한 YYYY-MM-DD"),
         opened_on: dateSchema.optional().describe("개봉일 고치기 (update_can)"),
@@ -345,7 +357,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
           break;
         case "add_product": {
           if (!a.name) throw new repo.UserError("MISSING_ARG", "name(분유 이름)이 필요합니다.");
-          const p = await formula.addProduct(ctx, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo ?? undefined });
+          const p = await formula.addProduct(ctx, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo ?? undefined, ...pricing(a) });
           const n = a.count ?? (a.expires_on ? 1 : 0);
           if (n) await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined);
           message = `분유 '${p.name}'을(를) 등록했습니다${n ? ` (새 통 ${n}개${a.expires_on ? `, 유통기한 ${a.expires_on}` : ""})` : ""}.`;
@@ -353,8 +365,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         }
         case "update_product": {
           const p = await formula.findProduct(ctx, a.product);
-          const row = await formula.updateProduct(ctx, p.id, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo });
-          message = `분유 '${row.name}'을(를) 수정했습니다.`;
+          const row = await formula.updateProduct(ctx, p.id, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo, ...pricing(a) });
+          message = `분유 '${row.name}'을(를) 수정했습니다.${row.priced ? ` 비용이 없던 지난 수유 ${row.priced}건에 비용을 계산해 넣었습니다.` : ""}`;
           break;
         }
         case "remove_product": {

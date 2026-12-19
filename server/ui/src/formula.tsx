@@ -7,7 +7,7 @@ import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader,
 import { Input } from "../../src/components/ui/input";
 import { Label } from "../../src/components/ui/label";
 import { cn } from "../../src/lib/utils";
-import { dday, shortDate } from "./labels";
+import { dday, shortDate, won } from "./labels";
 import type { FormulaCan, FormulaProduct, FormulaView } from "./types";
 
 /** Run manage_formula with these arguments; resolves to false when it failed (the error is shown by the caller). */
@@ -23,6 +23,77 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </div>
   );
+}
+
+/** Form state for a product's price, can size and mixing ratio (strings as typed). */
+interface PricingForm {
+  price: string;
+  grams: string;
+  servingG: string;
+  servingMl: string;
+}
+
+function pricingForm(p?: FormulaProduct): PricingForm {
+  const s = (n: number | null | undefined) => (n == null ? "" : String(n));
+  return { price: s(p?.price_won), grams: s(p?.can_grams), servingG: s(p?.serving_g), servingMl: s(p?.serving_ml) };
+}
+
+/** Blank → null; otherwise a number in range, or undefined when it is not one. */
+function parse(v: string, min: number, max: number, int = true): number | null | undefined {
+  if (!v.trim()) return null;
+  const n = Number(v.replace(/,/g, ""));
+  return Number.isFinite(n) && n >= min && n <= max && (!int || Number.isInteger(n)) ? n : undefined;
+}
+
+function pricingArgs(f: PricingForm) {
+  return {
+    price: parse(f.price, 0, 10_000_000),
+    can_grams: parse(f.grams, 1, 100_000),
+    serving_g: parse(f.servingG, 0.1, 1000, false),
+    serving_ml: parse(f.servingMl, 1, 1000),
+  };
+}
+
+const ARG = { price: "price", grams: "can_grams", servingG: "serving_g", servingMl: "serving_ml" } as const;
+
+const pricingValid = (f: PricingForm) => Object.values(pricingArgs(f)).every((v) => v !== undefined);
+
+function PricingFields({ f, set }: { f: PricingForm; set: (f: PricingForm) => void }) {
+  const num = (key: keyof PricingForm, label: string, placeholder: string, decimal = false) => (
+    <Field label={label}>
+      <Input
+        className="h-11"
+        type="number"
+        inputMode={decimal ? "decimal" : "numeric"}
+        step={decimal ? "0.1" : "1"}
+        value={f[key]}
+        onChange={(e) => set({ ...f, [key]: e.target.value })}
+        placeholder={placeholder}
+        aria-invalid={pricingArgs(f)[ARG[key]] === undefined}
+      />
+    </Field>
+  );
+  return (
+    <div className="pricing grid gap-3">
+      <div className="grid grid-cols-2 gap-3">
+        {num("price", "구매가격(1통, 원)", "예: 32000")}
+        {num("grams", "용량(g)", "예: 800")}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {num("servingG", "조유: 분유(g)", "예: 4.3", true)}
+        {num("servingMl", "조유: 물(ml)", "예: 30")}
+      </div>
+      <p className="text-muted-foreground text-xs">통 뒷면 조유표의 스푼 무게와 물 양을 넣으면 분유 수유마다 비용이 계산돼요.</p>
+    </div>
+  );
+}
+
+function pricingText(p: FormulaProduct): string | null {
+  const parts: string[] = [];
+  if (p.price_won != null) parts.push(`1통 ${won(p.price_won)}`);
+  if (p.can_grams != null) parts.push(`${p.can_grams.toLocaleString("ko-KR")}g`);
+  if (p.cost_per_100ml != null) parts.push(`100ml당 약 ${won(p.cost_per_100ml)}`);
+  return parts.length ? parts.join(" · ") : null;
 }
 
 function Count({ value, onChange, min = 0 }: { value: number; onChange: (n: number) => void; min?: number }) {
@@ -98,6 +169,10 @@ function ProductCard({ p, act }: { p: FormulaProduct; act: Act }) {
         <CardDescription>
           새 통 <strong className={cn("text-foreground", p.stock === 0 && "text-destructive")}>{p.stock}개</strong> · 개봉 후{" "}
           {p.use_within_days}일{p.memo ? ` · ${p.memo}` : ""}
+          <span className="price block">
+            {pricingText(p) ?? "가격·용량·조유 기준을 넣으면 수유 비용이 계산돼요"}
+            {pricingText(p) && p.cost_per_100ml == null && " · 비용 계산에 정보가 더 필요해요"}
+          </span>
         </CardDescription>
         <CardAction>
           <Button
@@ -223,9 +298,10 @@ function EditProduct({ p, act, onDone }: { p: FormulaProduct; act: Act; onDone: 
   const [name, setName] = useState(p.name);
   const [days, setDays] = useState(String(p.use_within_days));
   const [memo, setMemo] = useState(p.memo ?? "");
+  const [pricing, setPricing] = useState(() => pricingForm(p));
   const [confirm, setConfirm] = useState(false);
   const daysN = Number(days);
-  const valid = name.trim() && Number.isInteger(daysN) && daysN >= 1 && daysN <= 365;
+  const valid = name.trim() && Number.isInteger(daysN) && daysN >= 1 && daysN <= 365 && pricingValid(pricing);
   return (
     <div className="edit-product grid gap-3 rounded-lg border p-3">
       <Field label="이름">
@@ -239,6 +315,7 @@ function EditProduct({ p, act, onDone }: { p: FormulaProduct; act: Act; onDone: 
           <Input className="h-11" value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="선택" />
         </Field>
       </div>
+      <PricingFields f={pricing} set={setPricing} />
       <div className="grid grid-cols-2 gap-3">
         <Button
           variant={confirm ? "destructive" : "outline"}
@@ -260,6 +337,7 @@ function EditProduct({ p, act, onDone }: { p: FormulaProduct; act: Act; onDone: 
               name: name.trim(),
               use_within_days: daysN,
               memo: memo.trim() || null,
+              ...pricingArgs(pricing),
             });
             if (ok) onDone();
           }}
@@ -277,8 +355,9 @@ function AddProduct({ act, first }: { act: Act; first: boolean }) {
   const [days, setDays] = useState("28");
   const [count, setCount] = useState(1);
   const [expires, setExpires] = useState("");
+  const [pricing, setPricing] = useState(() => pricingForm());
   const daysN = Number(days);
-  const valid = name.trim() && Number.isInteger(daysN) && daysN >= 1 && daysN <= 365;
+  const valid = name.trim() && Number.isInteger(daysN) && daysN >= 1 && daysN <= 365 && pricingValid(pricing);
 
   if (!open) {
     return (
@@ -320,6 +399,7 @@ function AddProduct({ act, first }: { act: Act; first: boolean }) {
             </Field>
           </div>
         </div>
+        <PricingFields f={pricing} set={setPricing} />
       </CardContent>
       <CardFooter>
         <Button
@@ -331,6 +411,7 @@ function AddProduct({ act, first }: { act: Act; first: boolean }) {
               action: "add_product",
               name: name.trim(),
               use_within_days: daysN,
+              ...Object.fromEntries(Object.entries(pricingArgs(pricing)).filter(([, v]) => v != null)),
               ...(count ? { count } : {}),
               ...(count && expires ? { expires_on: expires } : {}),
             });
@@ -338,6 +419,7 @@ function AddProduct({ act, first }: { act: Act; first: boolean }) {
               setName("");
               setExpires("");
               setCount(1);
+              setPricing(pricingForm());
               setOpen(false);
             }
           }}

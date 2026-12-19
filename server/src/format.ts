@@ -17,6 +17,7 @@ export function recordDetail(r: RecordRow): string {
     if (r.side) parts.push(SIDE[r.side]!);
     if (r.amount_ml != null) parts.push(`${r.amount_ml}ml`);
     if (r.duration_min != null) parts.push(`${r.duration_min}분`);
+    if (r.formula_cost_won != null) parts.push(won(r.formula_cost_won));
   } else {
     parts.push(DIAPER[r.diaper_kind ?? ""] ?? "기저귀");
     if (r.stool_color) parts.push(COLOR[r.stool_color] ?? r.stool_color);
@@ -34,10 +35,15 @@ export function describeRecord(r: RecordRow): string {
 
 export function describeSummary(s: DaySummary): string {
   const feed: string[] = [`수유 ${s.feedings}회`];
-  if (s.formula_ml) feed.push(`분유 ${s.formula_ml}ml`);
+  if (s.formula_ml) feed.push(`분유 ${s.formula_ml}ml${s.formula_cost ? ` (${won(s.formula_cost)})` : ""}`);
   if (s.pumped_ml) feed.push(`유축 ${s.pumped_ml}ml`);
   if (s.breast_min) feed.push(`직수 ${s.breast_min}분`);
   return `${s.date}: ${feed.join(", ")} / 기저귀 ${s.diapers}회 (소변 ${s.wet}, 대변 ${s.dirty})`;
+}
+
+/** 1234 → "1,234원". */
+export function won(n: number): string {
+  return `${Math.round(n).toLocaleString("ko-KR")}원`;
 }
 
 export function ago(iso: string | Date, now = new Date()): string {
