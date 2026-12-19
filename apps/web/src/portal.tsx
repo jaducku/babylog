@@ -15,10 +15,8 @@ import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@babylog/ui/components/table";
 import { config } from "./config.js";
 import { ago, COLOR, DIAPER, FEED, recordDetail as detail, SIDE, TEXTURE, won } from "@babylog/core/format";
-import { cn } from "@babylog/ui/utils";
 import {
   exportRecords,
   getFamilyContext,
@@ -33,7 +31,8 @@ import {
 } from "@babylog/core/repo";
 import { brandUrl } from "@babylog/web-kit/assets";
 import { ColumnChart, HALF } from "@babylog/web-kit/charts";
-import { CopyField, LinkTabs, PageHeader, send, StackList, Stat } from "@babylog/web-kit/layout";
+import { CopyField, LinkTabs, PageHeader, send, Stat } from "@babylog/web-kit/layout";
+import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
 import { Page } from "./page.js";
 
 /** The user portal: service intro, connector guide, and a view-only report of the user's own family. */
@@ -110,7 +109,7 @@ portal.get("/", (req, res) => {
           <Feature icon={<Droplets />} title="기저귀" text="소변·대변, 변 색과 상태를 함께." />
           <Feature icon={<Users />} title="가족 공유" text="초대 코드 하나로 배우자·조부모와 같은 기록을." />
           <Feature icon={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
-          <Feature icon={<BarChart3 />} title="웹 리포트" text="7일·30일 그래프와 일별 표, CSV 내려받기 (보기 전용)." />
+          <Feature icon={<BarChart3 />} title="웹 리포트" text="7일·30일 그래프와 기록 달력, CSV 내려받기 (보기 전용)." />
           <Feature icon={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
         </div>
       </section>
@@ -324,22 +323,28 @@ async function report(req: Request, ctx: FamilyContext) {
   const days = req.query.days === "30" ? 30 : 7;
   const todayStr = await today(ctx.timezone);
   const from = shiftDate(todayStr, -(days - 1));
-  const selected = isDate(req.query.date) && req.query.date <= todayStr ? req.query.date : todayStr;
+  const thisMonth = todayStr.slice(0, 7);
+  const asked = isDate(req.query.date) && req.query.date <= todayStr ? req.query.date : undefined;
+  const month = isMonth(req.query.month) && req.query.month <= thisMonth ? req.query.month : (asked ?? todayStr).slice(0, 7);
+  // The day shown under the calendar: the one asked for, else today in this month, else the month's last day.
+  const selected = asked?.startsWith(month) ? asked : month === thisMonth ? todayStr : `${month}-${daysInMonth(month)}`;
   const babyQ = ctx.babies.length > 1 ? baby.id : undefined;
   const daysQ = days === 30 ? "30" : undefined;
 
-  const [records, last, members, dayRecords] = await Promise.all([
+  const [records, last, members, monthRecords] = await Promise.all([
     listRecords(ctx, { babyId: baby.id, from, days, limit: 10000 }),
     lastRecords(ctx, baby.id),
     listMembers(ctx),
-    listRecords(ctx, { babyId: baby.id, from: selected, days: 1 }),
+    listRecords(ctx, { babyId: baby.id, from: `${month}-01`, days: daysInMonth(month), limit: 10000 }),
   ]);
   const byDate = new Map(summarize(records).map((d) => [d.date, d]));
   const daily: DaySummary[] = [];
   for (let i = 0; i < days; i++) {
     const date = shiftDate(from, i);
-    daily.push(byDate.get(date) ?? { date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0 });
+    daily.push(byDate.get(date) ?? emptyDay(date));
   }
+  const monthByDate = new Map(summarize(monthRecords).map((d) => [d.date, d]));
+  const dayRecords = monthRecords.filter((r) => r.local_date === selected);
   const todaySum = daily[daily.length - 1]!;
   const periodCost = daily.reduce((n, d) => n + d.formula_cost, 0);
   const tick = (d: string) => String(Number(d.slice(8)));
@@ -393,125 +398,47 @@ async function report(req: Request, ctx: FamilyContext) {
         </CardContent>
       </Card>
 
-      <Card className="gap-2 pb-2">
+      <Card className="gap-4 pb-2" id="calendar">
         <CardHeader>
-          <CardTitle>일별 표</CardTitle>
-          <CardDescription>날짜를 누르면 그날 기록을 봅니다.</CardDescription>
+          <CardTitle>달력</CardTitle>
+          <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>날짜를 누르면 그날 기록을 아래에 보여 줍니다.</span>
+            <span className="inline-flex items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-0.5">
+                <Milk className="text-brand size-3" />
+                수유
+              </span>
+              <span className="inline-flex items-center gap-0.5">
+                <Droplets className="text-chart-2 size-3" />
+                기저귀 횟수
+              </span>
+            </span>
+          </CardDescription>
         </CardHeader>
-        <CardContent className="px-2 sm:px-4">
-          <StackList
-            items={[...daily].reverse().map((d) => {
-              const none = d.feedings + d.diapers === 0;
-              const feed = [
-                `수유 ${d.feedings}회`,
-                ...(d.formula_ml ? [`분유 ${d.formula_ml}ml${d.formula_cost ? ` (${won(d.formula_cost)})` : ""}`] : []),
-                ...(d.pumped_ml ? [`유축 ${d.pumped_ml}ml`] : []),
-                ...(d.breast_min ? [`직수 ${d.breast_min}분`] : []),
-              ];
-              return {
-                key: d.date,
-                title: dayLabel(d.date, todayStr),
-                href: `${link({ baby: babyQ, days: daysQ, date: d.date === todayStr ? undefined : d.date })}#day`,
-                active: d.date === selected,
-                muted: none,
-                lines: none ? [["기록 없음"]] : [feed, [`기저귀 ${d.diapers}회`, `소변 ${d.wet}`, `대변 ${d.dirty}`]],
-              };
-            })}
+        <CardContent className="px-2 sm:px-6">
+          <MonthCalendar
+            month={month}
+            todayStr={todayStr}
+            selected={selected}
+            byDate={monthByDate}
+            dayHref={(date) =>
+              `${link({ baby: babyQ, days: daysQ, date: date === todayStr ? undefined : date })}#calendar`
+            }
+            monthHref={(m) => `${link({ baby: babyQ, days: daysQ, month: m === thisMonth ? undefined : m })}#calendar`}
           />
-          <Table containerClassName="hidden sm:block">
-            <TableHeader>
-              <TableRow>
-                <TableHead>날짜</TableHead>
-                <TableHead className="text-right">수유</TableHead>
-                <TableHead className="text-right">분유</TableHead>
-                <TableHead className="text-right">분유 비용</TableHead>
-                <TableHead className="text-right">유축</TableHead>
-                <TableHead className="text-right">직수</TableHead>
-                <TableHead className="text-right">기저귀</TableHead>
-                <TableHead className="text-right">소변</TableHead>
-                <TableHead className="text-right">대변</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {[...daily].reverse().map((d) => (
-                <TableRow
-                  key={d.date}
-                  data-state={d.date === selected ? "selected" : undefined}
-                  className={cn("tabular-nums", d.feedings + d.diapers === 0 && "text-muted-foreground")}
-                >
-                  <TableCell>
-                    <a className="underline-offset-4 hover:underline" href={`${link({ baby: babyQ, days: daysQ, date: d.date === todayStr ? undefined : d.date })}#day`}>
-                      {dayLabel(d.date, todayStr)}
-                    </a>
-                  </TableCell>
-                  <TableCell className="text-right">{d.feedings}</TableCell>
-                  <TableCell className="text-right">{d.formula_ml ? `${d.formula_ml}ml` : "—"}</TableCell>
-                  <TableCell className="text-right">{d.formula_cost ? won(d.formula_cost) : "—"}</TableCell>
-                  <TableCell className="text-right">{d.pumped_ml ? `${d.pumped_ml}ml` : "—"}</TableCell>
-                  <TableCell className="text-right">{d.breast_min ? `${d.breast_min}분` : "—"}</TableCell>
-                  <TableCell className="text-right">{d.diapers}</TableCell>
-                  <TableCell className="text-right">{d.wet}</TableCell>
-                  <TableCell className="text-right">{d.dirty}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
         </CardContent>
-      </Card>
-
-      <Card className="gap-2 pb-2" id="day">
-        <CardHeader>
-          <CardTitle>{dayLabel(selected, todayStr)} 기록</CardTitle>
-          <CardDescription>{dayRecords.length}건</CardDescription>
-        </CardHeader>
-        <CardContent className="px-2 sm:px-4">
-          {dayRecords.length === 0 ? (
-            <p className="text-muted-foreground px-2 py-6 text-sm">이 날의 기록이 없습니다.</p>
-          ) : (
-            <>
-              <StackList
-                items={dayRecords.map((r) => ({
-                  key: r.id,
-                  leading: <span className="w-11 shrink-0 self-start font-medium tabular-nums">{r.local_time}</span>,
-                  title: (
-                    <span className="inline-flex items-start gap-1.5">
-                      {r.type === "feeding" ? <Milk className="text-brand mt-0.5 size-4 shrink-0" /> : <Droplets className="text-chart-2 mt-0.5 size-4 shrink-0" />}
-                      <span>{detail(r)}</span>
-                    </span>
-                  ),
-                  lines: [r.memo ? [r.memo] : [], showAuthor && r.created_by_name ? [r.created_by_name] : []],
-                }))}
-              />
-            <Table containerClassName="hidden sm:block">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>시간</TableHead>
-                  <TableHead>종류</TableHead>
-                  <TableHead>내용</TableHead>
-                  <TableHead>메모</TableHead>
-                  {showAuthor && <TableHead>기록</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {dayRecords.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="tabular-nums">{r.local_time}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" className="gap-1">
-                        {r.type === "feeding" ? <Milk /> : <Droplets />}
-                        {r.type === "feeding" ? "수유" : "기저귀"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{detail(r)}</TableCell>
-                    <TableCell className="text-muted-foreground min-w-40 whitespace-normal">{r.memo ?? ""}</TableCell>
-                    {showAuthor && <TableCell className="text-muted-foreground">{r.created_by_name ?? ""}</TableCell>}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            </>
+        <div id="day" className="grid grid-cols-1 gap-3 border-t px-2 pt-5 sm:px-6">
+          <div className="flex items-baseline justify-between gap-3 px-2 sm:px-0">
+            <h3 className="font-semibold">{dayLabel(selected, todayStr)}</h3>
+            <span className="text-muted-foreground text-sm tabular-nums">{dayRecords.length}건</span>
+          </div>
+          {dayRecords.length > 0 && (
+            <div className="px-2 sm:px-0">
+              <DayTotals sum={monthByDate.get(selected) ?? emptyDay(selected)} />
+            </div>
           )}
-        </CardContent>
+          <DayRecords records={dayRecords} showAuthor={showAuthor} />
+        </div>
       </Card>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
