@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, Droplets, Milk } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -7,6 +8,7 @@ import { Separator } from "@babylog/ui/components/separator";
 import { Tabs, TabsList, TabsTrigger } from "@babylog/ui/components/tabs";
 import { cn } from "@babylog/ui/utils";
 import { COLORS, fmtDate, recordText, shiftDate } from "./labels";
+import { AnimatedNumber, SegmentPill, SPRING, listItem, useGroupId } from "./motion";
 import type { RecordRow, RecordsView } from "./types";
 
 export type ReportArgs = { type?: "feeding" | "diaper"; days: number; date?: string; baby?: string };
@@ -94,7 +96,7 @@ function DayChart({ days, series, unit, today }: { days: Day[]; series: Series[]
   const [ref, width] = useWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
   const H = 168;
-  const pad = { top: 18, right: 4, bottom: 22, left: 30 };
+  const pad = { top: 18, right: 4, bottom: 22, left: 38 };
   const totals = days.map((d) => series.reduce((a, s) => a + s.value(d), 0));
   const max = niceMax(Math.max(...totals));
   const ticks = [0, max / 2, max].filter((t) => Number.isInteger(t));
@@ -113,8 +115,19 @@ function DayChart({ days, series, unit, today }: { days: Day[]; series: Series[]
 
   return (
     <div className="grid gap-2">
-      <p className="text-muted-foreground min-h-5 text-sm tabular-nums" aria-live="polite">
-        {active != null ? fmt(active) : "막대를 누르면 그날 값을 볼 수 있어요"}
+      <p className="text-muted-foreground relative grid min-h-5 overflow-hidden text-sm tabular-nums" aria-live="polite">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <m.span
+            key={active ?? "hint"}
+            className={cn("col-start-1 row-start-1", active != null && "text-foreground font-medium")}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6, transition: { duration: 0.1 } }}
+            transition={{ duration: 0.16 }}
+          >
+            {active != null ? fmt(active) : "막대를 누르면 그날 값을 볼 수 있어요"}
+          </m.span>
+        </AnimatePresence>
       </p>
       {series.length > 1 && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -139,6 +152,22 @@ function DayChart({ days, series, unit, today }: { days: Day[]; series: Series[]
                 </text>
               </g>
             ))}
+            <AnimatePresence>
+              {active != null && (
+                <m.rect
+                  key="hl"
+                  y={pad.top}
+                  width={slot}
+                  height={plotH}
+                  rx={4}
+                  className="fill-muted"
+                  initial={{ opacity: 0, x: pad.left + slot * active }}
+                  animate={{ opacity: 1, x: pad.left + slot * active }}
+                  exit={{ opacity: 0 }}
+                  transition={SPRING}
+                />
+              )}
+            </AnimatePresence>
             {days.map((d, i) => {
               const cx = pad.left + slot * i + slot / 2;
               let base = 0;
@@ -152,7 +181,6 @@ function DayChart({ days, series, unit, today }: { days: Day[]; series: Series[]
                 });
               return (
                 <g key={d.date}>
-                  {active === i && <rect x={cx - slot / 2} y={pad.top} width={slot} height={plotH} className="fill-muted" />}
                   {segs.map((g, j) => {
                     const top = y(g.y1);
                     // 2px surface gap between stacked segments
@@ -162,17 +190,29 @@ function DayChart({ days, series, unit, today }: { days: Day[]; series: Series[]
                     const x0 = cx - barW / 2;
                     const yb = top + h;
                     return (
-                      <path
+                      <m.path
                         key={g.s.label}
+                        // bars grow from the axis, left to right, whenever the chart opens or its data changes
+                        initial={{ scaleY: 0 }}
+                        animate={{ scaleY: 1, opacity: active == null || active === i ? 1 : 0.55 }}
+                        transition={{ scaleY: { ...SPRING, delay: 0.05 + i * Math.min(0.03, 0.5 / days.length) }, opacity: { duration: 0.15 } }}
+                        style={{ originY: 1 }}
                         className={g.s.fill}
                         d={`M${x0},${yb} V${top + r} Q${x0},${top} ${x0 + r},${top} H${x0 + barW - r} Q${x0 + barW},${top} ${x0 + barW},${top + r} V${yb} Z`}
                       />
                     );
                   })}
                   {i === peak && totals[i]! > 0 && (
-                    <text x={cx} y={y(totals[i]!) - 5} textAnchor="middle" className="fill-foreground text-[11px] font-medium tabular-nums">
+                    <m.text
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0, transition: { delay: 0.35 + i * Math.min(0.03, 0.5 / days.length) } }}
+                      x={cx}
+                      y={y(totals[i]!) - 5}
+                      textAnchor="middle"
+                      className="fill-foreground text-[11px] font-medium tabular-nums"
+                    >
                       {totals[i]!.toLocaleString("ko-KR")}
-                    </text>
+                    </m.text>
                   )}
                   {(days.length - 1 - i) % every === 0 && (
                     <text x={cx} y={H - 6} textAnchor="middle" className="fill-muted-foreground text-[11px] tabular-nums">
@@ -202,9 +242,9 @@ function DayChart({ days, series, unit, today }: { days: Day[]; series: Series[]
 
 // ------------------------------------------------------------------ pieces
 
-function Tile({ label, value, hint, swatch }: { label: string; value: string; hint?: string; swatch?: string }) {
+function Tile({ label, value, unit, hint, swatch }: { label: string; value: number; unit: string; hint?: string; swatch?: string }) {
   return (
-    <div className="bg-muted/50 grid content-start gap-0.5 rounded-lg px-3 py-2.5">
+    <m.div whileTap={{ scale: 0.97 }} className="bg-muted/50 grid content-start gap-0.5 rounded-lg px-3 py-2.5">
       <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
         {swatch && (
           <svg className="size-2.5" aria-hidden="true">
@@ -213,9 +253,12 @@ function Tile({ label, value, hint, swatch }: { label: string; value: string; hi
         )}
         {label}
       </span>
-      <span className="text-xl font-semibold tracking-tight tabular-nums">{value}</span>
+      <span className="text-xl font-semibold tracking-tight tabular-nums">
+        <AnimatedNumber value={value} />
+        {unit}
+      </span>
       {hint && <span className="text-muted-foreground text-xs leading-snug">{hint}</span>}
-    </div>
+    </m.div>
   );
 }
 
@@ -232,7 +275,7 @@ function FeedingSection({ v, days }: { v: RecordsView; days: Day[] }) {
   };
   const available = (["ml", "count", "min"] as FeedMetric[]).filter((k) => k === "count" || (k === "ml" ? ml : min) > 0);
   const [metric, setMetric] = useState<FeedMetric>(ml > 0 ? "ml" : "count");
-  const m = metrics[available.includes(metric) ? metric : "count"];
+  const pick = metrics[available.includes(metric) ? metric : "count"];
   const many = v.days > 1;
   const per = (n: number, unit: string, decimals = 0) => (many ? `하루 ${avg(n, v.days, decimals)}${unit}` : undefined);
 
@@ -246,9 +289,9 @@ function FeedingSection({ v, days }: { v: RecordsView; days: Day[] }) {
       </CardHeader>
       <CardContent className="grid gap-4">
         <div className="grid grid-cols-3 gap-2">
-          <Tile label="횟수" value={`${count}회`} hint={per(count, "회", 1)} />
-          <Tile label="분유·유축" value={`${ml.toLocaleString("ko-KR")}ml`} hint={per(ml, "ml")} />
-          <Tile label="직수" value={`${min}분`} hint={per(min, "분")} />
+          <Tile label="횟수" value={count} unit="회" hint={per(count, "회", 1)} />
+          <Tile label="분유·유축" value={ml} unit="ml" hint={per(ml, "ml")} />
+          <Tile label="직수" value={min} unit="분" hint={per(min, "분")} />
         </div>
         {many && count > 0 && (
           <>
@@ -263,7 +306,7 @@ function FeedingSection({ v, days }: { v: RecordsView; days: Day[] }) {
                 </TabsList>
               </Tabs>
             )}
-            <DayChart days={days} unit={m.unit} today={v.today} series={[{ label: m.tab, fill: "fill-chart-1", value: m.value }]} />
+            <DayChart key={pick.tab} days={days} unit={pick.unit} today={v.today} series={[{ label: pick.tab, fill: "fill-chart-1", value: pick.value }]} />
           </>
         )}
       </CardContent>
@@ -291,9 +334,9 @@ function DiaperSection({ v, days }: { v: RecordsView; days: Day[] }) {
       </CardHeader>
       <CardContent className="grid gap-4">
         <div className="grid grid-cols-3 gap-2">
-          <Tile label="교체" value={`${total}회`} hint={many ? `하루 ${avg(total, v.days)}회` : undefined} />
-          <Tile label="소변" value={`${wet + both}회`} hint={both ? `둘 다 ${both}회` : undefined} />
-          <Tile label="대변" value={`${dirty + both}회`} hint={both ? `둘 다 ${both}회` : undefined} />
+          <Tile label="교체" value={total} unit="회" hint={many ? `하루 ${avg(total, v.days)}회` : undefined} />
+          <Tile label="소변" value={wet + both} unit="회" hint={both ? `둘 다 ${both}회` : undefined} />
+          <Tile label="대변" value={dirty + both} unit="회" hint={both ? `둘 다 ${both}회` : undefined} />
         </div>
         {colors.size > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -332,8 +375,8 @@ function RecordList({ records, shared }: { records: RecordRow[]; shared: boolean
   if (records.length === 0) return <p className="text-muted-foreground py-8 text-center text-sm">기록이 없어요</p>;
   return (
     <ul className="divide-y">
-      {records.map((r) => (
-        <li key={r.id} className="flex min-h-12 items-center gap-3 px-4 py-3">
+      {records.map((r, i) => (
+        <m.li key={r.id} {...listItem(i)} className="flex min-h-12 items-center gap-3 px-4 py-3">
           <time className="text-muted-foreground w-11 shrink-0 text-sm tabular-nums">{r.local_time}</time>
           <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : <Droplets />}</span>
           <span className="min-w-0 flex-1 text-[15px]">
@@ -341,7 +384,7 @@ function RecordList({ records, shared }: { records: RecordRow[]; shared: boolean
             {r.memo && <span className="text-muted-foreground"> · {r.memo}</span>}
           </span>
           {shared && r.created_by_name && <span className="text-muted-foreground shrink-0 text-xs">{r.created_by_name}</span>}
-        </li>
+        </m.li>
       ))}
     </ul>
   );
@@ -388,6 +431,7 @@ export function Report({
   const base = { ...(v.type ? { type: v.type } : {}), ...(v.baby ? { baby: v.baby.id } : {}) };
   const title = v.type === "feeding" ? "수유 기록" : v.type === "diaper" ? "기저귀 기록" : "기록";
   const sorted = [...v.records].sort((a, b) => (a.at < b.at ? 1 : -1));
+  const rangeGroup = useGroupId();
 
   let body: ReactNode;
   if (v.days === 1) {
@@ -395,8 +439,8 @@ export function Report({
   } else {
     body = (
       <ul className="divide-y">
-        {[...days].reverse().map((d) => (
-          <li key={d.date}>
+        {[...days].reverse().map((d, i) => (
+          <m.li key={d.date} {...listItem(i)}>
             <button
               type="button"
               className="day hover:bg-muted/50 focus-visible:bg-muted/50 flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left outline-none"
@@ -409,7 +453,7 @@ export function Report({
               </span>
               <ChevronRight className="text-muted-foreground size-4 shrink-0" />
             </button>
-          </li>
+          </m.li>
         ))}
       </ul>
     );
@@ -441,17 +485,21 @@ export function Report({
       </Tabs>
 
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="기간">
-        {RANGES.map((r) => (
-          <Button
-            key={r.days}
-            variant={rangeKey === String(r.days) ? "secondary" : "ghost"}
-            className={cn("h-11", rangeKey === String(r.days) && "font-semibold")}
-            aria-pressed={rangeKey === String(r.days)}
-            onClick={() => open({ ...base, days: r.days })}
-          >
-            {r.label}
-          </Button>
-        ))}
+        {RANGES.map((r) => {
+          const on = rangeKey === String(r.days);
+          return (
+            <Button
+              key={r.days}
+              variant="ghost"
+              className={cn("relative h-11 hover:bg-transparent", on && "font-semibold")}
+              aria-pressed={on}
+              onClick={() => open({ ...base, days: r.days })}
+            >
+              {on && <SegmentPill group={rangeGroup} className="bg-secondary dark:bg-secondary shadow-none" />}
+              <span className="relative">{r.label}</span>
+            </Button>
+          );
+        })}
       </div>
 
       {v.type !== "diaper" && <FeedingSection key={`f-${v.from}-${v.days}`} v={v} days={days} />}
@@ -462,7 +510,7 @@ export function Report({
           <h2 className="font-semibold">{v.days === 1 ? `기록 ${v.records.length}건` : "날짜별"}</h2>
         </div>
         <Separator />
-        {body}
+        <div key={`${v.type}-${v.from}-${v.days}`}>{body}</div>
       </Card>
     </>
   );

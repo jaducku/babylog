@@ -13,7 +13,8 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
+import { type ComponentProps, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Alert, AlertDescription } from "@babylog/ui/components/alert";
 import { Badge } from "@babylog/ui/components/badge";
@@ -27,6 +28,7 @@ import { ToggleGroup, ToggleGroupItem } from "@babylog/ui/components/toggle-grou
 import { cn } from "@babylog/ui/utils";
 import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, shiftDate, won } from "./labels";
 import { FormulaScreen } from "./formula";
+import { BusyBar, Collapse, EASE_OUT, SegmentPill, SOFT, SPRING, SwapText, listItem, useGroupId } from "./motion";
 import { Report, type ReportArgs } from "./report";
 import type { CatalogItem, Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, Side } from "./types";
 import "./index.css";
@@ -199,37 +201,94 @@ function Root() {
 
   const shared = !!data?.family && data.family.members.length > 1;
 
+  // Which screen is up; report and formula sit "to the right" of home, so they slide in from the right and back out to it.
+  const screen = report ? "report" : formula ? "formula" : !data ? "loading" : data.family ? "home" : "setup";
+  const depth = screen === "report" || screen === "formula" ? 1 : 0;
+  const lastDepth = useRef(depth);
+  const dir = depth >= lastDepth.current ? 1 : -1;
+  useEffect(() => {
+    lastDepth.current = depth;
+  }, [depth]);
+
   return (
-    <main
-      className={cn(
-        "mx-auto flex max-w-[480px] flex-col gap-4 px-[calc(1rem+var(--safe-left,0px))] pt-[calc(1rem+var(--safe-top,0px))] pb-[calc(1rem+var(--safe-bottom,0px))] transition-opacity",
-        busy && "pointer-events-none opacity-60",
-      )}
-    >
-      {error && (
-        <Alert variant="destructive" onClick={() => setError(null)}>
-          <AlertCircle />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      {report ? (
-        <Report v={report} shared={shared} open={openReport} onBack={closeReport} />
-      ) : formula ? (
-        <FormulaScreen v={formula} act={formulaAction} search={searchCatalog} onBack={closeFormula} />
-      ) : !data ? (
-        <p className="text-muted-foreground py-10 text-center text-sm">불러오는 중…</p>
-      ) : data.family ? (
-        <Home
-          data={data}
-          run={run}
-          reload={reload}
-          openReport={openReport}
-          openFormula={() => formulaAction({ action: "list" })}
+    <LazyMotion features={domMax} strict>
+      <MotionConfig reducedMotion="user" transition={SPRING}>
+        <BusyBar busy={busy} />
+        <main
+          aria-busy={busy}
+          className={cn(
+            "mx-auto flex max-w-[480px] flex-col gap-4 px-[calc(1rem+var(--safe-left,0px))] pt-[calc(1rem+var(--safe-top,0px))] pb-[calc(1rem+var(--safe-bottom,0px))]",
+            busy && "pointer-events-none",
+          )}
+        >
+          <AnimatePresence initial={false}>
+            {error && (
+              <m.div
+                key="error"
+                initial={{ opacity: 0, y: -12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1, x: [0, -6, 6, -3, 3, 0], transition: { ...SPRING, x: { duration: 0.4, delay: 0.1 } } }}
+                exit={{ opacity: 0, y: -8, transition: { duration: 0.15 } }}
+              >
+                <Alert variant="destructive" onClick={() => setError(null)}>
+                  <AlertCircle />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              </m.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence mode="wait" custom={dir}>
+            <m.div
+              key={screen}
+              custom={dir}
+              variants={SCREEN}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              className="flex flex-col gap-4"
+            >
+              {report ? (
+                <Report v={report} shared={shared} open={openReport} onBack={closeReport} />
+              ) : formula ? (
+                <FormulaScreen v={formula} act={formulaAction} search={searchCatalog} onBack={closeFormula} />
+              ) : !data ? (
+                <Loading />
+              ) : data.family ? (
+                <Home
+                  data={data}
+                  run={run}
+                  reload={reload}
+                  openReport={openReport}
+                  openFormula={() => formulaAction({ action: "list" })}
+                />
+              ) : (
+                <Setup name={data.me.name} run={run} />
+              )}
+            </m.div>
+          </AnimatePresence>
+        </main>
+      </MotionConfig>
+    </LazyMotion>
+  );
+}
+
+const SCREEN = {
+  enter: (dir: number) => ({ opacity: 0, x: dir * 28 }),
+  center: { opacity: 1, x: 0, transition: { x: SOFT, opacity: { duration: 0.2 } } },
+  exit: (dir: number) => ({ opacity: 0, x: dir * -20, transition: { duration: 0.14, ease: EASE_OUT } }),
+};
+
+function Loading() {
+  return (
+    <div className="grid gap-3 py-2" aria-label="불러오는 중">
+      {[0, 1, 2].map((i) => (
+        <m.div
+          key={i}
+          className={cn("bg-muted rounded-xl", i === 0 ? "h-10 w-1/3" : i === 1 ? "h-24" : "h-48")}
+          animate={{ opacity: [0.5, 1, 0.5] }}
+          transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.15 }}
         />
-      ) : (
-        <Setup name={data.me.name} run={run} />
-      )}
-    </main>
+      ))}
+    </div>
   );
 }
 
@@ -348,6 +407,12 @@ function Home({
   const [now, setNow] = useState(Date.now());
   const [sheet, setSheet] = useState<Sheet>(null);
   const [showFamily, setShowFamily] = useState(false);
+  // Earlier day: the list slides in from the left; later day: from the right.
+  const lastDate = useRef(data.date);
+  const dayDir: 1 | -1 = data.date < lastDate.current ? -1 : 1;
+  useEffect(() => {
+    lastDate.current = data.date;
+  }, [data.date]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
@@ -363,7 +428,7 @@ function Home({
 
   return (
     <>
-      <header className="flex min-h-11 items-center justify-between gap-2">
+      <m.header layout="position" className="flex min-h-11 items-center justify-between gap-2">
         {babies.length > 1 ? (
           <Tabs value={baby.id} onValueChange={(id) => run(async () => {}, { baby: id })}>
             <TabsList className="h-11">
@@ -392,79 +457,116 @@ function Home({
             가족
           </Button>
         </div>
-      </header>
+      </m.header>
       {babies.length > 1 && <h1 className="sr-only">{baby.name}</h1>}
 
-      {showFamily && <FamilyPanel data={data} run={run} />}
+      <AnimatePresence initial={false}>
+        {showFamily && (
+          <m.div
+            key="family"
+            initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98, transition: { duration: 0.15 } }}
+            style={{ originY: 0 }}
+          >
+            <FamilyPanel data={data} run={run} />
+          </m.div>
+        )}
+      </AnimatePresence>
 
-      <div className="grid grid-cols-2 gap-3">
+      <m.div layout="position" className="grid grid-cols-2 gap-3">
         <LastCard icon={<Milk />} label="마지막 수유" rec={last.feeding} now={now} onOpen={() => openReport({ type: "feeding", days: 7, baby: baby.id })} />
         <LastCard icon={<Droplets />} label="마지막 기저귀" rec={last.diaper} now={now} onOpen={() => openReport({ type: "diaper", days: 7, baby: baby.id })} />
-      </div>
+      </m.div>
 
-      {warnings.length > 0 && (
-        <button
-          type="button"
-          className="formula-warning bg-card hover:bg-muted/40 flex min-h-12 w-full items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm"
-          onClick={openFormula}
-        >
-          <AlertCircle className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1">
-            {warnings[0]!.text}
-            {warnings.length > 1 && <span className="text-muted-foreground"> 외 {warnings.length - 1}건</span>}
-          </span>
-          <ChevronRight className="text-muted-foreground size-4 shrink-0" />
-        </button>
-      )}
+      <AnimatePresence initial={false}>
+        {warnings.length > 0 && (
+          <m.button
+            key="warning"
+            layout="position"
+            type="button"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, transition: { duration: 0.15 } }}
+            whileTap={{ scale: 0.98 }}
+            className="formula-warning bg-card hover:bg-muted/40 flex min-h-12 w-full items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm"
+            onClick={openFormula}
+          >
+            <AlertCircle className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">
+              {warnings[0]!.text}
+              {warnings.length > 1 && <span className="text-muted-foreground"> 외 {warnings.length - 1}건</span>}
+            </span>
+            <ChevronRight className="text-muted-foreground size-4 shrink-0" />
+          </m.button>
+        )}
+      </AnimatePresence>
 
-      {sheet ? (
-        <RecordForm
-          key={sheet.edit?.id ?? sheet.mode}
-          sheet={sheet}
-          last={sheet.mode === "feeding" ? last.feeding : last.diaper}
-          tz={tz}
-          date={date}
-          today={today}
-          products={products}
-          openFormula={openFormula}
-          onCancel={() => setSheet(null)}
-          onSave={async (args) => {
-            const ok = await run(() =>
-              sheet.edit
-                ? call("edit_record", { id: sheet.edit.id, ...args })
-                : call(sheet.mode === "feeding" ? "log_feeding" : "log_diaper", { baby: baby.id, ...args }),
-            );
-            if (ok) setSheet(null);
-          }}
-          onDelete={
-            sheet.edit
-              ? async () => {
-                  const ok = await run(() => call("edit_record", { id: sheet.edit!.id, delete: true }));
-                  if (ok) setSheet(null);
-                }
-              : undefined
-          }
-        />
-      ) : (
-        <div className="grid grid-cols-2 gap-3">
-          <Button size="xl" onClick={() => setSheet({ mode: "feeding" })}>
-            <Milk />
-            수유 기록
-          </Button>
-          <Button size="xl" onClick={() => setSheet({ mode: "diaper" })}>
-            <Droplets />
-            기저귀 기록
-          </Button>
-        </div>
-      )}
+      <AnimatePresence mode="popLayout" initial={false}>
+        {sheet ? (
+          <m.div
+            key={`form-${sheet.edit?.id ?? sheet.mode}`}
+            layout="position"
+            initial={{ opacity: 0, y: 16, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.97, transition: { duration: 0.16, ease: EASE_OUT } }}
+            style={{ originY: 0 }}
+          >
+            <RecordForm
+              sheet={sheet}
+              last={sheet.mode === "feeding" ? last.feeding : last.diaper}
+              tz={tz}
+              date={date}
+              today={today}
+              products={products}
+              openFormula={openFormula}
+              onCancel={() => setSheet(null)}
+              onSave={async (args) => {
+                const ok = await run(() =>
+                  sheet.edit
+                    ? call("edit_record", { id: sheet.edit.id, ...args })
+                    : call(sheet.mode === "feeding" ? "log_feeding" : "log_diaper", { baby: baby.id, ...args }),
+                );
+                if (ok) setSheet(null);
+              }}
+              onDelete={
+                sheet.edit
+                  ? async () => {
+                      const ok = await run(() => call("edit_record", { id: sheet.edit!.id, delete: true }));
+                      if (ok) setSheet(null);
+                    }
+                  : undefined
+              }
+            />
+          </m.div>
+        ) : (
+          <m.div
+            key="actions"
+            layout="position"
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12 } }}
+            className="grid grid-cols-2 gap-3"
+          >
+            <TapButton size="xl" onClick={() => setSheet({ mode: "feeding" })}>
+              <Milk />
+              수유 기록
+            </TapButton>
+            <TapButton size="xl" onClick={() => setSheet({ mode: "diaper" })}>
+              <Droplets />
+              기저귀 기록
+            </TapButton>
+          </m.div>
+        )}
+      </AnimatePresence>
 
-      <Card className="gap-0 py-0">
+      <MCard layout="position" className="gap-0 overflow-hidden py-0">
         <div className="flex items-center justify-between px-2 pt-2">
-          <Button variant="ghost" size="icon-lg" onClick={() => reload({ date: shiftDate(date, -1) })} aria-label="이전 날">
+          <TapButton variant="ghost" size="icon-lg" onClick={() => reload({ date: shiftDate(date, -1) })} aria-label="이전 날">
             <ChevronLeft className="size-5" />
-          </Button>
-          <span className="text-[15px] font-semibold">{fmtDate(date, today)}</span>
-          <Button
+          </TapButton>
+          <SwapText text={fmtDate(date, today)} dir={dayDir} className="text-[15px] font-semibold" />
+          <TapButton
             variant="ghost"
             size="icon-lg"
             disabled={date >= today}
@@ -472,55 +574,133 @@ function Home({
             aria-label="다음 날"
           >
             <ChevronRight className="size-5" />
-          </Button>
+          </TapButton>
         </div>
-        <div className="flex flex-wrap justify-center gap-1.5 px-4 pt-1 pb-3">
-          {summaryParts(summary).map((p) => (
-            <Badge key={p} variant="secondary" className="font-normal">
-              {p}
-            </Badge>
-          ))}
-        </div>
-        <Separator />
-        {records.length === 0 ? (
-          <p className="text-muted-foreground py-8 text-center text-sm">기록이 없어요</p>
-        ) : (
-          <ul className="divide-y">
-            {records.map((r) => (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  className="row hover:bg-muted/50 focus-visible:bg-muted/50 flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left outline-none"
-                  onClick={() => setSheet({ mode: r.type, edit: r })}
-                  aria-label={`${r.local_time} 기록 수정`}
-                >
-                  <time className="text-muted-foreground w-11 shrink-0 text-sm tabular-nums">{r.local_time}</time>
-                  <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : <Droplets />}</span>
-                  <span className="min-w-0 flex-1 text-[15px]">
-                    {recordText(r)}
-                    {r.memo && <span className="text-muted-foreground"> · {r.memo}</span>}
-                  </span>
-                  {shared && r.created_by_name && <span className="text-muted-foreground shrink-0 text-xs">{r.created_by_name}</span>}
-                  <ChevronRight className="text-muted-foreground size-4 shrink-0" />
-                </button>
-              </li>
+        <m.div layout className="flex flex-wrap justify-center gap-1.5 px-4 pt-1 pb-3">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {summaryParts(summary).map((p) => (
+              <m.span
+                key={p}
+                layout
+                initial={{ opacity: 0, scale: 0.6 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.12 } }}
+              >
+                <Badge variant="secondary" className="font-normal">
+                  {p}
+                </Badge>
+              </m.span>
             ))}
-          </ul>
-        )}
-      </Card>
+          </AnimatePresence>
+        </m.div>
+        <Separator />
+        <AnimatePresence mode="popLayout" initial={false} custom={dayDir}>
+          <m.div
+            key={date}
+            custom={dayDir}
+            variants={DAY}
+            initial="enter"
+            animate="center"
+            exit="exit"
+          >
+            <DayRecords records={records} shared={shared} onOpen={(r) => setSheet({ mode: r.type, edit: r })} />
+          </m.div>
+        </AnimatePresence>
+      </MCard>
     </>
+  );
+}
+
+const MCard = m.create(Card);
+const MButton = m.create(Button);
+/** A button that gives a little under the finger. */
+function TapButton(props: ComponentProps<typeof MButton>) {
+  return <MButton whileTap={{ scale: 0.95 }} {...props} />;
+}
+
+const DAY = {
+  enter: (dir: number) => ({ opacity: 0, x: dir * 40 }),
+  center: { opacity: 1, x: 0, transition: { x: SOFT, opacity: { duration: 0.18 } } },
+  exit: (dir: number) => ({ opacity: 0, x: dir * -40, transition: { duration: 0.14 } }),
+};
+
+/**
+ * The day's records. Rows come in one after another when the day opens; after
+ * that a new record unfolds at its place with a short highlight, and a deleted
+ * one folds away.
+ */
+function DayRecords({ records, shared, onOpen }: { records: RecordRow[]; shared: boolean; onOpen: (r: RecordRow) => void }) {
+  const seen = useRef<Set<string> | null>(null);
+  const first = seen.current === null;
+  const known = seen.current ?? new Set<string>();
+  useEffect(() => {
+    seen.current = new Set(records.map((r) => r.id));
+  }, [records]);
+
+  if (records.length === 0) {
+    return (
+      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-muted-foreground py-8 text-center text-sm">
+        기록이 없어요
+      </m.p>
+    );
+  }
+  return (
+    <ul className="divide-y">
+      <AnimatePresence initial={false}>
+        {records.map((r, i) => {
+          const fresh = !first && !known.has(r.id);
+          return (
+            <m.li
+              key={r.id}
+              layout="position"
+              {...(first ? listItem(i) : { initial: fresh ? { opacity: 0, height: 0 } : false, animate: { opacity: 1, height: "auto" } })}
+              exit={{ opacity: 0, height: 0, transition: { duration: 0.22, ease: EASE_OUT } }}
+              className="relative overflow-hidden"
+            >
+              {fresh && (
+                <m.span
+                  aria-hidden="true"
+                  className="bg-primary/10 pointer-events-none absolute inset-0"
+                  initial={{ opacity: 1 }}
+                  animate={{ opacity: 0 }}
+                  transition={{ duration: 1.6, delay: 0.3, ease: "easeOut" }}
+                />
+              )}
+              <m.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                className="row hover:bg-muted/50 focus-visible:bg-muted/50 relative flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left transition-colors outline-none"
+                onClick={() => onOpen(r)}
+                aria-label={`${r.local_time} 기록 수정`}
+              >
+                <time className="text-muted-foreground w-11 shrink-0 text-sm tabular-nums">{r.local_time}</time>
+                <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : <Droplets />}</span>
+                <span className="min-w-0 flex-1 text-[15px]">
+                  {recordText(r)}
+                  {r.memo && <span className="text-muted-foreground"> · {r.memo}</span>}
+                </span>
+                {shared && r.created_by_name && <span className="text-muted-foreground shrink-0 text-xs">{r.created_by_name}</span>}
+                <ChevronRight className="text-muted-foreground size-4 shrink-0" />
+              </m.button>
+            </m.li>
+          );
+        })}
+      </AnimatePresence>
+    </ul>
   );
 }
 
 function LastCard({ icon, label, rec, now, onOpen }: { icon: ReactNode; label: string; rec: RecordRow | null; now: number; onOpen: () => void }) {
   return (
-    <Card
-      className="last hover:bg-muted/40 focus-visible:ring-ring/50 cursor-pointer gap-1 px-4 py-4 text-left outline-none focus-visible:ring-[3px]"
+    <MCard
+      whileHover={{ y: -2 }}
+      whileTap={{ scale: 0.97 }}
+      className="last hover:bg-muted/40 focus-visible:ring-ring/50 relative cursor-pointer gap-1 overflow-hidden px-4 py-4 text-left transition-colors outline-none focus-visible:ring-[3px]"
       role="button"
       tabIndex={0}
       aria-label={`${label} · 일별 기록 보기`}
       onClick={onOpen}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
+      onKeyDown={(e: KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
     >
       <div className="text-muted-foreground flex items-center justify-between gap-1.5 text-xs font-medium [&_svg]:size-3.5">
         <span className="flex items-center gap-1.5">
@@ -529,17 +709,44 @@ function LastCard({ icon, label, rec, now, onOpen }: { icon: ReactNode; label: s
         </span>
         <ChevronRight className="opacity-60" />
       </div>
-      {rec ? (
-        <>
-          <div className="text-xl font-semibold tracking-tight">{ago(rec.at, now)}</div>
-          <div className="text-muted-foreground text-xs leading-snug">
-            {rec.local_time} · {recordText(rec)}
-          </div>
-        </>
-      ) : (
-        <div className="text-muted-foreground pt-1 text-sm">기록 없음</div>
-      )}
-    </Card>
+      <AnimatePresence mode="popLayout" initial={false}>
+        {rec ? (
+          // keyed by the record: a newer one slides in and the card flashes once
+          <m.div key={rec.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -14 }} className="grid gap-1">
+            <SwapText text={ago(rec.at, now)} className="text-xl font-semibold tracking-tight" />
+            <div className="text-muted-foreground text-xs leading-snug">
+              {rec.local_time} · {recordText(rec)}
+            </div>
+          </m.div>
+        ) : (
+          <m.div key="none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-muted-foreground pt-1 text-sm">
+            기록 없음
+          </m.div>
+        )}
+      </AnimatePresence>
+      <Flash trigger={rec?.id ?? null} />
+    </MCard>
+  );
+}
+
+/** A short tint over a card when `trigger` changes after the first render (a new last record). */
+function Flash({ trigger }: { trigger: string | null }) {
+  const first = useRef(trigger);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (trigger !== first.current) setN((x) => x + 1);
+    first.current = trigger;
+  }, [trigger]);
+  if (n === 0) return null;
+  return (
+    <m.span
+      key={n}
+      aria-hidden="true"
+      className="bg-primary/15 pointer-events-none absolute inset-0"
+      initial={{ opacity: 1 }}
+      animate={{ opacity: 0 }}
+      transition={{ duration: 1.2, ease: "easeOut" }}
+    />
   );
 }
 
@@ -558,6 +765,7 @@ function Segmented<T extends string>({
   allowEmpty?: boolean;
   label: string;
 }) {
+  const group = useGroupId();
   return (
     <ToggleGroup
       type="single"
@@ -570,9 +778,10 @@ function Segmented<T extends string>({
         <ToggleGroupItem
           key={k}
           value={k}
-          className="text-muted-foreground data-[state=on]:bg-background data-[state=on]:text-foreground dark:data-[state=on]:bg-input/50 h-10 rounded-md text-[15px] first:rounded-md last:rounded-md hover:bg-transparent data-[state=on]:font-semibold data-[state=on]:shadow-sm"
+          className="text-muted-foreground data-[state=on]:text-foreground relative h-10 rounded-md text-[15px] transition-colors first:rounded-md last:rounded-md hover:bg-transparent data-[state=on]:bg-transparent data-[state=on]:font-semibold"
         >
-          {options[k]}
+          {value === k && <SegmentPill group={group} />}
+          <span className="relative">{options[k]}</span>
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
@@ -580,13 +789,23 @@ function Segmented<T extends string>({
 }
 
 function Stepper({ value, step, unit, onChange }: { value: number; step: number; unit: string; onChange: (v: number) => void }) {
+  // Bumps the number up or down when a +/- button changes it (typing does not move it).
+  const [bump, setBump] = useState({ n: 0, dir: 0 });
+  const change = (v: number) => {
+    setBump((b) => ({ n: b.n + 1, dir: Math.sign(v - value) }));
+    onChange(v);
+  };
   return (
     <div className="stepper flex items-center justify-between gap-2">
-      <Button type="button" variant="outline" size="icon-lg" className="rounded-full" onClick={() => onChange(Math.max(0, value - step))} aria-label="줄이기">
+      <TapButton type="button" variant="outline" size="icon-lg" className="rounded-full" whileTap={{ scale: 0.85 }} onClick={() => change(Math.max(0, value - step))} aria-label="줄이기">
         <Minus />
-      </Button>
+      </TapButton>
       <label className="flex flex-1 items-baseline justify-center gap-1">
-        <input
+        <m.input
+          key={bump.n}
+          initial={bump.n ? { y: bump.dir * -10, opacity: 0.4, scale: 0.94 } : false}
+          animate={{ y: 0, opacity: 1, scale: 1 }}
+          transition={SPRING}
           type="number"
           inputMode="numeric"
           value={value}
@@ -596,9 +815,9 @@ function Stepper({ value, step, unit, onChange }: { value: number; step: number;
         />
         <span className="text-muted-foreground text-base">{unit}</span>
       </label>
-      <Button type="button" variant="outline" size="icon-lg" className="rounded-full" onClick={() => onChange(value + step)} aria-label="늘리기">
+      <TapButton type="button" variant="outline" size="icon-lg" className="rounded-full" whileTap={{ scale: 0.85 }} onClick={() => change(value + step)} aria-label="늘리기">
         <Plus />
-      </Button>
+      </TapButton>
     </div>
   );
 }
@@ -676,9 +895,11 @@ function RecordForm(props: {
         {sheet.mode === "feeding" ? (
           <>
             <Segmented label="수유 종류" value={feedKind} options={FEED} onChange={(v) => v && setFeedKind(v)} />
-            {feedKind === "breast" && <Segmented label="방향" value={side} options={SIDE} onChange={setSide} allowEmpty />}
-            {feedKind === "formula" &&
-              (props.products.length > 0 ? (
+            <Collapse show={feedKind === "breast"}>
+              <Segmented label="방향" value={side} options={SIDE} onChange={setSide} allowEmpty />
+            </Collapse>
+            <Collapse show={feedKind === "formula"}>
+              {props.products.length > 0 ? (
                 <ToggleGroup
                   type="single"
                   aria-label="분유 제품"
@@ -690,7 +911,7 @@ function RecordForm(props: {
                     <ToggleGroupItem
                       key={p.id}
                       value={p.id}
-                      className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground h-11 flex-none rounded-full border px-4 text-[15px] first:rounded-full last:rounded-full"
+                      className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:border-primary h-11 flex-none rounded-full border px-4 text-[15px] transition-[background-color,color,border-color,scale] first:rounded-full last:rounded-full active:scale-95"
                     >
                       {p.name}
                     </ToggleGroupItem>
@@ -702,18 +923,28 @@ function RecordForm(props: {
                   분유 제품 등록하기
                   <ChevronRight className="ml-auto" />
                 </Button>
-              ))}
-            {feedKind === "breast" ? (
-              <Stepper value={minutes} step={5} unit="분" onChange={setMinutes} />
-            ) : (
-              <Stepper value={ml} step={10} unit="ml" onChange={setMl} />
-            )}
+              )}
+            </Collapse>
+            <AnimatePresence mode="popLayout" initial={false}>
+              <m.div
+                key={feedKind === "breast" ? "min" : "ml"}
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -16, transition: { duration: 0.12 } }}
+              >
+                {feedKind === "breast" ? (
+                  <Stepper value={minutes} step={5} unit="분" onChange={setMinutes} />
+                ) : (
+                  <Stepper value={ml} step={10} unit="ml" onChange={setMl} />
+                )}
+              </m.div>
+            </AnimatePresence>
           </>
         ) : (
           <>
             <Segmented label="기저귀" value={diaperKind} options={DIAPER} onChange={(v) => v && setDiaperKind(v)} />
-            {diaperKind !== "wet" && (
-              <>
+            <Collapse show={diaperKind !== "wet"}>
+              <div className="grid gap-4">
                 <div className="grid gap-2">
                   <ToggleGroup
                     type="single"
@@ -729,17 +960,17 @@ function RecordForm(props: {
                         aria-label={label}
                         title={label}
                         style={{ background: hex }}
-                        className="ring-offset-background data-[state=on]:ring-foreground size-11 min-w-11 flex-none rounded-full border border-black/10 p-0 first:rounded-full last:rounded-full data-[state=on]:ring-2 data-[state=on]:ring-offset-2"
+                        className="ring-offset-background data-[state=on]:ring-foreground size-11 min-w-11 flex-none rounded-full border border-black/10 p-0 transition-[scale,box-shadow] duration-200 first:rounded-full last:rounded-full active:scale-90 data-[state=on]:scale-110 data-[state=on]:ring-2 data-[state=on]:ring-offset-2"
                       />
                     ))}
                   </ToggleGroup>
                   <p className="swatch-label text-muted-foreground text-center text-xs">
-                    {color ? COLORS[color as keyof typeof COLORS][0] : "변 색 (선택)"}
+                    <SwapText text={color ? COLORS[color as keyof typeof COLORS][0] : "변 색 (선택)"} />
                   </p>
                 </div>
                 <Segmented label="변 상태" value={texture as keyof typeof TEXTURES | null} options={TEXTURES} onChange={setTexture} allowEmpty />
-              </>
-            )}
+              </div>
+            </Collapse>
           </>
         )}
 
@@ -755,20 +986,22 @@ function RecordForm(props: {
 
       <CardFooter className="gap-3">
         {props.onDelete && (
-          <Button
+          <TapButton
             type="button"
             size="xl"
             variant={confirmDelete ? "destructive" : "outline"}
             className="flex-1"
+            animate={confirmDelete ? { x: [0, -5, 5, -3, 3, 0] } : { x: 0 }}
+            transition={{ x: { duration: 0.35 } }}
             onClick={() => (confirmDelete ? props.onDelete!() : setConfirmDelete(true))}
           >
             <Trash2 />
-            {confirmDelete ? "정말 삭제" : "삭제"}
-          </Button>
+            <SwapText text={confirmDelete ? "정말 삭제" : "삭제"} />
+          </TapButton>
         )}
-        <Button type="button" size="xl" className="flex-1" onClick={save}>
+        <TapButton type="button" size="xl" className="flex-1" onClick={save}>
           저장
-        </Button>
+        </TapButton>
       </CardFooter>
     </Card>
   );
@@ -796,23 +1029,47 @@ function FamilyPanel({ data, run }: { data: Ready; run: Run }) {
           ))}
         </ul>
 
-        {invite ? (
-          <div className="invite bg-muted grid justify-items-center gap-1 rounded-lg p-4">
-            <strong className="font-mono text-2xl font-semibold tracking-[0.3em]">{invite.code}</strong>
-            <span className="text-muted-foreground text-xs">{invite.expires_at}까지 · 1회용</span>
-          </div>
-        ) : (
-          <Button
-            size="xl"
-            variant="outline"
-            onClick={() =>
-              run(async () => setInvite((await call("manage_family", { action: "invite" })) as { code: string; expires_at: string }))
-            }
-          >
-            <UserPlus />
-            초대 코드 만들기
-          </Button>
-        )}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {invite ? (
+            <m.div
+              key="code"
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="invite bg-muted grid justify-items-center gap-1 rounded-lg p-4"
+            >
+              <strong className="font-mono text-2xl font-semibold tracking-[0.3em]" aria-label={invite.code}>
+                {[...invite.code].map((ch, i) => (
+                  <m.span
+                    key={i}
+                    aria-hidden="true"
+                    className="inline-block"
+                    initial={{ opacity: 0, y: 12, rotateX: -90 }}
+                    animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                    transition={{ ...SPRING, delay: 0.08 + i * 0.05 }}
+                  >
+                    {ch}
+                  </m.span>
+                ))}
+              </strong>
+              <m.span initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: 0.55 } }} className="text-muted-foreground text-xs">
+                {invite.expires_at}까지 · 1회용
+              </m.span>
+            </m.div>
+          ) : (
+            <TapButton
+              key="make"
+              exit={{ opacity: 0, scale: 0.94 }}
+              size="xl"
+              variant="outline"
+              onClick={() =>
+                run(async () => setInvite((await call("manage_family", { action: "invite" })) as { code: string; expires_at: string }))
+              }
+            >
+              <UserPlus />
+              초대 코드 만들기
+            </TapButton>
+          )}
+        </AnimatePresence>
 
         <Separator />
 
