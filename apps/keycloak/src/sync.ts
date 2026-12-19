@@ -181,6 +181,16 @@ async function syncRegistrationPolicies() {
     "client-uris-must-match": ["true"],
   });
   await set("Max Clients Limit", { "max-clients": ["1000000"] });
+  // "Full Scope Disabled" registers MCP clients with fullScopeAllowed=false, which keeps realm roles out of
+  // their tokens; the operator MCP server needs realm_access.roles to see admin. Drop the policy, and give
+  // clients it already created full scope (they are public PKCE clients with no roles of their own).
+  const fullScope = comps.find((x) => x.name === "Full Scope Disabled" && x.subType === "anonymous");
+  if (fullScope) await api("DELETE", `/components/${fullScope.id}`);
+  for (const client of await api<any[]>("GET", "/clients?max=10000")) {
+    // Anonymous registration names clients with a UUID; the built-in and portal clients have names.
+    if (client.fullScopeAllowed || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(client.clientId)) continue;
+    await api("PUT", `/clients/${client.id}`, { ...client, fullScopeAllowed: true });
+  }
   log("client registration policies");
 }
 
@@ -188,18 +198,19 @@ async function syncRoles() {
   if (!(await api("GET", "/roles/admin"))) {
     await api("POST", "/roles", { name: "admin", description: "Baby Log operator: admin console access" });
   }
-  // MCP clients come from dynamic registration, whose "Full Scope Disabled" policy leaves them with
-  // fullScopeAllowed=false: their tokens carry only roles in a scope mapping. Map admin into the baby-log
-  // scope so realm_access.roles carries it (the operator MCP server admits only admin).
+  // Never map a role into the baby-log scope: Keycloak applies a client scope that has role scope mappings
+  // only to users holding one of those roles, so everyone else would lose the scope (and its audiences).
+  // MCP clients get roles through fullScopeAllowed instead (see syncRegistrationPolicies). Undo the
+  // mapping an earlier version added.
   const role = await api<any>("GET", "/roles/admin");
   const scope = (await api<any[]>("GET", "/client-scopes")).find((s) => s.name === "baby-log");
   if (scope) {
     const mapped = await api<any[]>("GET", `/client-scopes/${scope.id}/scope-mappings/realm`);
-    if (!mapped.some((r) => r.name === "admin")) {
-      await api("POST", `/client-scopes/${scope.id}/scope-mappings/realm`, [role]);
+    if (mapped.some((r) => r.name === "admin")) {
+      await api("DELETE", `/client-scopes/${scope.id}/scope-mappings/realm`, [role]);
     }
   }
-  log("realm role admin (mapped into client scope baby-log)");
+  log("realm role admin");
 }
 
 async function syncPortalClient() {
