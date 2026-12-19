@@ -1,6 +1,6 @@
 import { sql } from "./db.js";
 import type { User } from "./auth.js";
-import type { CatalogHit } from "./catalog.js";
+import { type CatalogHit, servingText } from "./catalog.js";
 import { FORMULA_COST, type FamilyContext, UserError } from "./repo.js";
 
 /**
@@ -36,6 +36,8 @@ export interface FormulaProduct {
   /** Mixing ratio from the can: serving_g of powder per serving_ml of water. */
   serving_g: number | null;
   serving_ml: number | null;
+  /** serving_ml is water added (water, or unknown when null) or milk made (finished). */
+  serving_basis: "water" | "finished" | null;
   /** Price used for feedings now: the opened can's, else the default, else the next can's. */
   current_price: number | null;
   /** Cost of 100ml of milk (won) at current_price, when the can size and mixing ratio are known. */
@@ -70,7 +72,7 @@ export async function inventory(ctx: FamilyContext): Promise<Inventory> {
   const tz = ctx.timezone;
   const today = await localToday(ctx);
   const products = await sql<Omit<FormulaProduct, "stock" | "opened" | "cans" | "current_price" | "cost_per_100ml">[]>`
-    select p.id, p.name, (select fc.code from formula_catalog fc where fc.id = p.catalog_id) as catalog_code, p.use_within_days, p.memo, p.price_won, p.can_grams, p.serving_g::float8 as serving_g, p.serving_ml,
+    select p.id, p.name, (select fc.code from formula_catalog fc where fc.id = p.catalog_id) as catalog_code, p.use_within_days, p.memo, p.price_won, p.can_grams, p.serving_g::float8 as serving_g, p.serving_ml, p.serving_basis,
       (select max(r.at) from records r where r.formula_product_id = p.id) as last_used_at
     from formula_products p
     where p.family_id = ${ctx.familyId} and not p.archived
@@ -171,14 +173,16 @@ export interface Pricing {
   canGrams?: number | null;
   servingG?: number | null;
   servingMl?: number | null;
+  servingBasis?: "water" | "finished" | null;
 }
 
-function pricingColumns(p: Pricing): Record<string, number | null> {
-  const set: Record<string, number | null> = {};
+function pricingColumns(p: Pricing): Record<string, number | string | null> {
+  const set: Record<string, number | string | null> = {};
   if (p.priceWon !== undefined) set.price_won = p.priceWon;
   if (p.canGrams !== undefined) set.can_grams = p.canGrams;
   if (p.servingG !== undefined) set.serving_g = p.servingG;
   if (p.servingMl !== undefined) set.serving_ml = p.servingMl;
+  if (p.servingBasis !== undefined) set.serving_basis = p.servingBasis;
   return set;
 }
 
@@ -220,6 +224,7 @@ export function withCatalog<T extends { useWithinDays?: number } & Pricing>(inpu
     canGrams: input.canGrams !== undefined ? input.canGrams : c.can_grams,
     servingG: input.servingG !== undefined ? input.servingG : c.serving_g,
     servingMl: input.servingMl !== undefined ? input.servingMl : c.serving_ml,
+    servingBasis: input.servingBasis !== undefined ? input.servingBasis : c.serving_basis,
   };
 }
 
@@ -379,7 +384,7 @@ const krw = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 export function describePricing(p: FormulaProduct): string {
   const parts: string[] = [];
   if (p.can_grams != null) parts.push(`${p.can_grams}g`);
-  if (p.serving_g != null && p.serving_ml != null) parts.push(`분유 ${p.serving_g}g당 물 ${p.serving_ml}ml`);
+  if (p.serving_g != null && p.serving_ml != null) parts.push(servingText(p));
   if (p.price_won != null) parts.push(`기본 가격 1통 ${krw(p.price_won)}`);
   if (p.cost_per_100ml != null) parts.push(`지금 100ml당 약 ${krw(p.cost_per_100ml)}`);
   if (p.cost_per_100ml == null) parts.push("비용 계산 안 됨(통 가격·용량·조유 기준 필요)");
