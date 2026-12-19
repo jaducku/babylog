@@ -4,7 +4,7 @@ import { CallAudit, clientName, logError } from "@babylog/core/audit";
 import { AuthError, userFromToken, verifyToken, type User } from "@babylog/core/auth";
 import { UserError } from "@babylog/core/repo";
 import { Router, type Request, type Response } from "express";
-import type { JWTPayload } from "jose";
+import { decodeJwt, type JWTPayload } from "jose";
 
 /** The token is valid but its holder may not use this server (e.g. not an operator). */
 export class Forbidden extends Error {}
@@ -70,6 +70,30 @@ export function mcpRouter(ep: McpEndpoint): Router {
       .json({ error: error ?? "unauthorized", error_description: error ? "The access token is invalid or expired" : "Authorization required" });
   }
 
+  /**
+   * Why a token was refused, with only the claims that decide it (audience, client, scopes, realm roles,
+   * expiry): never the subject, name or email.
+   */
+  function logRejected(token: string, err: Error) {
+    let claims: JWTPayload = {};
+    try {
+      claims = decodeJwt(token);
+    } catch {}
+    const roles = (claims.realm_access as { roles?: unknown } | undefined)?.roles;
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        context: "mcp auth rejected",
+        reason: err instanceof Forbidden ? "forbidden" : err.message,
+        aud: claims.aud,
+        azp: claims.azp,
+        scope: claims.scope,
+        roles: Array.isArray(roles) ? roles : null,
+        expiresIn: typeof claims.exp === "number" ? claims.exp - Math.floor(Date.now() / 1000) : null,
+      }),
+    );
+  }
+
   async function handle(req: Request, res: Response) {
     const header = req.headers.authorization;
     if (!header?.startsWith("Bearer ")) return challenge(res);
@@ -80,6 +104,7 @@ export function mcpRouter(ep: McpEndpoint): Router {
       ep.authorize?.(payload);
       user = await userFromToken(payload);
     } catch (err) {
+      if (err instanceof AuthError || err instanceof Forbidden) logRejected(header.slice(7), err);
       if (err instanceof AuthError) return challenge(res, "invalid_token");
       if (err instanceof Forbidden) {
         return void res
