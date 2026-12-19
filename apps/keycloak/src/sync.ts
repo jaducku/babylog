@@ -188,7 +188,18 @@ async function syncRoles() {
   if (!(await api("GET", "/roles/admin"))) {
     await api("POST", "/roles", { name: "admin", description: "Baby Log operator: admin console access" });
   }
-  log("realm role admin");
+  // MCP clients come from dynamic registration, whose "Full Scope Disabled" policy leaves them with
+  // fullScopeAllowed=false: their tokens carry only roles in a scope mapping. Map admin into the baby-log
+  // scope so realm_access.roles carries it (the operator MCP server admits only admin).
+  const role = await api<any>("GET", "/roles/admin");
+  const scope = (await api<any[]>("GET", "/client-scopes")).find((s) => s.name === "baby-log");
+  if (scope) {
+    const mapped = await api<any[]>("GET", `/client-scopes/${scope.id}/scope-mappings/realm`);
+    if (!mapped.some((r) => r.name === "admin")) {
+      await api("POST", `/client-scopes/${scope.id}/scope-mappings/realm`, [role]);
+    }
+  }
+  log("realm role admin (mapped into client scope baby-log)");
 }
 
 async function syncPortalClient() {
