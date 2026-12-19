@@ -1,5 +1,6 @@
 import { sql } from "./db.js";
 import type { User } from "./auth.js";
+import type { CatalogHit } from "./catalog.js";
 import { FORMULA_COST, type FamilyContext, UserError } from "./repo.js";
 
 /**
@@ -24,6 +25,8 @@ export interface FormulaCan {
 export interface FormulaProduct {
   id: string;
   name: string;
+  /** Catalog entry it was picked from (code), when it was. */
+  catalog_code: string | null;
   use_within_days: number;
   memo: string | null;
   /** Default price of one can (won), for cans bought without a price of their own. */
@@ -67,7 +70,7 @@ export async function inventory(ctx: FamilyContext): Promise<Inventory> {
   const tz = ctx.timezone;
   const today = await localToday(ctx);
   const products = await sql<Omit<FormulaProduct, "stock" | "opened" | "cans" | "current_price" | "cost_per_100ml">[]>`
-    select p.id, p.name, p.use_within_days, p.memo, p.price_won, p.can_grams, p.serving_g::float8 as serving_g, p.serving_ml,
+    select p.id, p.name, (select fc.code from formula_catalog fc where fc.id = p.catalog_id) as catalog_code, p.use_within_days, p.memo, p.price_won, p.can_grams, p.serving_g::float8 as serving_g, p.serving_ml,
       (select max(r.at) from records r where r.formula_product_id = p.id) as last_used_at
     from formula_products p
     where p.family_id = ${ctx.familyId} and not p.archived
@@ -205,16 +208,36 @@ async function adoptUnlinked(ctx: FamilyContext, productId: string) {
       and exists (select 1 from formula_products p where p.id = ${productId} and p.family_id = ${ctx.familyId} and not p.archived)`;
 }
 
-export async function addProduct(ctx: FamilyContext, input: { name: string; useWithinDays?: number; memo?: string } & Pricing) {
-  const name = input.name.trim();
-  if (!name) throw new UserError("MISSING_ARG", "name(분유 이름)이 필요합니다.");
-  const pricing = pricingColumns(input);
+/**
+ * Catalog values for fields the caller did not give: the catalog fills what is left out,
+ * an explicit value (null included) wins.
+ */
+export function withCatalog<T extends { useWithinDays?: number } & Pricing>(input: T, c: CatalogHit | undefined): T {
+  if (!c) return input;
+  return {
+    ...input,
+    useWithinDays: input.useWithinDays ?? c.use_within_days ?? undefined,
+    canGrams: input.canGrams !== undefined ? input.canGrams : c.can_grams,
+    servingG: input.servingG !== undefined ? input.servingG : c.serving_g,
+    servingMl: input.servingMl !== undefined ? input.servingMl : c.serving_ml,
+  };
+}
+
+export async function addProduct(
+  ctx: FamilyContext,
+  input: { name?: string; useWithinDays?: number; memo?: string; catalog?: CatalogHit } & Pricing,
+) {
+  const full = withCatalog(input, input.catalog);
+  const name = (input.name ?? input.catalog?.name ?? "").trim();
+  if (!name) throw new UserError("MISSING_ARG", "name(분유 이름) 또는 catalog(분유 목록에서 고른 제품)가 필요합니다.");
+  const pricing = pricingColumns(full);
   try {
     const [row] = await sql<{ id: string; name: string }[]>`
       insert into formula_products ${sql({
         family_id: ctx.familyId,
         name,
-        use_within_days: input.useWithinDays ?? 28,
+        catalog_id: input.catalog?.id ?? null,
+        use_within_days: full.useWithinDays ?? 28,
         memo: input.memo?.trim() || null,
         ...pricing,
       })}
@@ -230,14 +253,16 @@ export async function addProduct(ctx: FamilyContext, input: { name: string; useW
 export async function updateProduct(
   ctx: FamilyContext,
   id: string,
-  input: { name?: string; useWithinDays?: number; memo?: string | null } & Pricing,
+  input: { name?: string; useWithinDays?: number; memo?: string | null; catalog?: CatalogHit } & Pricing,
 ): Promise<{ id: string; name: string; priced: number }> {
+  input = withCatalog(input, input.catalog);
   const set: Record<string, unknown> = pricingColumns(input);
+  if (input.catalog) set.catalog_id = input.catalog.id;
   if (input.name?.trim()) set.name = input.name.trim();
   if (input.useWithinDays !== undefined) set.use_within_days = input.useWithinDays;
   if (input.memo !== undefined) set.memo = input.memo?.trim() || null;
   if (Object.keys(set).length === 0) {
-    throw new UserError("MISSING_ARG", "바꿀 항목(name, use_within_days, memo, price, can_grams, serving_g, serving_ml)을 주세요.");
+    throw new UserError("MISSING_ARG", "바꿀 항목(name, catalog, use_within_days, memo, price, can_grams, serving_g, serving_ml)을 주세요.");
   }
   try {
     const [row] = await sql<{ id: string; name: string }[]>`

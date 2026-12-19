@@ -8,6 +8,7 @@ import { type CallAudit, logError } from "./audit.js";
 import type { User } from "./auth.js";
 import { config } from "./config.js";
 import { ago, describeRecord, describeSummary } from "./format.js";
+import * as catalog from "./catalog.js";
 import * as formula from "./formula.js";
 import * as repo from "./repo.js";
 import { brandUrl } from "./web/assets.js";
@@ -97,6 +98,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
         "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
         "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
+        "등록할 때는 먼저 manage_formula(catalog)로 국내 판매 분유 목록에서 찾아 그 code 로 등록한다. " +
         `긴 기간 그래프·표나 CSV 내려받기는 웹 리포트(${config.publicUrl}/app, 같은 계정으로 로그인)를 안내한다.`,
     },
   );
@@ -320,20 +322,24 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       description:
         "분유 제품과 통(재고·유통기한)을 관리하고 분유 화면을 연다. " +
         "list=제품별 새 통 개수, 사용 중인 통, 유통기한 임박 알림 보기. " +
-        "add_product=제품 등록(name, 개봉 후 사용 일수 use_within_days 기본 28, count·expires_on 을 주면 통도 함께 추가). " +
+        "catalog=국내 판매 분유 목록 찾기(query: 제품·브랜드·단계·별칭, 예 '명작 2단계', '독일 압타밀 1'). " +
+        "add_product=제품 등록: 먼저 catalog 로 찾아 catalog 에 그 code 를 주면 이름·용량·조유 기준·개봉 후 사용 일수가 채워진다. " +
+        "목록에 없으면 name(개봉 후 사용 일수 use_within_days 기본 28)으로 직접 등록. count·expires_on 을 주면 통도 함께 추가. " +
         "비용: 제품의 용량 can_grams·조유 기준 serving_g/serving_ml 과 통 가격 price(add_cans·update_can, " +
         "update_product 는 가격 없는 통의 기본값)가 있으면 분유 수유마다 그날 쓰던 통 가격으로 비용을 기록한다. " +
-        "update_product / remove_product=제품 수정·목록에서 빼기(product). " +
+        "update_product / remove_product=제품 수정·목록에서 빼기(product). update_product 에 catalog 를 주면 목록 제품과 연결하고 값을 채운다. " +
         "add_cans=통 추가(product, count, 통마다 유통기한 expires_on; 유통기한이 다르면 나눠서 호출). " +
         "open_can=새 통 개봉(product 면 유통기한이 가장 이른 통, 또는 can_id; 쓰던 통은 다 쓴 것으로 처리). " +
         "finish_can=사용 중인 통을 다 씀(product 또는 can_id). update_can=통의 유통기한·개봉일 고치기(can_id). " +
         "remove_can=잘못 넣은 통 삭제(can_id). 날짜는 가족 시간대 기준이며 on 을 생략하면 오늘.",
       inputSchema: z.object({
         action: z.enum([
-          "list", "add_product", "update_product", "remove_product",
+          "list", "catalog", "add_product", "update_product", "remove_product",
           "add_cans", "open_can", "finish_can", "update_can", "remove_can",
         ]),
         product: z.string().optional().describe("분유 이름 또는 id"),
+        query: z.string().max(100).optional().describe("분유 목록 검색어 (catalog)"),
+        catalog: z.string().max(100).optional().describe("분유 목록 제품 code (catalog 결과). add_product, update_product"),
         name: z.string().min(1).max(60).optional().describe("제품 이름 (add_product, update_product)"),
         use_within_days: z.number().int().min(1).max(365).optional().describe("개봉 후 사용 일수"),
         memo: z.string().max(200).nullable().optional(),
@@ -356,9 +362,25 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       switch (a.action) {
         case "list":
           break;
+        case "catalog": {
+          const hits = catalog.searchCatalog(a.query ?? "", 30);
+          const text = hits.length
+            ? `분유 목록 '${a.query ?? ""}' 검색 결과 ${hits.length}개${hits.length === 30 ? "(더 있으면 검색어를 좁히세요)" : ""}:\n` +
+              hits.map((h) => `- ${catalog.describeCatalog(h)}`).join("\n")
+            : `분유 목록에서 '${a.query ?? ""}'을(를) 찾지 못했습니다. 다른 이름으로 찾거나 name 으로 직접 등록하세요.`;
+          const inv = await formula.inventory(ctx);
+          return ok(text, { view: "formula", message: null, ...inv, catalog: hits });
+        }
         case "add_product": {
-          if (!a.name) throw new repo.UserError("MISSING_ARG", "name(분유 이름)이 필요합니다.");
-          const p = await formula.addProduct(ctx, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo ?? undefined, ...pricing(a) });
+          if (!a.name && !a.catalog) throw new repo.UserError("MISSING_ARG", "catalog(분유 목록 code) 또는 name(분유 이름)이 필요합니다.");
+          const picked = a.catalog ? catalog.resolveCatalog(a.catalog) : undefined;
+          const p = await formula.addProduct(ctx, {
+            name: a.name,
+            catalog: picked,
+            useWithinDays: a.use_within_days,
+            memo: a.memo ?? undefined,
+            ...pricing(a),
+          });
           const n = a.count ?? (a.expires_on ? 1 : 0);
           if (n) await formula.addCans(ctx, user, p.id, n, a.expires_on ?? undefined, a.price ?? undefined);
           message = `분유 '${p.name}'을(를) 등록했습니다${n ? ` (새 통 ${n}개${a.expires_on ? `, 유통기한 ${a.expires_on}` : ""})` : ""}.`;
@@ -366,7 +388,14 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         }
         case "update_product": {
           const p = await formula.findProduct(ctx, a.product);
-          const row = await formula.updateProduct(ctx, p.id, { name: a.name, useWithinDays: a.use_within_days, memo: a.memo, ...pricing(a) });
+          const picked = a.catalog ? catalog.resolveCatalog(a.catalog) : undefined;
+          const row = await formula.updateProduct(ctx, p.id, {
+            name: a.name,
+            catalog: picked,
+            useWithinDays: a.use_within_days,
+            memo: a.memo,
+            ...pricing(a),
+          });
           message = `분유 '${row.name}'을(를) 수정했습니다.${pricedText(row.priced)}`;
           break;
         }

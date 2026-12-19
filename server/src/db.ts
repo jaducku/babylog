@@ -184,6 +184,45 @@ const migrations: string[] = [
     where p.id = r.formula_product_id)
   where r.feed_kind = 'formula' and r.formula_cost_won is null and r.amount_ml is not null and r.formula_product_id is not null;
   `,
+  // 7: global formula catalog: products sold in Korea, collected by us (data/formula_catalog.csv,
+  // synced on every start by catalog.ts), not by users. A family's product may point at the
+  // catalog entry it was picked from; its can size, mixing ratio and use-within days are copied
+  // at that time, so catalog corrections never rewrite a family's costs. Rows dropped from the
+  // CSV stay (families may point at them) with listed = false. Not user data: no family_id.
+  `
+  create table formula_catalog (
+    id uuid primary key default gen_random_uuid(),
+    code text not null unique,
+    market text not null check (market in ('kr', 'import')),
+    maker text not null,
+    brand text not null,
+    name text not null,
+    stage text,
+    age_from_months smallint,
+    age_to_months smallint,
+    form text not null check (form in ('powder', 'stick', 'liquid')),
+    can_grams integer check (can_grams between 1 and 100000),
+    pack_count integer check (pack_count between 1 and 1000),
+    serving_g numeric(6,2) check (serving_g > 0),
+    serving_ml integer check (serving_ml between 1 and 1000),
+    -- serving_ml is the water added ('water', e.g. European labels) or the milk made
+    -- ('finished', Korean labels: "1스푼으로 40ml")
+    serving_basis text check (serving_basis in ('water', 'finished')),
+    use_within_days integer check (use_within_days between 1 and 365),
+    kcal_per_100ml numeric(5,1),
+    milk_base text,
+    origin_country text,
+    tags text[] not null default '{}',
+    aliases text[] not null default '{}',
+    barcode text,
+    discontinued boolean not null default false,
+    source_url text,
+    verified_on date,
+    listed boolean not null default true,
+    updated_at timestamptz not null default now()
+  );
+  alter table formula_products add column catalog_id uuid references formula_catalog(id) on delete set null;
+  `,
 ];
 
 /**

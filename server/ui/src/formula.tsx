@@ -1,5 +1,5 @@
-import { AlertTriangle, ChevronLeft, Minus, PackageOpen, Pencil, Plus, Trash2, X } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { AlertTriangle, ChevronLeft, Minus, PackageOpen, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "../../src/components/ui/alert";
 import { Badge } from "../../src/components/ui/badge";
 import { Button } from "../../src/components/ui/button";
@@ -8,10 +8,12 @@ import { Input } from "../../src/components/ui/input";
 import { Label } from "../../src/components/ui/label";
 import { cn } from "../../src/lib/utils";
 import { dday, shortDate, won } from "./labels";
-import type { FormulaCan, FormulaProduct, FormulaView } from "./types";
+import type { CatalogItem, FormulaCan, FormulaProduct, FormulaView } from "./types";
 
 /** Run manage_formula with these arguments; resolves to false when it failed (the error is shown by the caller). */
 export type Act = (args: Record<string, unknown>) => Promise<boolean>;
+
+const NO_HITS: CatalogItem[] = [];
 
 /** Unopened cans this close to expiry, and opened cans this close to their use-by date, are highlighted. */
 const SOON = { unopened: 30, opened: 3 };
@@ -152,7 +154,7 @@ function DueBadge({ can }: { can: FormulaCan }) {
   );
 }
 
-export function FormulaScreen({ v, act, onBack }: { v: FormulaView; act: Act; onBack: () => void }) {
+export function FormulaScreen({ v, act, search, onBack }: { v: FormulaView; act: Act; search: Search; onBack: () => void }) {
   const warnings = v.alerts.filter((a) => a.kind !== "out_of_stock");
   return (
     <>
@@ -180,7 +182,13 @@ export function FormulaScreen({ v, act, onBack }: { v: FormulaView; act: Act; on
         <ProductCard key={p.id} p={p} act={act} />
       ))}
 
-      <AddProduct act={act} first={v.products.length === 0} />
+      <AddProduct
+        key={v.catalog ? `catalog-${v.catalog.length}` : "add"}
+        act={act}
+        search={search}
+        first={v.products.length === 0}
+        initial={v.catalog ?? NO_HITS}
+      />
     </>
   );
 }
@@ -418,8 +426,84 @@ function EditProduct({ p, act, onDone }: { p: FormulaProduct; act: Act; onDone: 
   );
 }
 
-function AddProduct({ act, first }: { act: Act; first: boolean }) {
-  const [open, setOpen] = useState(first);
+export type Search = (query: string) => Promise<CatalogItem[]>;
+
+const MONTHS = (c: CatalogItem) =>
+  c.age_from_months == null ? null : c.age_to_months == null ? `${c.age_from_months}개월~` : `${c.age_from_months}~${c.age_to_months}개월`;
+
+/** "매일유업 · 0~6개월 · 독일 수입판 · 스푼 4.3g/물 30ml" */
+function catalogLine(c: CatalogItem): string {
+  const parts = [c.maker];
+  const m = MONTHS(c);
+  if (m) parts.push(m);
+  if (c.market === "import") parts.push(`${c.origin_country ?? "해외"} 수입판`);
+  if (c.form === "stick") parts.push("스틱");
+  if (c.form === "liquid") parts.push("액상");
+  if (c.serving_g != null) parts.push(c.serving_basis === "finished" ? `${c.serving_g}g→${c.serving_ml}ml 완성` : `${c.serving_g}g/물 ${c.serving_ml}ml`);
+  if (c.discontinued) parts.push("단종");
+  return parts.join(" · ");
+}
+
+/** Search box over the global catalog; picking an entry hands it to onPick. */
+function CatalogPicker({ search, initial, onPick, onManual }: { search: Search; initial: CatalogItem[]; onPick: (c: CatalogItem) => void; onManual: () => void }) {
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<CatalogItem[]>(initial);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) return setHits(initial);
+    let live = true;
+    setLoading(true);
+    const t = setTimeout(async () => {
+      const found = await search(q);
+      if (live) setHits(found), setLoading(false);
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query, search, initial]);
+  return (
+    <div className="catalog-picker grid gap-3">
+      <Field label="분유 찾기">
+        <div className="relative">
+          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+          <Input
+            className="h-11 pl-9"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="예: 명작 2단계, 독일 압타밀 1"
+            aria-label="분유 찾기"
+            autoFocus
+          />
+        </div>
+      </Field>
+      {hits.length > 0 && (
+        <ul className="catalog-hits divide-y rounded-lg border" aria-busy={loading}>
+          {hits.map((c) => (
+            <li key={c.code}>
+              <button type="button" className="hover:bg-muted/40 min-h-12 w-full px-3 py-2 text-left" onClick={() => onPick(c)}>
+                <div className="text-[15px] leading-snug font-medium">{c.name}</div>
+                <div className="text-muted-foreground text-xs">{catalogLine(c)}</div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {query.trim() && !loading && hits.length === 0 && <p className="text-muted-foreground text-sm">찾는 분유가 없어요. 다른 이름으로 찾아보세요.</p>}
+      <Button variant="link" className="h-11 justify-self-start px-0" onClick={onManual}>
+        목록에 없어요 · 직접 입력
+      </Button>
+    </div>
+  );
+}
+
+function AddProduct({ act, search, first, initial }: { act: Act; search: Search; first: boolean; initial: CatalogItem[] }) {
+  const [open, setOpen] = useState(first || initial.length > 0);
+  /** "pick" = searching the catalog; "form" = details of the picked (or a hand-typed) product. */
+  const [step, setStep] = useState<"pick" | "form">("pick");
+  const [picked, setPicked] = useState<CatalogItem | null>(null);
   const [name, setName] = useState("");
   const [days, setDays] = useState("28");
   const [count, setCount] = useState(1);
@@ -427,6 +511,24 @@ function AddProduct({ act, first }: { act: Act; first: boolean }) {
   const [pricing, setPricing] = useState(() => pricingForm());
   const daysN = Number(days);
   const valid = name.trim() && Number.isInteger(daysN) && daysN >= 1 && daysN <= 365 && pricingValid(pricing);
+
+  function reset() {
+    setStep("pick");
+    setPicked(null);
+    setName("");
+    setDays("28");
+    setExpires("");
+    setCount(1);
+    setPricing(pricingForm());
+  }
+  function pick(c: CatalogItem | null) {
+    setPicked(c);
+    setName(c?.name ?? "");
+    setDays(String(c?.use_within_days ?? 28));
+    const s = (n: number | null | undefined) => (n == null ? "" : String(n));
+    setPricing({ price: "", grams: s(c?.can_grams), servingG: s(c?.serving_g), servingMl: s(c?.serving_ml) });
+    setStep("form");
+  }
 
   if (!open) {
     return (
@@ -441,61 +543,79 @@ function AddProduct({ act, first }: { act: Act; first: boolean }) {
       <CardHeader>
         <CardTitle className="text-lg">분유 등록</CardTitle>
         <CardDescription>
-          {first ? "먹이는 분유를 등록하면 수유 기록에서 고를 수 있고, 통별 유통기한과 재고를 볼 수 있어요." : "새 제품을 등록해요."}
+          {step === "pick"
+            ? first
+              ? "먹이는 분유를 찾아 고르면 용량과 조유 기준이 채워져요. 수유 기록에서 고르고, 통별 유통기한과 재고를 볼 수 있어요."
+              : "먹이는 분유를 찾아 골라요."
+            : picked
+              ? catalogLine(picked)
+              : "분유 정보를 직접 입력해요."}
         </CardDescription>
-        {!first && (
+        {(!first || step === "form") && (
           <CardAction>
-            <Button variant="ghost" size="icon-lg" className="-mt-2 -mr-3" onClick={() => setOpen(false)} aria-label="닫기">
-              <X className="size-5" />
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              className="-mt-2 -mr-3"
+              onClick={() => (step === "form" ? reset() : setOpen(false))}
+              aria-label={step === "form" ? "다시 찾기" : "닫기"}
+            >
+              {step === "form" ? <ChevronLeft className="size-5" /> : <X className="size-5" />}
             </Button>
           </CardAction>
         )}
       </CardHeader>
       <CardContent className="grid gap-4">
-        <Field label="제품 이름">
-          <Input className="h-11" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 앱솔루트 명작 2단계" />
-        </Field>
-        <Field label="개봉 후 사용 일수">
-          <Input className="h-11" type="number" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
-        </Field>
-        <div className="flex items-end justify-between gap-3">
-          <Field label="새 통">
-            <Count value={count} onChange={setCount} />
-          </Field>
-          <div className="min-w-0 flex-1">
-            <Field label="유통기한">
-              <Input className="h-11" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} aria-label="유통기한" />
+        {step === "pick" ? (
+          <CatalogPicker search={search} initial={initial} onPick={pick} onManual={() => pick(null)} />
+        ) : (
+          <>
+            <Field label="제품 이름">
+              <Input className="h-11" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 앱솔루트 명작 2단계" />
             </Field>
-          </div>
-        </div>
-        <PricingFields f={pricing} set={setPricing} priceLabel="1통 가격(원)" />
+            <Field label="개봉 후 사용 일수">
+              <Input className="h-11" type="number" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+            </Field>
+            <div className="flex items-end justify-between gap-3">
+              <Field label="새 통">
+                <Count value={count} onChange={setCount} />
+              </Field>
+              <div className="min-w-0 flex-1">
+                <Field label="유통기한">
+                  <Input className="h-11" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} aria-label="유통기한" />
+                </Field>
+              </div>
+            </div>
+            <PricingFields f={pricing} set={setPricing} priceLabel="1통 가격(원)" />
+          </>
+        )}
       </CardContent>
-      <CardFooter>
-        <Button
-          size="xl"
-          className="w-full"
-          disabled={!valid}
-          onClick={async () => {
-            const ok = await act({
-              action: "add_product",
-              name: name.trim(),
-              use_within_days: daysN,
-              ...Object.fromEntries(Object.entries(pricingArgs(pricing)).filter(([, v]) => v != null)),
-              ...(count ? { count } : {}),
-              ...(count && expires ? { expires_on: expires } : {}),
-            });
-            if (ok) {
-              setName("");
-              setExpires("");
-              setCount(1);
-              setPricing(pricingForm());
-              setOpen(false);
-            }
-          }}
-        >
-          등록
-        </Button>
-      </CardFooter>
+      {step === "form" && (
+        <CardFooter>
+          <Button
+            size="xl"
+            className="w-full"
+            disabled={!valid}
+            onClick={async () => {
+              const ok = await act({
+                action: "add_product",
+                ...(picked ? { catalog: picked.code } : {}),
+                name: name.trim(),
+                use_within_days: daysN,
+                ...pricingArgs(pricing),
+                ...(count ? { count } : {}),
+                ...(count && expires ? { expires_on: expires } : {}),
+              });
+              if (ok) {
+                reset();
+                setOpen(false);
+              }
+            }}
+          >
+            등록
+          </Button>
+        </CardFooter>
+      )}
     </Card>
   );
 }
