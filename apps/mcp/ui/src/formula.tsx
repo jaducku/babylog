@@ -1,4 +1,5 @@
 import { AlertTriangle, ChevronLeft, Minus, PackageOpen, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@babylog/ui/components/alert";
 import { Badge } from "@babylog/ui/components/badge";
@@ -8,6 +9,7 @@ import { Input } from "@babylog/ui/components/input";
 import { Label } from "@babylog/ui/components/label";
 import { cn } from "@babylog/ui/utils";
 import { dday, shortDate, won } from "./labels";
+import { Collapse, EASE_OUT, listItem } from "./motion";
 import type { CatalogItem, FormulaCan, FormulaProduct, FormulaView } from "./types";
 
 /** Run manage_formula with these arguments; resolves to false when it failed (the error is shown by the caller). */
@@ -188,9 +190,13 @@ export function FormulaScreen({ v, act, search, onBack }: { v: FormulaView; act:
         </Alert>
       )}
 
-      {v.products.map((p) => (
-        <ProductCard key={p.id} p={p} act={act} />
-      ))}
+      <AnimatePresence initial={false}>
+        {v.products.map((p, i) => (
+          <m.div key={p.id} layout="position" {...listItem(i)} exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15 } }}>
+            <ProductCard p={p} act={act} />
+          </m.div>
+        ))}
+      </AnimatePresence>
 
       <AddProduct
         key={v.catalog ? `catalog-${v.catalog.length}` : "add"}
@@ -238,7 +244,9 @@ function ProductCard({ p, act }: { p: FormulaProduct; act: Act }) {
       </CardHeader>
 
       <CardContent className="grid gap-4">
-        {editing && <EditProduct p={p} act={act} onDone={() => setEditing(false)} />}
+        <Collapse show={editing}>
+          <EditProduct p={p} act={act} onDone={() => setEditing(false)} />
+        </Collapse>
 
         <div className="bg-muted rounded-lg">
         <div className="opened flex min-h-14 items-center gap-3 px-3 py-2">
@@ -267,13 +275,21 @@ function ProductCard({ p, act }: { p: FormulaProduct; act: Act }) {
             <span className="text-muted-foreground flex-1 text-sm">사용 중인 통이 없어요</span>
           )}
         </div>
-        {o && pricing === o.id && <CanPrice can={o} act={act} onDone={() => setPricing(null)} />}
+        <Collapse show={!!o && pricing === o.id}>{o && <CanPrice can={o} act={act} onDone={() => setPricing(null)} />}</Collapse>
         </div>
 
         {p.cans.length > 0 && (
           <ul className="cans divide-y rounded-lg border">
+            <AnimatePresence initial={false}>
             {p.cans.map((c, i) => (
-              <li key={c.id}>
+              <m.li
+                key={c.id}
+                layout="position"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0, transition: { duration: 0.2, ease: EASE_OUT } }}
+                className="overflow-hidden"
+              >
                 <div className="flex min-h-12 items-center gap-2 py-1 pr-1 pl-3">
                 <button
                   type="button"
@@ -308,20 +324,29 @@ function ProductCard({ p, act }: { p: FormulaProduct; act: Act }) {
                   {confirm === c.id ? "삭제" : <Trash2 />}
                 </Button>
                 </div>
-                {pricing === c.id && <CanPrice can={c} act={act} onDone={() => setPricing(null)} />}
-              </li>
+                <Collapse show={pricing === c.id}>
+                  <CanPrice can={c} act={act} onDone={() => setPricing(null)} />
+                </Collapse>
+              </m.li>
             ))}
+            </AnimatePresence>
           </ul>
         )}
 
-        {adding ? (
-          <AddCans p={p} act={act} onDone={() => setAdding(false)} />
-        ) : (
-          <Button variant="secondary" size="xl" onClick={() => setAdding(true)}>
-            <Plus />
-            통 추가
-          </Button>
-        )}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {adding ? (
+            <m.div key="add" initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.12 } }}>
+              <AddCans p={p} act={act} onDone={() => setAdding(false)} />
+            </m.div>
+          ) : (
+            <m.div key="btn" className="grid" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} whileTap={{ scale: 0.97 }}>
+              <Button variant="secondary" size="xl" onClick={() => setAdding(true)}>
+                <Plus />
+                통 추가
+              </Button>
+            </m.div>
+          )}
+        </AnimatePresence>
       </CardContent>
     </Card>
   );
