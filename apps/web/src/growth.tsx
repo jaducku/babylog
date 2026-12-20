@@ -1,4 +1,4 @@
-import { Weight } from "lucide-react";
+import { ChevronDown, Weight } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { gramsDelta, kg } from "@babylog/core/format";
 import type { RecordRow } from "@babylog/core/repo";
@@ -50,24 +50,30 @@ export function WeightCard({ weights, todayStr }: { weights: RecordRow[]; todayS
           </div>
           {points.length > 1 && <WeightLine points={points} />}
           {points.length > 1 && (
-            <ul className="divide-y rounded-lg border text-sm">
-              {points
-                .slice(-5)
-                .reverse()
-                .map((r) => {
-                  const i = points.indexOf(r);
-                  const before = points[i - 1];
-                  return (
-                    <li key={r.id} className="flex min-h-11 items-center gap-3 px-3 py-2 tabular-nums">
-                      <span className="text-muted-foreground w-24 shrink-0">
-                        {short(r.local_date)} {r.local_time}
-                      </span>
-                      <span className="font-semibold">{kg(r.weight_g!)}</span>
-                      {before && <span className="text-muted-foreground ml-auto text-xs">{change(before, r)}</span>}
-                    </li>
-                  );
-                })}
-            </ul>
+            <details className="group rounded-lg border">
+              <summary className="hover:bg-muted/50 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                최근 기록 {Math.min(5, points.length)}개
+                <ChevronDown aria-hidden="true" className="text-muted-foreground size-4 transition-transform group-open:rotate-180" />
+              </summary>
+              <ul className="divide-y border-t text-sm">
+                {points
+                  .slice(-5)
+                  .reverse()
+                  .map((r) => {
+                    const i = points.indexOf(r);
+                    const before = points[i - 1];
+                    return (
+                      <li key={r.id} className="flex min-h-11 items-center gap-3 px-3 py-2 tabular-nums">
+                        <span className="text-muted-foreground w-24 shrink-0">
+                          {short(r.local_date)} {r.local_time}
+                        </span>
+                        <span className="font-semibold">{kg(r.weight_g!)}</span>
+                        {before && <span className="text-muted-foreground ml-auto text-xs">{change(before, r)}</span>}
+                      </li>
+                    );
+                  })}
+              </ul>
+            </details>
           )}
         </CardContent>
       )}
@@ -91,11 +97,11 @@ function WeightLine({ points }: { points: RecordRow[] }) {
   const label = (g: number) => (g / 1000).toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
   return (
     <div data-rise data-weight className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
-      <div aria-hidden="true" className="text-muted-foreground flex h-40 flex-col justify-between text-[11px] tabular-nums">
+      <div aria-hidden="true" className="text-muted-foreground flex h-32 flex-col sm:h-40 justify-between text-[11px] tabular-nums">
         <span>{label(yMax)}</span>
         <span>{label(yMin)}</span>
       </div>
-      <svg role="img" aria-label={`몸무게 변화: ${kg(points[0]!.weight_g!)}에서 ${kg(points[points.length - 1]!.weight_g!)}`} className="bg-muted/40 block h-40 w-full rounded-md">
+      <svg role="img" aria-label={`몸무게 변화: ${kg(points[0]!.weight_g!)}에서 ${kg(points[points.length - 1]!.weight_g!)}`} className="bg-muted/40 block h-32 w-full rounded-md sm:h-40">
         {[0.25, 0.5, 0.75].map((f) => (
           <line key={f} x1="0" x2="100%" y1={pct(f)} y2={pct(f)} className="stroke-border" strokeDasharray="2 3" />
         ))}
