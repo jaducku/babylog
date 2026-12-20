@@ -108,6 +108,7 @@ export const VACCINES: VaccineDef[] = [
       { n: 1, when: "생후 2개월", months: m(2) },
       { n: 2, when: "생후 4개월", months: m(4) },
     ],
+    note: "1차는 생후 14주 6일까지 시작하고, 마지막 접종은 생후 8개월 0일까지 마칩니다. 그 뒤로는 맞지 않습니다.",
   },
   {
     code: "rv5", name: "로타바이러스 (로타텍)", disease: "로타바이러스", national: true, aliases: ["rv5"], products: ["로타텍", "rotateq"],
@@ -117,6 +118,7 @@ export const VACCINES: VaccineDef[] = [
       { n: 2, when: "생후 4개월", months: m(4) },
       { n: 3, when: "생후 6개월", months: m(6) },
     ],
+    note: "1차는 생후 14주 6일까지 시작하고, 마지막 접종은 생후 8개월 0일까지 마칩니다. 그 뒤로는 맞지 않습니다.",
   },
   {
     code: "mmr", name: "MMR", disease: "홍역·유행성이하선염·풍진", national: true, aliases: ["mmr", "홍역", "볼거리", "풍진", "엠엠알"], products: ["프리오릭스"],
@@ -143,7 +145,7 @@ export const VACCINES: VaccineDef[] = [
     doses: [
       { n: 1, when: "생후 12–23개월", months: m(12, 23) },
       { n: 2, when: "1차 후 7–30일", afterPrev: [7, 30] },
-      { n: 3, when: "2차 후 12개월", afterPrev: [365, 425] },
+      { n: 3, when: "2차 후 11개월", afterPrev: [334, 395] },
       { n: 4, when: "만 6세", months: m(72, 83) },
       { n: 5, when: "만 12세", months: m(144, 155) },
     ],
@@ -162,13 +164,13 @@ export const VACCINES: VaccineDef[] = [
       { n: 1, when: "만 12세", months: m(144, 155) },
       { n: 2, when: "1차 후 6–12개월", afterPrev: [182, 365] },
     ],
-    note: "국가접종은 만 12세 대상입니다(대상 성별·연령은 해마다 확인).",
+    note: "국가접종은 만 12세 여아·남아 대상입니다(남아는 2026년부터).",
   },
-  // influenza is national for 6 months to 13 years but yearly, so it is worked out by season (fluStatus)
+  // influenza is national for 6 months to 14 years (2026–27 season) but yearly, so it is worked out by season (fluStatus)
   {
     code: "flu", name: "인플루엔자", disease: "인플루엔자", national: true, aliases: ["flu", "독감", "인플루엔자"],
     doses: [],
-    note: "생후 6개월부터 만 13세까지 매년 접종합니다. 처음 맞는 해(만 9세 미만)는 4주 간격으로 2회.",
+    note: "생후 6개월부터 만 14세까지 매년 국가접종입니다. 만 9세 미만이고 지금까지 1회 이하로 맞았으면 그 절기에 4주 이상 간격으로 2회.",
   },
   // optional (유료) vaccines: recorded and counted, not scheduled
   { code: "var2", name: "수두 2차", disease: "수두", national: false, aliases: ["수두 2차", "수두2차"], doses: [], note: "보통 만 4–6세" },
@@ -448,6 +450,13 @@ export function vaccinePlan(birth: string | null, today: string, given: Vaccinat
       } else if (birth && d.months) {
         [from, until] = [addMonths(birth, d.months[0]), addDays(addMonths(birth, d.months[1] + 1), -1)];
       }
+      // rotavirus: the first dose by 14 weeks 6 days, the last by the day before 8 months; past that it is not given
+      if (birth && v.group?.key === "rv" && !rec && from && until) {
+        const start = addDays(birth, 104);
+        const last = d.n === 1 ? start : addDays(addMonths(birth, 8), -1);
+        if (today > last || (recs.length === 0 && today > start)) continue;
+        if (until > last) until = last;
+      }
       // a dose timed from the previous one stays "later" (without dates) until that one is given
       const status: DoseStatus = rec ? "done" : from && until ? statusOf(from, until, today) : "later";
       items.push({
@@ -474,12 +483,14 @@ export function vaccinePlan(birth: string | null, today: string, given: Vaccinat
   if (birth) {
     const s = fluSeason(today);
     const sixMonths = addMonths(birth, 6);
-    const thirteen = addMonths(birth, 13 * 12 + 12);
-    if (today < thirteen) {
+    // national through age 14 (until the 15th birthday)
+    const fifteen = addMonths(birth, 15 * 12);
+    if (today < fifteen) {
       const all = of("flu");
       const inSeason = all.filter((g) => g.given_on >= s.start && g.given_on <= s.end);
-      const before = all.some((g) => g.given_on < s.start);
-      const needed = !before && today < addMonths(birth, 9 * 12) ? 2 : 1;
+      // under 9 with at most one dose ever before this season: two doses, 4+ weeks apart
+      const before = all.filter((g) => g.given_on < s.start).length;
+      const needed = before < 2 && today < addMonths(birth, 9 * 12) ? 2 : 1;
       flu = {
         season: s.label,
         needed,
