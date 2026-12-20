@@ -168,6 +168,21 @@ assert((wRecs.structuredContent as { records: { type: string }[] }).records.ever
 assert(text(await call("show_baby_log", {})).includes("최근 몸무게"), "the dashboard tells the latest weight");
 assert(/생후 \d+일째/.test(text(await call("manage_family", { action: "status" }))), "status tells the baby's age from the birth date");
 
+// vaccinations: the national schedule from the birth date, doses recorded by name, combos split, optional shots
+type Vax = { view: string; items: { vaccine: string; dose: number; status: string; given: { id: string } | null }[]; others: { vaccine: string; name: string | null }[] };
+const sched = (await call("manage_vaccines", {})).structuredContent as unknown as Vax;
+assert(sched.view === "vaccines" && sched.items.some((i) => i.vaccine === "hepb" && i.dose === 1), "manage_vaccines shows the national schedule");
+const hep = await call("manage_vaccines", { action: "record", vaccine: "B형간염", date: "2026-11-02" });
+assert(!hep.isError && ((hep.structuredContent as unknown as Vax).items.find((i) => i.vaccine === "hepb" && i.dose === 1)?.given), "a dose is recorded by name");
+assert((await call("manage_vaccines", { action: "record", vaccine: "hepb", dose: 1, date: "2026-11-03" })).isError, "the same dose twice is refused");
+assert((await call("manage_vaccines", { action: "record", vaccine: "bcg", date: "2026-10-01" })).isError, "a shot before birth is refused");
+const combo = (await call("manage_vaccines", { action: "record", vaccine: "펜탁심" })).structuredContent as unknown as Vax;
+assert(["dtap", "ipv", "hib"].every((c) => combo.items.find((i) => i.vaccine === c && i.dose === 1)?.given), "a combination vaccine records each part");
+const opt = (await call("manage_vaccines", { action: "record", vaccine: "other", name: "장티푸스" })).structuredContent as unknown as Vax;
+assert(opt.others.some((r) => r.vaccine === "other" && r.name === "장티푸스"), "an optional shot is recorded outside the schedule");
+const hepId = combo.items.find((i) => i.vaccine === "hepb" && i.dose === 1)!.given!.id;
+assert(!(await call("manage_vaccines", { action: "update", id: hepId, date: "2026-11-03" })).isError, "a vaccination's date can be fixed");
+
 // formula master data: products, cans with expiry, open / finish, feeding picks the product
 type Inv = { products: { id: string; name: string; stock: number; opened: { id: string; expires_on: string } | null; cans: { id: string; expires_on: string }[] }[]; alerts: { kind: string }[] };
 const soon = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);

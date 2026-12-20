@@ -8,6 +8,8 @@ import { shiftDate, summarize, type DaySummary, type RecordRow } from "@babylog/
 import { LinkTabs } from "@babylog/web-kit/layout";
 import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
 import { WeightCard } from "./growth.js";
+import { VaccineCard } from "./vaccines.js";
+import type { VaccinePlan } from "@babylog/core/vaccines";
 import { DayTrack, ElapsedRing, gapText, HourAxis, usualGap } from "./rhythm.js";
 
 /**
@@ -106,12 +108,13 @@ export interface ReportProps {
   monthRecords: RecordRow[];
   /** The baby's weighings, oldest first. */
   weights: RecordRow[];
+  vaccines: VaccinePlan;
   last: { feeding: RecordRow | null; diaper: RecordRow | null };
   members: { name: string | null; email: string | null; role: string }[];
   email: string;
 }
 
-export function ReportView({ family, q, todayStr, nowMin, records, monthRecords, weights, last, members, email }: ReportProps) {
+export function ReportView({ family, q, todayStr, nowMin, records, monthRecords, weights, vaccines, last, members, email }: ReportProps) {
   const { baby, days, from, month, selected } = q;
   const thisMonth = todayStr.slice(0, 7);
   const babyQ = family.babies.length > 1 ? baby.id : undefined;
@@ -248,7 +251,10 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
       </div>
       <script src="/static/client/report.js" defer />
 
-      <WeightCard weights={weights} todayStr={todayStr} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+        <WeightCard weights={weights} todayStr={todayStr} />
+        <VaccineCard plan={vaccines} todayStr={todayStr} />
+      </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
