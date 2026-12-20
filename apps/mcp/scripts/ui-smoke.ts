@@ -131,6 +131,7 @@ try {
       await mcp.callTool({ name: "log_feeding", arguments: { kind: "formula", amount_ml: ml, at: `${day}T${h}` } });
     for (let k = 0; k < 3 + (i % 3); k++)
       await mcp.callTool({ name: "log_diaper", arguments: { kind: (["wet", "dirty", "both"] as const)[(k + i) % 3], at: `${day}T${String(8 + k * 3).padStart(2, "0")}:30` } });
+    if (i % 2 === 0) await mcp.callTool({ name: "log_weight", arguments: { weight_kg: 4.3 - i * 0.03, at: `${day}T10:00` } });
   }
   await mcp.close();
 
@@ -147,12 +148,28 @@ try {
   await app.waitForSelector("h1:has-text('기저귀 기록')");
   check(await app.locator("text=소변만").count() && (await app.locator("text=대변만").count()), "diaper chart separates pee and poop");
   await shot(page, "7-diaper-report");
+  await app.click("[role=tab]:has-text('몸무게')");
+  await app.waitForSelector("h1:has-text('몸무게 기록')");
+  check(await app.locator("svg[aria-label='몸무게 변화 그래프']").count(), "weight report draws the weighings as a line");
+  await shot(page, "7b-weight-report");
+  await app.click("[role=tab]:has-text('기저귀')");
+  await app.waitForSelector("h1:has-text('기저귀 기록')");
   await app.click("button[aria-pressed]:has-text('오늘')");
   await app.waitForSelector("text=양 많음");
   check(true, "one-day diaper report lists the records");
   await app.click("button[aria-label='기록 화면으로']");
   await app.waitForSelector("h1:has-text('하율')");
   check(true, "back to the record screen");
+
+  // weight: the form starts from the last weighing and tells the change
+  await app.click("button:has-text('몸무게 기록')");
+  await app.waitForSelector("input[aria-label='몸무게 (kg)']");
+  check((await app.inputValue("input[aria-label='몸무게 (kg)']")) === "4.24", "weight form starts from the last weighing");
+  await app.click("button[aria-label='50g 늘리기']");
+  check(await app.locator("text=지난번 4.24kg보다 +50g").count(), "weight form shows the change");
+  await app.click("button:has-text('저장')");
+  await app.waitForSelector("button:has-text('몸무게 기록'):has-text('4.29kg')");
+  check(true, "a weighing logged from the screen");
 
   // formula: register a product with cans, open one, add more, then pick it when logging
   const inDays = (n: number) => seoul(new Date(Date.now() + n * 86_400_000));

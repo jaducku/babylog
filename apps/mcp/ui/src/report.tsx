@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Droplets, Milk } from "lucide-react";
+import { ChevronLeft, ChevronRight, Droplets, Milk, Weight } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "@babylog/ui/components/badge";
@@ -7,11 +7,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@baby
 import { Separator } from "@babylog/ui/components/separator";
 import { Tabs, TabsList, TabsTrigger } from "@babylog/ui/components/tabs";
 import { cn } from "@babylog/ui/utils";
-import { COLORS, fmtDate, recordText, shiftDate } from "./labels";
+import { COLORS, fmtDate, gramsDelta, kg, recordText, shiftDate } from "./labels";
 import { AnimatedNumber, SegmentPill, SPRING, listItem, useGroupId } from "./motion";
-import type { RecordRow, RecordsView } from "./types";
+import type { RecordRow, RecordType, RecordsView } from "./types";
 
-export type ReportArgs = { type?: "feeding" | "diaper"; days: number; date?: string; baby?: string };
+export type ReportArgs = { type?: RecordType; days: number; date?: string; baby?: string };
 
 // ------------------------------------------------------------------ daily numbers
 
@@ -24,6 +24,9 @@ interface Day {
   wet: number; // pee only
   dirty: number; // poop only
   both: number;
+  /** The day's last weighing (grams). */
+  weight: number | null;
+  weightAt: string | null;
 }
 
 function daily(v: RecordsView): Day[] {
@@ -36,6 +39,8 @@ function daily(v: RecordsView): Day[] {
     wet: 0,
     dirty: 0,
     both: 0,
+    weight: null,
+    weightAt: null,
   }));
   const byDate = new Map(days.map((d) => [d.date, d]));
   for (const r of v.records) {
@@ -45,6 +50,11 @@ function daily(v: RecordsView): Day[] {
       d.feedings++;
       if (r.feed_kind === "breast") d.breastMin += r.duration_min ?? 0;
       else d.ml += r.amount_ml ?? 0;
+    } else if (r.type === "weight") {
+      if (r.weight_g != null && (d.weightAt == null || r.at >= d.weightAt)) {
+        d.weight = r.weight_g;
+        d.weightAt = r.at;
+      }
     } else {
       d.diapers++;
       d[r.diaper_kind ?? "wet"]++;
@@ -371,6 +381,143 @@ function DiaperSection({ v, days }: { v: RecordsView; days: Day[] }) {
   );
 }
 
+const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게" };
+
+/** Weighings in the period: the latest, the change across it, and a line over the days. */
+function WeightSection({ v, weights }: { v: RecordsView; weights: RecordRow[] }) {
+  const sorted = [...weights].sort((a, b) => (a.at < b.at ? -1 : 1));
+  const first = sorted[0];
+  const latest = sorted[sorted.length - 1];
+  const change = first && latest && sorted.length > 1 ? latest.weight_g! - first.weight_g! : null;
+  return (
+    <Card className="gap-4">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-lg [&_svg]:size-4">
+          <Weight />
+          몸무게
+        </CardTitle>
+        {!latest && <CardDescription>이 기간에 잰 몸무게가 없어요. 몸무게 기록 버튼이나 대화로 남길 수 있어요.</CardDescription>}
+      </CardHeader>
+      {latest && (
+        <CardContent className="grid gap-4">
+          <div className="grid grid-cols-2 gap-2">
+            <TextTile label="최근" value={kg(latest.weight_g!)} hint={`${short(latest.local_date)} ${latest.local_time}`} />
+            <TextTile
+              label="기간 중 변화"
+              value={change != null ? gramsDelta(change) : "-"}
+              hint={change != null ? `${sorted.length}번 잼 · ${short(first!.local_date)}부터` : "두 번 이상 재면 보여요"}
+            />
+          </div>
+          {sorted.length > 1 && v.days > 1 && <WeightChart v={v} points={sorted} />}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+function TextTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <m.div whileTap={{ scale: 0.97 }} className="bg-muted/50 grid content-start gap-0.5 rounded-lg px-3 py-2.5">
+      <span className="text-muted-foreground text-xs">{label}</span>
+      <span className="text-xl font-semibold tracking-tight tabular-nums">{value}</span>
+      {hint && <span className="text-muted-foreground text-xs leading-snug tabular-nums">{hint}</span>}
+    </m.div>
+  );
+}
+
+/** A line through the weighings, placed by date and time across the period. Tap or hover a point to read it. */
+function WeightChart({ v, points }: { v: RecordsView; points: RecordRow[] }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [active, setActive] = useState<number | null>(null);
+  const H = 150;
+  const pad = { top: 16, right: 12, bottom: 22, left: 42 };
+  const grams = points.map((p) => p.weight_g!);
+  const lo = Math.min(...grams);
+  const hi = Math.max(...grams);
+  // at least 200 g of range, so day-to-day noise does not look like a cliff
+  const span = Math.max(200, hi - lo);
+  const yMin = Math.floor((lo - span * 0.15) / 50) * 50;
+  const yMax = Math.ceil((hi + span * 0.15) / 50) * 50;
+  const plotW = Math.max(0, width - pad.left - pad.right);
+  const plotH = H - pad.top - pad.bottom;
+  const start = Date.parse(`${v.from}T00:00:00Z`);
+  const dayPos = (r: RecordRow) => (Date.parse(`${r.local_date}T${r.local_time}:00Z`) - start) / 86_400_000;
+  const x = (r: RecordRow) => pad.left + (dayPos(r) / v.days) * plotW;
+  const y = (g: number) => pad.top + plotH - ((g - yMin) / (yMax - yMin)) * plotH;
+  const path = points.map((p, i) => `${i ? "L" : "M"}${x(p).toFixed(1)},${y(p.weight_g!).toFixed(1)}`).join(" ");
+  const to = shiftDate(v.from, v.days - 1);
+  const fmt = (i: number) => {
+    const p = points[i]!;
+    const prev = points[i - 1];
+    return `${fmtDate(p.local_date, v.today)} ${p.local_time} · ${kg(p.weight_g!)}${prev ? ` (${gramsDelta(p.weight_g! - prev.weight_g!)})` : ""}`;
+  };
+  return (
+    <div className="grid gap-2">
+      <p className="text-muted-foreground relative grid min-h-5 overflow-hidden text-sm tabular-nums" aria-live="polite">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <m.span
+            key={active ?? "hint"}
+            className={cn("col-start-1 row-start-1", active != null && "text-foreground font-medium")}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6, transition: { duration: 0.1 } }}
+            transition={{ duration: 0.16 }}
+          >
+            {active != null ? fmt(active) : "점을 누르면 그날 몸무게를 볼 수 있어요"}
+          </m.span>
+        </AnimatePresence>
+      </p>
+      <div ref={ref} className="w-full">
+        {width > 0 && (
+          <svg width={width} height={H} role="img" aria-label="몸무게 변화 그래프" onPointerLeave={() => setActive(null)}>
+            {[yMin, yMax].map((t) => (
+              <g key={t}>
+                <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} className="stroke-border/70" strokeDasharray="2 3" />
+                <text x={pad.left - 6} y={y(t)} dy="0.32em" textAnchor="end" className="fill-muted-foreground text-[11px] tabular-nums">
+                  {(t / 1000).toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}
+                </text>
+              </g>
+            ))}
+            <m.path
+              d={path}
+              fill="none"
+              className="stroke-chart-1"
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              initial={{ pathLength: 0 }}
+              animate={{ pathLength: 1 }}
+              transition={{ duration: 0.7, ease: "easeOut" }}
+            />
+            {points.map((p, i) => (
+              <g key={p.id}>
+                <m.circle
+                  cx={x(p)}
+                  cy={y(p.weight_g!)}
+                  className={active === i ? "fill-chart-1 stroke-card" : "fill-card stroke-chart-1"}
+                  strokeWidth={2}
+                  initial={{ r: 0 }}
+                  animate={{ r: active === i ? 6 : 4 }}
+                  transition={{ ...SPRING, delay: active == null ? 0.1 + (i / points.length) * 0.6 : 0 }}
+                />
+                <circle cx={x(p)} cy={y(p.weight_g!)} r={16} fill="transparent" onPointerEnter={() => setActive(i)} onClick={() => setActive(i)}>
+                  <title>{fmt(i)}</title>
+                </circle>
+              </g>
+            ))}
+            <text x={pad.left} y={H - 6} className="fill-muted-foreground text-[11px] tabular-nums">
+              {short(v.from)}
+            </text>
+            <text x={width - pad.right} y={H - 6} textAnchor="end" className="fill-muted-foreground text-[11px] tabular-nums">
+              {short(to)}
+            </text>
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function RecordList({ records, shared }: { records: RecordRow[]; shared: boolean }) {
   if (records.length === 0) return <p className="text-muted-foreground py-8 text-center text-sm">기록이 없어요</p>;
   return (
@@ -378,7 +525,7 @@ function RecordList({ records, shared }: { records: RecordRow[]; shared: boolean
       {records.map((r, i) => (
         <m.li key={r.id} {...listItem(i)} className="flex min-h-12 items-center gap-3 px-4 py-3">
           <time className="text-muted-foreground w-11 shrink-0 text-sm tabular-nums">{r.local_time}</time>
-          <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : <Droplets />}</span>
+          <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : r.type === "weight" ? <Weight /> : <Droplets />}</span>
           <span className="min-w-0 flex-1 text-[15px]">
             {recordText(r)}
             {r.memo && <span className="text-muted-foreground"> · {r.memo}</span>}
@@ -391,6 +538,7 @@ function RecordList({ records, shared }: { records: RecordRow[]; shared: boolean
 }
 
 function dayLine(d: Day, type: RecordsView["type"]): string {
+  if (type === "weight") return d.weight != null ? kg(d.weight) : "기록 없음";
   const p: string[] = [];
   if (type !== "diaper") {
     p.push(`수유 ${d.feedings}회`);
@@ -402,6 +550,7 @@ function dayLine(d: Day, type: RecordsView["type"]): string {
     if (d.wet + d.both) p.push(`소변 ${d.wet + d.both}`);
     if (d.dirty + d.both) p.push(`대변 ${d.dirty + d.both}`);
   }
+  if (!type && d.weight != null) p.push(`몸무게 ${kg(d.weight)}`);
   return p.join(" · ");
 }
 
@@ -429,17 +578,21 @@ export function Report({
   const to = shiftDate(v.from, v.days - 1);
   const rangeKey = to === v.today ? String(v.days) : "";
   const base = { ...(v.type ? { type: v.type } : {}), ...(v.baby ? { baby: v.baby.id } : {}) };
-  const title = v.type === "feeding" ? "수유 기록" : v.type === "diaper" ? "기저귀 기록" : "기록";
+  const title = v.type ? `${TYPE_NAME[v.type]} 기록` : "기록";
+  const empty = (d: Day) => (v.type === "weight" ? d.weight == null : d.feedings + d.diapers === 0 && d.weight == null);
+  const weights = v.records.filter((r) => r.type === "weight" && r.weight_g != null);
   const sorted = [...v.records].sort((a, b) => (a.at < b.at ? 1 : -1));
   const rangeGroup = useGroupId();
 
   let body: ReactNode;
   if (v.days === 1) {
     body = <RecordList records={sorted} shared={shared} />;
+  } else if (v.type === "weight" && weights.length === 0) {
+    body = <p className="text-muted-foreground py-8 text-center text-sm">기록이 없어요</p>;
   } else {
     body = (
       <ul className="divide-y">
-        {[...days].reverse().map((d, i) => (
+        {[...days].reverse().filter((d) => v.type !== "weight" || d.weight != null).map((d, i) => (
           <m.li key={d.date} {...listItem(i)}>
             <button
               type="button"
@@ -448,8 +601,8 @@ export function Report({
               aria-label={`${fmtDate(d.date, v.today)} 기록 보기`}
             >
               <span className="w-20 shrink-0 text-sm tabular-nums">{dayName(d.date, v.today)}</span>
-              <span className={cn("min-w-0 flex-1 text-sm tabular-nums", d.feedings + d.diapers === 0 && "text-muted-foreground")}>
-                {d.feedings + d.diapers === 0 ? "기록 없음" : dayLine(d, v.type)}
+              <span className={cn("min-w-0 flex-1 text-sm tabular-nums", empty(d) && "text-muted-foreground")}>
+                {empty(d) ? "기록 없음" : dayLine(d, v.type)}
               </span>
               <ChevronRight className="text-muted-foreground size-4 shrink-0" />
             </button>
@@ -476,10 +629,11 @@ export function Report({
         </div>
       </header>
 
-      <Tabs value={v.type ?? "all"} onValueChange={(t) => open({ ...base, type: t === "all" ? undefined : (t as "feeding" | "diaper"), days: v.days, ...(rangeKey ? {} : { date: v.from }) })}>
+      <Tabs value={v.type ?? "all"} onValueChange={(t) => open({ ...base, type: t === "all" ? undefined : (t as RecordType), days: v.days, ...(rangeKey ? {} : { date: v.from }) })}>
         <TabsList className="h-12 w-full">
           <TabsTrigger value="feeding" className="text-[15px]">수유</TabsTrigger>
           <TabsTrigger value="diaper" className="text-[15px]">기저귀</TabsTrigger>
+          <TabsTrigger value="weight" className="text-[15px]">몸무게</TabsTrigger>
           <TabsTrigger value="all" className="text-[15px]">전체</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -502,8 +656,9 @@ export function Report({
         })}
       </div>
 
-      {v.type !== "diaper" && <FeedingSection key={`f-${v.from}-${v.days}`} v={v} days={days} />}
-      {v.type !== "feeding" && <DiaperSection v={v} days={days} />}
+      {(!v.type || v.type === "feeding") && <FeedingSection key={`f-${v.from}-${v.days}`} v={v} days={days} />}
+      {(!v.type || v.type === "diaper") && <DiaperSection v={v} days={days} />}
+      {(v.type === "weight" || weights.length > 0) && <WeightSection key={`w-${v.from}-${v.days}`} v={v} weights={weights} />}
 
       <Card className="gap-0 py-0">
         <div className="px-4 py-3">
