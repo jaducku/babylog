@@ -64,6 +64,8 @@ export type Dashboard =
       summary: Summary;
       records: RecordRow[];
       formula: { products: FormulaProduct[]; alerts: FormulaAlert[] };
+      /** National doses to see to now (past their window or in it). */
+      vaccines?: PlanItem[];
     };
 
 export type Ready = Extract<Dashboard, { family: object }>;
@@ -151,4 +153,53 @@ export interface CatalogItem {
   origin_country: string | null;
   tags: string[];
   discontinued: boolean;
+}
+
+// ------------------------------------------------------------------ vaccines
+
+export type DoseStatus = "done" | "overdue" | "due" | "soon" | "later";
+
+export interface VaccinationRow {
+  id: string;
+  baby_id: string;
+  vaccine: string;
+  dose: number | null;
+  name: string | null;
+  given_on: string;
+  product: string | null;
+  place: string | null;
+  memo: string | null;
+  created_by_name: string | null;
+}
+
+export interface PlanItem {
+  key: string;
+  vaccine: string;
+  name: string;
+  disease: string;
+  dose: number;
+  doses: number;
+  when: string;
+  status: DoseStatus;
+  from: string | null;
+  until: string | null;
+  given: VaccinationRow | null;
+  choice: string | null;
+  note: string | null;
+}
+
+/** manage_vaccines result: the vaccination screen. */
+export interface VaccinesView {
+  view: "vaccines";
+  message: string | null;
+  baby: { id: string; name: string; birth_date: string | null };
+  babies: { id: string; name: string }[];
+  birth_date: string | null;
+  today: string;
+  items: PlanItem[];
+  flu: { season: string; needed: number; given: VaccinationRow[]; status: "done" | "due" | "later" | "none"; from: string | null } | null;
+  others: VaccinationRow[];
+  counts: { done: number; overdue: number; due: number; soon: number; total_to_date: number; done_to_date: number };
+  records: VaccinationRow[];
+  optional: { code: string; name: string; disease: string; note: string | null }[];
 }

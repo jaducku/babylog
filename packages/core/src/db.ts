@@ -240,6 +240,26 @@ const migrations: string[] = [
   alter table records add column weight_g integer check (weight_g between 300 and 30000);
   alter table records add constraint records_weight_has_value check (type <> 'weight' or weight_g is not null);
   `,
+  // 10: vaccinations. One row per shot given; national doses are matched to the schedule in
+  // vaccines.ts by (vaccine, dose). User data: no operator grants.
+  `
+  create table vaccinations (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    baby_id uuid not null references babies(id) on delete cascade,
+    vaccine text not null,
+    dose smallint check (dose between 1 and 20),
+    name text,
+    given_on date not null,
+    product text,
+    place text,
+    memo text,
+    created_by uuid references users(id) on delete set null,
+    created_at timestamptz not null default now()
+  );
+  create index vaccinations_baby on vaccinations (baby_id, given_on);
+  create unique index vaccinations_baby_dose on vaccinations (baby_id, vaccine, dose) where dose is not null and vaccine <> 'flu';
+  `,
 ];
 
 /**
