@@ -130,7 +130,7 @@ export function ElapsedRing({ at, usual, tone, children }: { at: string | Date |
   const iso = at ? new Date(at).toISOString() : undefined;
   const frac = iso && usual ? Math.min(1, Math.max(0, (Date.now() - new Date(iso).getTime()) / 60_000 / usual)) : 0;
   return (
-    <span className="relative inline-flex size-16 shrink-0 items-center justify-center sm:size-20">
+    <span className="relative inline-flex size-24 shrink-0 items-center justify-center sm:size-20">
       <svg viewBox="0 0 72 72" aria-hidden="true" className="absolute inset-0 size-full">
         <circle cx="36" cy="36" r="31" fill="none" strokeWidth="6" className="stroke-muted" />
         {iso && usual && (
@@ -152,7 +152,7 @@ export function ElapsedRing({ at, usual, tone, children }: { at: string | Date |
           />
         )}
       </svg>
-      <span className={cn("relative [&_svg]:size-5 sm:[&_svg]:size-6", tone === "feeding" ? "text-chart-1" : "text-chart-2")}>{children}</span>
+      <span className={cn("relative [&_svg]:size-7 sm:[&_svg]:size-6", tone === "feeding" ? "text-chart-1" : "text-chart-2")}>{children}</span>
     </span>
   );
 }
