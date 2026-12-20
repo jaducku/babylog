@@ -12,6 +12,7 @@ import { ago, babyAge, describeRecord, describeSummary, gramsDelta, kg } from "@
 import * as catalog from "@babylog/core/catalog";
 import * as formula from "@babylog/core/formula";
 import * as repo from "@babylog/core/repo";
+import * as vaccines from "@babylog/core/vaccines";
 import { brandUrl } from "@babylog/web-kit/assets";
 
 const UI_URI = "ui://baby-log/app.html";
@@ -36,12 +37,14 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   const today = await repo.today(ctx.timezone);
   const day = date ?? today;
   const baby = ctx.babies.length ? repo.resolveBaby(ctx, babyRef ?? ctx.babies[0]!.id) : null;
-  const [records, last, members, inventory] = await Promise.all([
+  const [records, last, members, inventory, shots] = await Promise.all([
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: day, days: 1 }) : Promise.resolve([]),
     baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve({ feeding: null, diaper: null, weight: null }),
     repo.listMembers(ctx),
     formula.inventory(ctx),
+    baby ? vaccines.listVaccinations(ctx, baby.id) : Promise.resolve([]),
   ]);
+  const plan = baby?.birth_date ? vaccines.vaccinePlan(baby.birth_date, today, shots) : null;
   const summary = repo.summarize(records)[0] ?? repo.emptySummary(day);
   return {
     now: now.toISOString(),
@@ -55,6 +58,8 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     summary: { ...summary, date: day },
     records,
     formula: { products: inventory.products, alerts: inventory.alerts },
+    // shots to see to now: past their window or in it
+    vaccines: plan ? plan.items.filter((i) => i.status === "overdue" || i.status === "due") : [],
   };
 }
 
@@ -92,7 +97,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
         "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
         "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
-        "등록할 때는 먼저 manage_formula(catalog)로 국내 판매 분유 목록에서 찾아 그 code 로 등록한다." +
+        "등록할 때는 먼저 manage_formula(catalog)로 국내 판매 분유 목록에서 찾아 그 code 로 등록한다. " +
+        "예방접종은 manage_vaccines 로 국가예방접종 일정을 보고 맞은 접종을 기록한다." +
         (config.webUrl ? ` 긴 기간 그래프·표나 CSV 내려받기는 웹 리포트(${config.webUrl}/app, 같은 계정으로 로그인)를 안내한다.` : ""),
     },
   );
@@ -122,6 +128,9 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         data.last.feeding ? `마지막 수유: ${ago(data.last.feeding.at)} (${describeRecord(data.last.feeding)})` : "수유 기록 없음",
         data.last.diaper ? `마지막 기저귀: ${ago(data.last.diaper.at)} (${describeRecord(data.last.diaper)})` : "기저귀 기록 없음",
         ...(data.last.weight ? [`최근 몸무게: ${describeRecord(data.last.weight)}`] : []),
+        ...(data.vaccines.length
+          ? [`챙길 예방접종: ${data.vaccines.map((v) => `${v.name} ${v.dose}차${v.status === "overdue" ? "(시기 지남)" : ""}`).join(", ")} (manage_vaccines)`]
+          : []),
         describeSummary(data.summary),
       ];
       return ok(lines.join("\n"), data);
@@ -467,6 +476,80 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       const inv = await formula.inventory(ctx);
       const text = formula.describeInventory(inv);
       return ok(message ? `${message}\n\n${text}` : text, { view: "formula", message, ...inv });
+    }),
+  );
+
+  // ------------------------------------------------------------ vaccines
+  registerAppTool(
+    server,
+    "manage_vaccines",
+    {
+      title: "예방접종",
+      description:
+        "아기 예방접종을 관리하고 접종 화면을 연다. 한국 국가예방접종(표준예방접종일정) 시기를 아기 생일로 계산해 " +
+        "지난 접종·지금 맞을 접종·다가오는 접종을 보여 주고, 맞은 접종을 기록한다. " +
+        "schedule=일정과 기록 보기(기본). record=맞은 접종 기록: vaccine 에 접종 이름·질병·제품명(예: 'B형간염', 'DTaP', '폐구균', '로타텍', " +
+        "'일본뇌염 생백신', '독감', '수막구균', 혼합백신 '펜탁심'·'테트락심'은 들어 있는 접종을 한 번에), dose 생략하면 다음 차수, date 생략하면 오늘. " +
+        "목록에 없는 선택 접종은 vaccine='기타'와 name. update=기록 고치기(id 와 date·dose·product·place·memo), remove=기록 삭제(id). " +
+        "생일이 없으면 시기 계산이 안 되니 manage_family update_baby 로 생일을 먼저 받는다.",
+      inputSchema: z.object({
+        action: z.enum(["schedule", "record", "update", "remove"]).default("schedule"),
+        baby: babySchema.optional(),
+        vaccine: z.string().max(60).optional().describe("접종 이름·질병·제품명 (record)"),
+        dose: z.number().int().min(1).max(20).optional().describe("차수. 생략하면 다음 차수"),
+        date: dateSchema.optional().describe("접종일 YYYY-MM-DD. 기본 오늘"),
+        name: z.string().max(60).optional().describe("기타 접종의 이름"),
+        product: z.string().max(60).nullable().optional().describe("백신 제품명"),
+        place: z.string().max(60).nullable().optional().describe("접종 기관"),
+        memo: z.string().max(300).nullable().optional(),
+        id: z.string().optional().describe("접종 기록 id (update, remove)"),
+      }),
+      annotations: { destructiveHint: true },
+      _meta: { ui: { resourceUri: UI_URI } },
+    },
+    guard(async (a) => {
+      const ctx = await repo.requireFamily(user);
+      const baby = repo.resolveBaby(ctx, a.baby);
+      const today = await repo.today(ctx.timezone);
+      let message: string | null = null;
+      switch (a.action) {
+        case "schedule":
+          break;
+        case "record": {
+          if (!a.vaccine) throw new repo.UserError("MISSING_ARG", "vaccine(접종 이름)이 필요합니다.");
+          const rows = await vaccines.recordVaccination(
+            ctx, user, baby,
+            { vaccine: a.vaccine, dose: a.dose, name: a.name, givenOn: a.date ?? today, product: a.product ?? undefined, place: a.place ?? undefined, memo: a.memo ?? undefined },
+            today,
+          );
+          message = `기록했습니다: ${rows.map(vaccines.describeVaccination).join(", ")}`;
+          break;
+        }
+        case "update": {
+          if (!a.id) throw new repo.UserError("MISSING_ARG", "id 가 필요합니다.");
+          const r = await vaccines.updateVaccination(ctx, a.id, { givenOn: a.date, dose: a.dose, product: a.product, place: a.place, memo: a.memo }, today);
+          message = `수정했습니다: ${vaccines.describeVaccination(r)}`;
+          break;
+        }
+        case "remove": {
+          if (!a.id) throw new repo.UserError("MISSING_ARG", "id 가 필요합니다.");
+          const r = await vaccines.removeVaccination(ctx, a.id);
+          message = `삭제했습니다: ${vaccines.vaccinationLabel(r)} (${r.given_on})`;
+          break;
+        }
+      }
+      const given = await vaccines.listVaccinations(ctx, baby.id);
+      const plan = vaccines.vaccinePlan(baby.birth_date, today, given);
+      const text = vaccines.describePlan(baby.name, plan);
+      return ok(message ? `${message}\n\n${text}` : text, {
+        view: "vaccines",
+        message,
+        baby: { id: baby.id, name: baby.name, birth_date: baby.birth_date },
+        babies: ctx.babies.map((b) => ({ id: b.id, name: b.name })),
+        ...plan,
+        records: given,
+        optional: vaccines.VACCINES.filter((v) => !v.national || v.code === "flu").map((v) => ({ code: v.code, name: v.name, disease: v.disease, note: v.note ?? null })),
+      });
     }),
   );
 

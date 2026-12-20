@@ -8,6 +8,7 @@ import {
   Minus,
   Package,
   Plus,
+  Syringe,
   Trash2,
   UserPlus,
   Users,
@@ -29,9 +30,10 @@ import { ToggleGroup, ToggleGroupItem } from "@babylog/ui/components/toggle-grou
 import { cn } from "@babylog/ui/utils";
 import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, babyAge, fmtDate, gramsDelta, kg, nowHM, recordText, shiftDate, won } from "./labels";
 import { FormulaScreen } from "./formula";
+import { VaccinesScreen } from "./vaccines";
 import { BusyBar, Collapse, EASE_OUT, SegmentPill, SOFT, SPRING, SwapText, listItem, useGroupId } from "./motion";
 import { Report, type ReportArgs } from "./report";
-import type { CatalogItem, Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, RecordType, Side } from "./types";
+import type { CatalogItem, Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, RecordType, Side, VaccinesView } from "./types";
 import "./index.css";
 import markUrl from "./mark.png";
 
@@ -53,7 +55,11 @@ async function call(name: string, args: Record<string, unknown>): Promise<Record
   const res = await app.callServerTool({ name, arguments: args });
   const text = res.content?.find((c) => c.type === "text")?.text ?? "";
   if (res.isError) throw new ToolError(text || "요청에 실패했습니다.");
-  const readOnly = name === "get_dashboard" || name === "get_records" || (name === "manage_formula" && (args.action === "list" || args.action === "catalog"));
+  const readOnly =
+    name === "get_dashboard" ||
+    name === "get_records" ||
+    (name === "manage_formula" && (args.action === "list" || args.action === "catalog")) ||
+    (name === "manage_vaccines" && (args.action ?? "schedule") === "schedule");
   if (!readOnly && text) noteAction(text);
   return (res.structuredContent ?? {}) as Record<string, unknown>;
 }
@@ -89,12 +95,18 @@ let pendingData: Dashboard | null = null;
 let pendingReport: RecordsView | null = null;
 let pushFormula: (v: FormulaView) => void = () => {};
 let pendingFormula: FormulaView | null = null;
+let pushVaccines: (v: VaccinesView) => void = () => {};
+let pendingVaccines: VaccinesView | null = null;
 app.ontoolresult = (result) => {
   const sc = result.structuredContent as Record<string, unknown> | undefined;
   if (sc?.view === "formula") {
     // manage_formula opens the formula inventory
     pendingFormula = sc as unknown as FormulaView;
     pushFormula(pendingFormula);
+  } else if (sc?.view === "vaccines") {
+    // manage_vaccines opens the vaccination schedule
+    pendingVaccines = sc as unknown as VaccinesView;
+    pushVaccines(pendingVaccines);
   } else if (sc?.view === "records") {
     // get_records opens the feeding / diaper / weight report
     pendingReport = sc as unknown as RecordsView;
@@ -112,6 +124,7 @@ function Root() {
   const [data, setData] = useState<Dashboard | null>(pendingData);
   const [report, setReport] = useState<RecordsView | null>(pendingReport);
   const [formula, setFormula] = useState<FormulaView | null>(pendingFormula);
+  const [vaccines, setVaccines] = useState<VaccinesView | null>(pendingVaccines);
   const [babyId, setBabyId] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -123,9 +136,11 @@ function Root() {
     };
     pushReport = setReport;
     pushFormula = setFormula;
+    pushVaccines = setVaccines;
     if (pendingData) pushData(pendingData);
     if (pendingReport) setReport(pendingReport);
     if (pendingFormula) setFormula(pendingFormula);
+    if (pendingVaccines) setVaccines(pendingVaccines);
   }, []);
 
   async function reload(opts: { baby?: string; date?: string } = {}) {
@@ -180,6 +195,41 @@ function Root() {
     }
   }
 
+  /** Run manage_vaccines for a baby and show the schedule it returns. */
+  async function vaccinesAction(baby: string, args: Record<string, unknown>): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    try {
+      setVaccines((await call("manage_vaccines", { baby, ...args })) as unknown as VaccinesView);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Save the birthday asked for on the vaccination screen, then recompute the schedule. */
+  async function saveBirth(baby: string, date: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await call("manage_family", { action: "update_baby", baby, birth_date: date });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    await vaccinesAction(baby, {});
+  }
+
+  function closeVaccines() {
+    setVaccines(null);
+    run(async () => {});
+  }
+
   /** Search the formula catalog without leaving the screen (errors just mean no results). */
   async function searchCatalog(query: string): Promise<CatalogItem[]> {
     try {
@@ -203,8 +253,8 @@ function Root() {
   const shared = !!data?.family && data.family.members.length > 1;
 
   // Which screen is up; report and formula sit "to the right" of home, so they slide in from the right and back out to it.
-  const screen = report ? "report" : formula ? "formula" : !data ? "loading" : data.family ? "home" : "setup";
-  const depth = screen === "report" || screen === "formula" ? 1 : 0;
+  const screen = report ? "report" : formula ? "formula" : vaccines ? "vaccines" : !data ? "loading" : data.family ? "home" : "setup";
+  const depth = screen === "report" || screen === "formula" || screen === "vaccines" ? 1 : 0;
   const lastDepth = useRef(depth);
   const dir = depth >= lastDepth.current ? 1 : -1;
   useEffect(() => {
@@ -251,6 +301,13 @@ function Root() {
                 <Report v={report} shared={shared} open={openReport} onBack={closeReport} />
               ) : formula ? (
                 <FormulaScreen v={formula} act={formulaAction} search={searchCatalog} onBack={closeFormula} />
+              ) : vaccines ? (
+                <VaccinesScreen
+                  v={vaccines}
+                  act={(args) => vaccinesAction(vaccines.baby.id, args)}
+                  saveBirth={(date) => saveBirth(vaccines.baby.id, date)}
+                  onBack={closeVaccines}
+                />
               ) : !data ? (
                 <Loading />
               ) : data.family ? (
@@ -260,6 +317,7 @@ function Root() {
                   reload={reload}
                   openReport={openReport}
                   openFormula={() => formulaAction({ action: "list" })}
+                  openVaccines={(baby) => vaccinesAction(baby, {})}
                 />
               ) : (
                 <Setup name={data.me.name} run={run} />
@@ -403,12 +461,14 @@ function Home({
   reload,
   openReport,
   openFormula,
+  openVaccines,
 }: {
   data: Ready;
   run: Run;
   reload: (o?: { baby?: string; date?: string }) => Promise<void>;
   openReport: (a: ReportArgs) => void;
   openFormula: () => void;
+  openVaccines: (baby: string) => void;
 }) {
   const [now, setNow] = useState(Date.now());
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -449,13 +509,17 @@ function Home({
           <h1 className="text-2xl font-semibold tracking-tight">{baby.name}</h1>
         )}
         <div className="flex shrink-0 items-center">
-          <Button variant="ghost" className="h-11 px-3" onClick={openFormula}>
+          <Button variant="ghost" className="h-11 gap-1.5 px-2.5" onClick={() => openVaccines(baby.id)}>
+            <Syringe />
+            접종
+          </Button>
+          <Button variant="ghost" className="h-11 gap-1.5 px-2.5" onClick={openFormula}>
             <Package />
             분유
           </Button>
           <Button
             variant={showFamily ? "secondary" : "ghost"}
-            className="h-11 px-3"
+            className="h-11 gap-1.5 px-2.5"
             onClick={() => setShowFamily(!showFamily)}
             aria-expanded={showFamily}
           >
@@ -518,6 +582,29 @@ function Home({
             <span className="min-w-0 flex-1">
               {warnings[0]!.text}
               {warnings.length > 1 && <span className="text-muted-foreground"> 외 {warnings.length - 1}건</span>}
+            </span>
+            <ChevronRight className="text-muted-foreground size-4 shrink-0" />
+          </m.button>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence initial={false}>
+        {(data.vaccines?.length ?? 0) > 0 && (
+          <m.button
+            key="vaccine"
+            layout="position"
+            type="button"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, transition: { duration: 0.15 } }}
+            whileTap={{ scale: 0.98 }}
+            className="vaccine-due bg-card hover:bg-muted/40 flex min-h-12 w-full items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm"
+            onClick={() => openVaccines(baby.id)}
+          >
+            <Syringe className="text-primary size-4 shrink-0" />
+            <span className="min-w-0 flex-1">
+              {data.vaccines![0]!.name} {data.vaccines![0]!.dose}차 접종 {data.vaccines![0]!.status === "overdue" ? "시기가 지났어요" : "시기예요"}
+              {data.vaccines!.length > 1 && <span className="text-muted-foreground"> 외 {data.vaccines!.length - 1}건</span>}
             </span>
             <ChevronRight className="text-muted-foreground size-4 shrink-0" />
           </m.button>
@@ -1258,8 +1345,8 @@ app
     const ctx = app.getHostContext();
     if (ctx) applyContext(ctx);
     // The host normally sends the show_baby_log result right after connecting; fetch only if it doesn't.
-    for (let i = 0; i < 15 && !pendingData && !pendingReport && !pendingFormula; i++) await new Promise((r) => setTimeout(r, 100));
-    if (!pendingData && !pendingReport && !pendingFormula) {
+    for (let i = 0; i < 15 && !pendingData && !pendingReport && !pendingFormula && !pendingVaccines; i++) await new Promise((r) => setTimeout(r, 100));
+    if (!pendingData && !pendingReport && !pendingFormula && !pendingVaccines) {
       const d = (await call("get_dashboard", {})) as unknown as Dashboard;
       pendingData = d;
       pushData(d);

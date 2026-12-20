@@ -28,6 +28,7 @@ import {
   TYPE_NAME,
   type FamilyContext,
 } from "@babylog/core/repo";
+import { listVaccinations, vaccinePlan } from "@babylog/core/vaccines";
 import { brandUrl } from "@babylog/web-kit/assets";
 import { CopyField, PageHeader, send } from "@babylog/web-kit/layout";
 import { daysInMonth } from "./calendar.js";
@@ -301,12 +302,13 @@ portal.get("/app", async (req, res) => {
 async function report(req: Request, ctx: FamilyContext) {
   const todayStr = await today(ctx.timezone);
   const q = reportQuery(req.query, ctx.babies, todayStr);
-  const [records, last, members, monthRecords, weights] = await Promise.all([
+  const [records, last, members, monthRecords, weights, shots] = await Promise.all([
     listRecords(ctx, { babyId: q.baby.id, from: q.from, days: q.days, limit: 10000 }),
     lastRecords(ctx, q.baby.id),
     listMembers(ctx),
     listRecords(ctx, { babyId: q.baby.id, from: `${q.month}-01`, days: daysInMonth(q.month), limit: 10000 }),
     listWeights(ctx, q.baby.id),
+    listVaccinations(ctx, q.baby.id),
   ]);
   const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: ctx.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     .format(new Date())
@@ -321,6 +323,7 @@ async function report(req: Request, ctx: FamilyContext) {
       records={records}
       monthRecords={monthRecords}
       weights={weights}
+      vaccines={vaccinePlan(q.baby.birth_date, todayStr, shots)}
       last={last}
       members={members}
       email={req.session!.email ?? ""}
