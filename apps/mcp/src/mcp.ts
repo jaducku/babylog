@@ -8,7 +8,7 @@ import type { CallAudit } from "@babylog/core/audit";
 import { guarded, ok } from "@babylog/mcp-kit";
 import type { User } from "@babylog/core/auth";
 import { config } from "./config.js";
-import { ago, describeRecord, describeSummary, gramsDelta, kg } from "@babylog/core/format";
+import { ago, babyAge, describeRecord, describeSummary, gramsDelta, kg } from "@babylog/core/format";
 import * as catalog from "@babylog/core/catalog";
 import * as formula from "@babylog/core/formula";
 import * as repo from "@babylog/core/repo";
@@ -56,6 +56,12 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     records,
     formula: { products: inventory.products, alerts: inventory.alerts },
   };
+}
+
+/** " · 생후 49일째 · 1개월 18일" when the birth date is known, else nothing. */
+function ageNote(baby: { birth_date: string | null } | null | undefined, today: string): string {
+  const age = baby?.birth_date ? babyAge(baby.birth_date, today) : null;
+  return age ? ` · ${age}` : "";
 }
 
 /** " (지난번 6.1kg보다 +140g, 5일 만)" after a weighing, or nothing when it is the first. */
@@ -112,7 +118,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       const data = await dashboard(user, baby, date);
       if (!data.family) return ok("아직 가족이 없습니다. 화면에서 새로 시작하거나 초대 코드로 참여하세요.", data);
       const lines = [
-        `${data.family.name} · ${data.baby?.name ?? "아기 없음"} · ${data.date}`,
+        `${data.family.name} · ${data.baby?.name ?? "아기 없음"}${ageNote(data.baby, data.today)} · ${data.date}`,
         data.last.feeding ? `마지막 수유: ${ago(data.last.feeding.at)} (${describeRecord(data.last.feeding)})` : "수유 기록 없음",
         data.last.diaper ? `마지막 기저귀: ${ago(data.last.diaper.at)} (${describeRecord(data.last.diaper)})` : "기저귀 기록 없음",
         ...(data.last.weight ? [`최근 몸무게: ${describeRecord(data.last.weight)}`] : []),
@@ -470,13 +476,14 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     {
       title: "가족·아기 관리",
       description:
-        "status=현재 가족·아기·구성원 보기, create=가족을 새로 만들고 첫 아기 등록(baby_name 필수), " +
+        "status=현재 가족·아기(생일·나이)·구성원 보기, create=가족을 새로 만들고 첫 아기 등록(baby_name 필수), " +
         "add_baby=아기 추가, update_baby=아기 이름/생일 수정(baby 지정), invite=가족 초대 코드 발급(7일, 1회용), " +
-        "join=초대 코드로 참여(code), leave=가족에서 나가기.",
+        "join=초대 코드로 참여(code), leave=가족에서 나가기. " +
+        "아기 나이(생후 며칠째·몇 개월)는 생일 birth_date 로 계산해 보여 준다. 나이를 알려 주면 생일을 물어 update_baby 로 기록한다.",
       inputSchema: z.object({
         action: z.enum(["status", "create", "add_baby", "update_baby", "invite", "join", "leave"]),
         baby_name: z.string().min(1).max(50).optional(),
-        birth_date: dateSchema.optional(),
+        birth_date: dateSchema.optional().describe("아기 생일 YYYY-MM-DD (나이 계산에 씀)"),
         baby: z.string().optional(),
         family_name: z.string().max(50).optional(),
         timezone: z.string().optional().describe("IANA 시간대. 기본 Asia/Seoul"),
@@ -489,14 +496,18 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         case "status": {
           const ctx = await repo.getFamilyContext(user);
           if (!ctx) return ok("아직 가족이 없습니다. create 로 시작하거나 초대 코드로 join 하세요.", { family: null });
-          const members = await repo.listMembers(ctx);
+          const [members, today] = await Promise.all([repo.listMembers(ctx), repo.today(ctx.timezone)]);
           return ok(
             [
               `가족: ${ctx.familyName} (${ctx.timezone}) · 내 역할: ${ctx.role}`,
-              `아기: ${ctx.babies.map((b) => `${b.name}${b.birth_date ? ` (${b.birth_date})` : ""}`).join(", ") || "없음"}`,
+              `아기: ${ctx.babies.map((b) => `${b.name}${b.birth_date ? ` (${b.birth_date} 출생${ageNote(b, today)})` : " (생일 미등록)"}`).join(", ") || "없음"}`,
               `구성원: ${members.map((m) => m.name ?? m.email).join(", ")}`,
             ].join("\n"),
-            { family: { name: ctx.familyName, timezone: ctx.timezone, role: ctx.role }, babies: ctx.babies, members },
+            {
+              family: { name: ctx.familyName, timezone: ctx.timezone, role: ctx.role },
+              babies: ctx.babies.map((b) => ({ ...b, age: b.birth_date ? babyAge(b.birth_date, today) : null })),
+              members,
+            },
           );
         }
         case "create": {
@@ -515,7 +526,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         case "update_baby": {
           const ctx = await repo.requireFamily(user);
           const baby = await repo.updateBaby(ctx, repo.resolveBaby(ctx, a.baby), { name: a.baby_name, birthDate: a.birth_date });
-          return ok(`수정했습니다: ${baby.name}${baby.birth_date ? ` (${baby.birth_date})` : ""}`, { baby });
+          const today = await repo.today(ctx.timezone);
+          return ok(`수정했습니다: ${baby.name}${baby.birth_date ? ` (${baby.birth_date} 출생${ageNote(baby, today)})` : ""}`, { baby });
         }
         case "invite": {
           const ctx = await repo.requireFamily(user);
