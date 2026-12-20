@@ -1,6 +1,14 @@
 export type FeedKind = "breast" | "formula" | "pumped";
 export type Side = "left" | "right" | "both";
 export type DiaperKind = "wet" | "dirty" | "both";
+export type RecordType = "feeding" | "diaper" | "weight";
+
+/** Last record of each type. */
+export interface LastRecords {
+  feeding: RecordRow | null;
+  diaper: RecordRow | null;
+  weight: RecordRow | null;
+}
 
 export interface Baby { id: string; name: string; birth_date: string | null }
 
@@ -8,7 +16,7 @@ export interface RecordRow {
   id: string;
   baby_id: string;
   baby_name: string;
-  type: "feeding" | "diaper";
+  type: RecordType;
   at: string;
   local_time: string;
   local_date: string;
@@ -23,6 +31,7 @@ export interface RecordRow {
   formula_product_id: string | null;
   formula_name: string | null;
   formula_cost_won: number | null;
+  weight_g: number | null;
   created_by_name: string | null;
 }
 
@@ -36,6 +45,7 @@ export interface Summary {
   diapers: number;
   wet: number;
   dirty: number;
+  weight_g: number | null;
 }
 
 export interface Member { name: string | null; email: string | null; role: string }
@@ -50,7 +60,7 @@ export type Dashboard =
       baby: Baby | null;
       today: string;
       date: string;
-      last: { feeding: RecordRow | null; diaper: RecordRow | null };
+      last: LastRecords;
       summary: Summary;
       records: RecordRow[];
       formula: { products: FormulaProduct[]; alerts: FormulaAlert[] };
@@ -58,10 +68,10 @@ export type Dashboard =
 
 export type Ready = Extract<Dashboard, { family: object }>;
 
-/** get_records result: the feeding / diaper report screen. */
+/** get_records result: the feeding / diaper / weight report screen. */
 export interface RecordsView {
   view: "records";
-  type: "feeding" | "diaper" | null;
+  type: RecordType | null;
   from: string;
   days: number;
   today: string;
@@ -70,7 +80,7 @@ export interface RecordsView {
   babies: { id: string; name: string }[];
   summary: Summary[];
   records: RecordRow[];
-  last: { feeding: RecordRow | null; diaper: RecordRow | null } | null;
+  last: LastRecords | null;
 }
 
 export interface FormulaCan {

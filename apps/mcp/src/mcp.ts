@@ -8,7 +8,7 @@ import type { CallAudit } from "@babylog/core/audit";
 import { guarded, ok } from "@babylog/mcp-kit";
 import type { User } from "@babylog/core/auth";
 import { config } from "./config.js";
-import { ago, describeRecord, describeSummary } from "@babylog/core/format";
+import { ago, describeRecord, describeSummary, gramsDelta, kg } from "@babylog/core/format";
 import * as catalog from "@babylog/core/catalog";
 import * as formula from "@babylog/core/formula";
 import * as repo from "@babylog/core/repo";
@@ -22,6 +22,7 @@ const atSchema = z
   .string()
   .describe("기록 시각. 'HH:MM'(가장 최근의 그 시각) 또는 ISO 8601. 생략하면 지금.");
 const babySchema = z.string().describe("아기 이름 또는 id. 아기가 한 명이면 생략.");
+const weightSchema = z.number().min(0.3).max(30).describe("몸무게(kg). 예: 6.24");
 const formulaSchema = z.string().describe("분유 제품 이름 또는 id (manage_formula 에 등록한 것). 분유 수유에만 쓴다.");
 
 
@@ -37,13 +38,11 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   const baby = ctx.babies.length ? repo.resolveBaby(ctx, babyRef ?? ctx.babies[0]!.id) : null;
   const [records, last, members, inventory] = await Promise.all([
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: day, days: 1 }) : Promise.resolve([]),
-    baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve({ feeding: null, diaper: null }),
+    baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve({ feeding: null, diaper: null, weight: null }),
     repo.listMembers(ctx),
     formula.inventory(ctx),
   ]);
-  const summary = repo.summarize(records)[0] ?? {
-    date: day, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0,
-  };
+  const summary = repo.summarize(records)[0] ?? repo.emptySummary(day);
   return {
     now: now.toISOString(),
     me: { name: user.name ?? user.email },
@@ -57,6 +56,14 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     records,
     formula: { products: inventory.products, alerts: inventory.alerts },
   };
+}
+
+/** " (지난번 6.1kg보다 +140g, 5일 만)" after a weighing, or nothing when it is the first. */
+function weightChange(r: repo.RecordRow, prev: repo.RecordRow | null): string {
+  if (!prev || r.weight_g == null || prev.weight_g == null) return "";
+  const days = Math.round((Date.parse(r.local_date) - Date.parse(prev.local_date)) / 86_400_000);
+  const when = days === 0 ? "같은 날" : `${days}일 만`;
+  return ` (지난번 ${kg(prev.weight_g)}보다 ${gramsDelta(r.weight_g - prev.weight_g)}, ${when})`;
 }
 
 export function createMcpServer(user: User, audit: CallAudit | null = null): McpServer {
@@ -75,7 +82,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     },
     {
       instructions:
-        "아기 수유·기저귀 기록 서비스. 가족이 함께 기록을 공유한다. " +
+        "아기 수유·기저귀·몸무게 기록 서비스. 가족이 함께 기록을 공유한다. " +
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
         "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
         "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
@@ -95,7 +102,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     {
       title: "아기 기록 화면",
       description:
-        "수유·기저귀 기록 화면을 연다. 마지막 수유/기저귀 경과 시간, 하루 요약, 타임라인, 빠른 기록 버튼을 보여준다. " +
+        "수유·기저귀·몸무게 기록 화면을 연다. 마지막 수유/기저귀 경과 시간, 최근 몸무게, 하루 요약, 타임라인, 빠른 기록 버튼을 보여준다. " +
         "가족이 없으면 시작/참여 화면이 나온다.",
       inputSchema: z.object({ baby: babySchema.optional(), date: dateSchema.optional().describe("볼 날짜. 기본 오늘") }),
       annotations: { readOnlyHint: true },
@@ -108,6 +115,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         `${data.family.name} · ${data.baby?.name ?? "아기 없음"} · ${data.date}`,
         data.last.feeding ? `마지막 수유: ${ago(data.last.feeding.at)} (${describeRecord(data.last.feeding)})` : "수유 기록 없음",
         data.last.diaper ? `마지막 기저귀: ${ago(data.last.diaper.at)} (${describeRecord(data.last.diaper)})` : "기저귀 기록 없음",
+        ...(data.last.weight ? [`최근 몸무게: ${describeRecord(data.last.weight)}`] : []),
         describeSummary(data.summary),
       ];
       return ok(lines.join("\n"), data);
@@ -188,19 +196,40 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     }),
   );
 
+  server.registerTool(
+    "log_weight",
+    {
+      title: "몸무게 기록",
+      description: "아기 몸무게를 kg 으로 기록한다(예: 6.24). 지난번 몸무게와의 차이를 함께 알려준다.",
+      inputSchema: z.object({
+        weight_kg: weightSchema,
+        at: atSchema.optional(),
+        baby: babySchema.optional(),
+        memo: z.string().max(500).optional(),
+      }),
+    },
+    guard(async (a) => {
+      const ctx = await repo.requireFamily(user);
+      const baby = repo.resolveBaby(ctx, a.baby);
+      const r = await repo.addRecord(ctx, user, baby, { type: "weight", weight_g: Math.round(a.weight_kg * 1000) }, a.at, a.memo);
+      const prev = await repo.previousWeight(ctx, baby.id, r.at, r.id);
+      return ok(`기록했습니다: ${describeRecord(r)}${weightChange(r, prev)}`, { record: r, previous: prev });
+    }),
+  );
+
   registerAppTool(
     server,
     "get_records",
     {
       title: "기록 조회",
       description:
-        "수유·기저귀 기록을 기간으로 조회하고 화면으로 보여준다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수 같은 질문에 쓴다. " +
+        "수유·기저귀·몸무게 기록을 기간으로 조회하고 화면으로 보여준다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게 변화 같은 질문에 쓴다. " +
         "type=feeding 이면 수유 화면(양·횟수·직수 시간, 기간이면 일별 차트), type=diaper 면 기저귀 화면(소변·대변 구분, 기간이면 일별 차트), " +
-        "없으면 둘 다. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다.",
+        "type=weight 면 몸무게 화면(기간 중 변화와 그래프), 없으면 전부. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다.",
       inputSchema: z.object({
         date: dateSchema.optional().describe("시작 날짜. 없으면 오늘로 끝나는 days일 (예: days=7 은 최근 7일)"),
         days: z.number().int().min(1).max(31).default(1).describe("date 부터 며칠"),
-        type: z.enum(["feeding", "diaper"]).optional().describe("feeding=수유만, diaper=기저귀만, 없으면 둘 다"),
+        type: z.enum(repo.RECORD_TYPES).optional().describe("feeding=수유만, diaper=기저귀만, weight=몸무게만, 없으면 전부"),
         baby: babySchema.optional(),
       }),
       annotations: { readOnlyHint: true },
@@ -219,8 +248,9 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         `기간: ${a.days === 1 ? from : `${from} ~ ${to}`} (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
         ...(last?.feeding ? [`마지막 수유: ${ago(last.feeding.at)}`] : []),
         ...(last?.diaper ? [`마지막 기저귀: ${ago(last.diaper.at)}`] : []),
+        ...(last?.weight ? [`최근 몸무게: ${describeRecord(last.weight)}`] : []),
         "",
-        ...(summary.length ? summary.map(describeSummary) : ["기록 없음"]),
+        ...(summary.length ? summary.map((s) => describeSummary(s, a.type)) : ["기록 없음"]),
         ...(records.length ? ["", ...records.map(describeRecord)] : []),
       ];
       return ok(lines.join("\n"), {
@@ -249,7 +279,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         delete: z.boolean().optional(),
         at: atSchema.optional(),
         baby: z.string().optional(),
-        kind: z.string().optional().describe("수유면 breast/formula/pumped, 기저귀면 wet/dirty/both"),
+        kind: z.string().optional().describe("수유면 breast/formula/pumped, 기저귀면 wet/dirty/both (몸무게 기록에는 없음)"),
+        weight_kg: weightSchema.optional().describe("몸무게 기록의 몸무게(kg)"),
         amount_ml: z.number().int().min(0).max(1000).nullable().optional(),
         duration_min: z.number().int().min(0).max(300).nullable().optional(),
         side: z.enum(repo.SIDES).nullable().optional(),
@@ -270,8 +301,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       const patch: repo.RecordPatch = {
         at: a.at, baby: a.baby, amount_ml: a.amount_ml, duration_min: a.duration_min, side: a.side,
         stool_color: a.stool_color, stool_texture: a.stool_texture, memo: a.memo,
+        weight_g: a.weight_kg !== undefined ? Math.round(a.weight_kg * 1000) : undefined,
       };
       if (a.kind !== undefined) {
+        if (current.type === "weight") throw new repo.UserError("BAD_KIND", "몸무게 기록에는 kind 가 없습니다. weight_kg 로 고치세요.");
         const allowed: readonly string[] = current.type === "feeding" ? repo.FEED_KINDS : repo.DIAPER_KINDS;
         if (!allowed.includes(a.kind)) throw new repo.UserError("BAD_KIND", `kind 는 ${allowed.join("/")} 중 하나여야 합니다.`);
         if (current.type === "feeding") patch.feed_kind = a.kind as repo.FeedingInput["feed_kind"];

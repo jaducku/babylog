@@ -92,6 +92,8 @@ function intro() {
   }
   rise($$("[data-rise]"), 0.1);
 
+  const weight = document.querySelector("[data-weight]");
+  if (weight) inView(weight, () => popMarks(weight, 0.15), { amount: 0.3 });
   const day = document.querySelector("[data-cal-day]");
   if (day) inView(day, () => popMarks(day, 0.1), { amount: 0.2 });
 }

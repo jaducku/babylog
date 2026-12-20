@@ -233,6 +233,13 @@ const migrations: string[] = [
   -- a family product picked from the catalog keeps whether serving_ml is water or milk made
   alter table formula_products add column serving_basis text check (serving_basis in ('water', 'finished'));
   `,
+  // 9: weight records. A weighing is a record of its own type with the weight in grams.
+  `
+  alter table records drop constraint records_type_check;
+  alter table records add constraint records_type_check check (type in ('feeding', 'diaper', 'weight'));
+  alter table records add column weight_g integer check (weight_g between 300 and 30000);
+  alter table records add constraint records_weight_has_value check (type <> 'weight' or weight_g is not null);
+  `,
 ];
 
 /**

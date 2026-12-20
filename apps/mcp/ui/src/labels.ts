@@ -24,10 +24,23 @@ export function recordText(r: RecordRow): string {
     if (r.formula_cost_won != null) p.push(won(r.formula_cost_won));
     return p.join(" · ");
   }
+  if (r.type === "weight") return r.weight_g != null ? kg(r.weight_g) : "몸무게";
   const p: string[] = [DIAPER_TEXT[r.diaper_kind ?? "wet"]];
   if (r.stool_color) p.push(COLORS[r.stool_color as keyof typeof COLORS]?.[0] ?? r.stool_color);
   if (r.stool_texture) p.push(TEXTURES[r.stool_texture as keyof typeof TEXTURES] ?? r.stool_texture);
   return p.join(" · ");
+}
+
+/** 6240 (g) → "6.24kg" */
+export function kg(grams: number): string {
+  return `${(grams / 1000).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}kg`;
+}
+
+/** A weight change in grams: "+140g", "-30g", "±0g"; "+1.2kg" from a kilo on. */
+export function gramsDelta(g: number): string {
+  const sign = g > 0 ? "+" : g < 0 ? "-" : "±";
+  const a = Math.abs(g);
+  return a >= 1000 ? `${sign}${kg(a)}` : `${sign}${a.toLocaleString("ko-KR")}g`;
 }
 
 /** 1234 → "1,234원" */

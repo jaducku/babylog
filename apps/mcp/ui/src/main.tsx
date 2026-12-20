@@ -11,6 +11,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Weight,
   X,
 } from "lucide-react";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
@@ -26,11 +27,11 @@ import { Separator } from "@babylog/ui/components/separator";
 import { Tabs, TabsList, TabsTrigger } from "@babylog/ui/components/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@babylog/ui/components/toggle-group";
 import { cn } from "@babylog/ui/utils";
-import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, nowHM, recordText, shiftDate, won } from "./labels";
+import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, gramsDelta, kg, nowHM, recordText, shiftDate, won } from "./labels";
 import { FormulaScreen } from "./formula";
 import { BusyBar, Collapse, EASE_OUT, SegmentPill, SOFT, SPRING, SwapText, listItem, useGroupId } from "./motion";
 import { Report, type ReportArgs } from "./report";
-import type { CatalogItem, Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, Side } from "./types";
+import type { CatalogItem, Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, RecordType, Side } from "./types";
 import "./index.css";
 import markUrl from "./mark.png";
 
@@ -75,7 +76,7 @@ function syncModelContext(d: Dashboard) {
   const lines = ["사용자가 베이비로그 기록 화면에서 직접 한 일 (이미 저장됨, 다시 기록하지 말 것):", ...actions.map((a) => `- ${a}`)];
   if (d.baby) {
     const last = (r: RecordRow | null) => (r ? `${r.local_date} ${r.local_time} ${recordText(r)}` : "없음");
-    lines.push("", `현재 ${d.baby.name}: 마지막 수유 ${last(d.last.feeding)}, 마지막 기저귀 ${last(d.last.diaper)}`);
+    lines.push("", `현재 ${d.baby.name}: 마지막 수유 ${last(d.last.feeding)}, 마지막 기저귀 ${last(d.last.diaper)}, 최근 몸무게 ${last(d.last.weight)}`);
   }
   app.updateModelContext({ content: [{ type: "text", text: lines.join("\n") }] }).catch(() => {});
 }
@@ -95,7 +96,7 @@ app.ontoolresult = (result) => {
     pendingFormula = sc as unknown as FormulaView;
     pushFormula(pendingFormula);
   } else if (sc?.view === "records") {
-    // get_records opens the feeding / diaper report
+    // get_records opens the feeding / diaper / weight report
     pendingReport = sc as unknown as RecordsView;
     pushReport(pendingReport);
   } else if (sc && "now" in sc) {
@@ -377,7 +378,11 @@ function Setup({ name, run }: { name: string | null; run: Run }) {
 
 // ------------------------------------------------------------------ home
 
-type Sheet = { mode: "feeding" | "diaper"; edit?: RecordRow } | null;
+type Sheet = { mode: RecordType; edit?: RecordRow } | null;
+
+const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게" };
+const LOG_TOOL: Record<RecordType, string> = { feeding: "log_feeding", diaper: "log_diaper", weight: "log_weight" };
+const TYPE_ICON: Record<RecordType, ReactNode> = { feeding: <Milk />, diaper: <Droplets />, weight: <Weight /> };
 
 function summaryParts(s: Ready["summary"]): string[] {
   const ml = s.formula_ml + s.pumped_ml;
@@ -388,6 +393,7 @@ function summaryParts(s: Ready["summary"]): string[] {
     ...(s.breast_min ? [`직수 ${s.breast_min}분`] : []),
     `기저귀 ${s.diapers}회`,
     ...(s.dirty ? [`대변 ${s.dirty}`] : []),
+    ...(s.weight_g != null ? [`몸무게 ${kg(s.weight_g)}`] : []),
   ];
 }
 
@@ -514,7 +520,7 @@ function Home({
           >
             <RecordForm
               sheet={sheet}
-              last={sheet.mode === "feeding" ? last.feeding : last.diaper}
+              last={last[sheet.mode]}
               tz={tz}
               date={date}
               today={today}
@@ -525,7 +531,7 @@ function Home({
                 const ok = await run(() =>
                   sheet.edit
                     ? call("edit_record", { id: sheet.edit.id, ...args })
-                    : call(sheet.mode === "feeding" ? "log_feeding" : "log_diaper", { baby: baby.id, ...args }),
+                    : call(LOG_TOOL[sheet.mode], { baby: baby.id, ...args }),
                 );
                 if (ok) setSheet(null);
               }}
@@ -555,6 +561,19 @@ function Home({
             <TapButton size="xl" onClick={() => setSheet({ mode: "diaper" })}>
               <Droplets />
               기저귀 기록
+            </TapButton>
+            <TapButton
+              variant="outline"
+              className="col-span-2 h-12 justify-start gap-2 px-4 text-[15px]"
+              onClick={() => setSheet({ mode: "weight" })}
+            >
+              <Weight />
+              몸무게 기록
+              {last.weight?.weight_g != null && (
+                <span className="text-muted-foreground ml-auto text-sm font-normal tabular-nums">
+                  {kg(last.weight.weight_g)} · {ago(last.weight.at, now)}
+                </span>
+              )}
             </TapButton>
           </m.div>
         )}
@@ -674,7 +693,7 @@ function DayRecords({ records, shared, onOpen }: { records: RecordRow[]; shared:
                 aria-label={`${r.local_time} 기록 수정`}
               >
                 <time className="text-muted-foreground w-11 shrink-0 text-sm tabular-nums">{r.local_time}</time>
-                <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : <Droplets />}</span>
+                <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{TYPE_ICON[r.type]}</span>
                 <span className="min-w-0 flex-1 text-[15px]">
                   {recordText(r)}
                   {r.memo && <span className="text-muted-foreground"> · {r.memo}</span>}
@@ -822,6 +841,59 @@ function Stepper({ value, step, unit, onChange }: { value: number; step: number;
   );
 }
 
+/** Weight in kg: typed with a decimal keypad, or nudged by 50 g; shows the change from the last weighing. */
+function WeightField({ value, onChange, prevG, valid }: { value: string; onChange: (v: string) => void; prevG: number | null; valid: boolean }) {
+  const [bump, setBump] = useState({ n: 0, dir: 0 });
+  const g = Math.round(Number(value.replace(",", ".")) * 1000);
+  const nudge = (d: number) => {
+    const base = Number.isFinite(g) && g > 0 ? g : (prevG ?? 3500);
+    setBump((b) => ({ n: b.n + 1, dir: Math.sign(d) }));
+    onChange(String(Math.max(300, base + d) / 1000));
+  };
+  const delta = valid && prevG != null ? g - prevG : null;
+  return (
+    <div className="grid gap-2">
+      <div className="stepper flex items-center justify-between gap-2">
+        <TapButton type="button" variant="outline" size="icon-lg" className="rounded-full" whileTap={{ scale: 0.85 }} onClick={() => nudge(-50)} aria-label="50g 줄이기">
+          <Minus />
+        </TapButton>
+        <label className="flex flex-1 items-baseline justify-center gap-1">
+          <m.input
+            key={bump.n}
+            initial={bump.n ? { y: bump.dir * -10, opacity: 0.4, scale: 0.94 } : false}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            transition={SPRING}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            value={value}
+            placeholder="0.00"
+            onChange={(ev) => onChange(ev.target.value.replace(/[^0-9.,]/g, ""))}
+            className="placeholder:text-muted-foreground/50 w-28 bg-transparent text-right text-4xl font-semibold tracking-tight tabular-nums outline-none"
+            aria-label="몸무게 (kg)"
+            aria-invalid={value !== "" && !valid}
+          />
+          <span className="text-muted-foreground text-base">kg</span>
+        </label>
+        <TapButton type="button" variant="outline" size="icon-lg" className="rounded-full" whileTap={{ scale: 0.85 }} onClick={() => nudge(50)} aria-label="50g 늘리기">
+          <Plus />
+        </TapButton>
+      </div>
+      <p className="text-muted-foreground text-center text-xs tabular-nums">
+        <SwapText
+          text={
+            value !== "" && !valid
+              ? "0.3 ~ 30kg 사이로 적어 주세요"
+              : delta != null && prevG != null
+                ? `지난번 ${kg(prevG)}보다 ${gramsDelta(delta)}`
+                : "kg 단위, 소수점 두 자리까지"
+          }
+        />
+      </p>
+    </div>
+  );
+}
+
 const OTHER_SIDE: Record<Side, Side> = { left: "right", right: "left", both: "both" };
 
 function RecordForm(props: {
@@ -853,6 +925,11 @@ function RecordForm(props: {
     e ? e.formula_product_id : (known(prev?.formula_product_id) ?? props.products[0]?.id ?? null),
   );
   const [diaperKind, setDiaperKind] = useState<DiaperKind>(e?.diaper_kind ?? "wet");
+  // kilograms as typed ("6.24"); a new weighing starts from the last one
+  const startG = e?.weight_g ?? prev?.weight_g ?? null;
+  const [weight, setWeight] = useState(startG != null ? String(startG / 1000) : "");
+  const weightKg = Number(weight.replace(",", "."));
+  const weightOk = weight.trim() !== "" && Number.isFinite(weightKg) && weightKg >= 0.3 && weightKg <= 30;
   const [color, setColor] = useState<string | null>(e?.stool_color ?? null);
   const [texture, setTexture] = useState<string | null>(e?.stool_texture ?? null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -872,6 +949,9 @@ function RecordForm(props: {
         duration_min: breast ? minutes : clear,
         formula: feedKind === "formula" && formulaId ? formulaId : clear,
       });
+    } else if (sheet.mode === "weight") {
+      if (!weightOk) return;
+      props.onSave({ ...base, weight_kg: Math.round(weightKg * 1000) / 1000 });
     } else {
       const stool = diaperKind !== "wet";
       props.onSave({ ...base, kind: diaperKind, stool_color: stool ? color : clear, stool_texture: stool ? texture : clear });
@@ -882,7 +962,7 @@ function RecordForm(props: {
     <Card className="gap-5">
       <CardHeader>
         <CardTitle className="text-lg">
-          {sheet.mode === "feeding" ? "수유" : "기저귀"} {e ? "수정" : "기록"}
+          {TYPE_NAME[sheet.mode]} {e ? "수정" : "기록"}
         </CardTitle>
         <CardAction>
           <Button variant="ghost" size="icon-lg" className="-mt-2 -mr-3" onClick={props.onCancel} aria-label="닫기">
@@ -940,6 +1020,8 @@ function RecordForm(props: {
               </m.div>
             </AnimatePresence>
           </>
+        ) : sheet.mode === "weight" ? (
+          <WeightField value={weight} onChange={setWeight} prevG={e ? null : (prev?.weight_g ?? null)} valid={weightOk} />
         ) : (
           <>
             <Segmented label="기저귀" value={diaperKind} options={DIAPER} onChange={(v) => v && setDiaperKind(v)} />
@@ -999,7 +1081,7 @@ function RecordForm(props: {
             <SwapText text={confirmDelete ? "정말 삭제" : "삭제"} />
           </TapButton>
         )}
-        <TapButton type="button" size="xl" className="flex-1" onClick={save}>
+        <TapButton type="button" size="xl" className="flex-1" onClick={save} disabled={sheet.mode === "weight" && !weightOk}>
           저장
         </TapButton>
       </CardFooter>
