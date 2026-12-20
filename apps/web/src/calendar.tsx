@@ -288,7 +288,9 @@ export function DayRecords({ records, showAuthor }: { records: RecordRow[]; show
   if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-sm">이 날의 기록이 없습니다.</p>;
   return (
     <>
+      {/* The phone list also serves wide screens, where the day sits in a half-width column beside the calendar. */}
       <StackList
+        className="lg:block"
         items={records.map((r) => {
           const p = recordParts(r);
           const author = showAuthor && r.created_by_name;
@@ -317,7 +319,7 @@ export function DayRecords({ records, showAuthor }: { records: RecordRow[]; show
           };
         })}
       />
-      <Table containerClassName="hidden sm:block">
+      <Table containerClassName="hidden sm:block lg:hidden">
         <TableHeader>
           <TableRow>
             <TableHead>시간</TableHead>

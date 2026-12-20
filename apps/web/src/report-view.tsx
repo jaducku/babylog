@@ -1,11 +1,11 @@
-import { Download, Droplets, KeyRound, Milk, Users } from "lucide-react";
+import { Download, Droplets, KeyRound, Milk, Users, Weight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { ago, babyAge, recordDetail as detail, won } from "@babylog/core/format";
 import { shiftDate, summarize, type DaySummary, type RecordRow } from "@babylog/core/repo";
-import { LinkTabs, PageHeader } from "@babylog/web-kit/layout";
+import { LinkTabs } from "@babylog/web-kit/layout";
 import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
 import { WeightCard } from "./growth.js";
 import { DayTrack, ElapsedRing, gapText, HourAxis, usualGap } from "./rhythm.js";
@@ -61,6 +61,12 @@ function feedAmounts(s: DaySummary): string {
   if (s.pumped_ml) p.push(`유축 ${s.pumped_ml}ml`);
   if (s.breast_min) p.push(`직수 ${s.breast_min}분`);
   return p.join(" · ");
+}
+
+/** "2026-11-02" → "2026년 11월 2일" */
+function birthText(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${y}년 ${m}월 ${d}일`;
 }
 
 function link(q: Record<string, string | undefined>): string {
@@ -127,17 +133,27 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
       {family.babies.length > 1 && (
         <LinkTabs items={family.babies.map((b) => ({ href: link({ baby: b.id }), label: b.name, active: b.id === baby.id }))} />
       )}
-      <PageHeader
-        title={baby.name}
-        description={`${family.name}${baby.birth_date ? ` · ${baby.birth_date} 출생${age ? ` · ${age}` : ""}` : ""} · 기록은 Claude에서 입력·수정합니다`}
-      >
-        <Button asChild variant="outline">
-          <a href={`/app/export.csv${babyQ ? `?baby=${babyQ}` : ""}`}>
+      <header className="flex items-start justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{baby.name}</h1>
+          <p className="text-muted-foreground flex flex-wrap gap-x-2 text-sm tabular-nums">
+            {baby.birth_date ? (
+              <>
+                {age && <span className="text-foreground font-medium whitespace-nowrap">{age}</span>}
+                <span className="whitespace-nowrap">{birthText(baby.birth_date)} 출생</span>
+              </>
+            ) : (
+              "생일을 Claude에 알려 주면 나이를 함께 보여 줍니다"
+            )}
+          </p>
+        </div>
+        <Button asChild variant="outline" className="h-11 shrink-0">
+          <a href={`/app/export.csv${babyQ ? `?baby=${babyQ}` : ""}`} aria-label="기록 CSV 내려받기" title="기록 CSV 내려받기">
             <Download />
-            CSV 내려받기
+            CSV
           </a>
         </Button>
-      </PageHeader>
+      </header>
 
       <script src="/static/client/motion-on.js" />
 
@@ -174,14 +190,12 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
         </dl>
       </section>
 
-      <WeightCard weights={weights} todayStr={todayStr} />
-
-      <div data-cal-root className="grid grid-cols-1 gap-6">
+      <div data-cal-root className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <Card className="gap-4 pb-4" id="calendar">
           <CardHeader>
             <CardTitle>달력</CardTitle>
             <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>날짜를 누르면 그날 기록을 아래에 보여 줍니다.</span>
+              <span>날짜를 누르면 그날 기록을 보여 줍니다.</span>
               <span className="inline-flex items-center gap-2 text-xs">
                 <span className="inline-flex items-center gap-0.5">
                   <Milk className="text-brand size-3" />
@@ -190,6 +204,10 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
                 <span className="inline-flex items-center gap-0.5">
                   <Droplets className="text-chart-2 size-3" />
                   기저귀 횟수
+                </span>
+                <span className="inline-flex items-center gap-0.5">
+                  <Weight className="text-chart-3 size-3" />
+                  몸무게 잰 날
                 </span>
               </span>
             </CardDescription>
@@ -230,6 +248,8 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
       </div>
       <script src="/static/client/report.js" defer />
 
+      <WeightCard weights={weights} todayStr={todayStr} />
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
@@ -246,7 +266,7 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
                 </Badge>
               ))}
             </div>
-            <p className="text-muted-foreground text-xs">초대 코드 만들기, 아기 추가, 가족 나가기는 Claude에서 합니다.</p>
+            <p className="text-muted-foreground text-xs">기록 입력·수정, 초대 코드, 아기 추가·생일, 가족 나가기는 Claude에서 합니다.</p>
           </CardContent>
         </Card>
         <Card>
