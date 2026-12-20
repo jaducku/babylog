@@ -260,6 +260,31 @@ const migrations: string[] = [
   create index vaccinations_baby on vaccinations (baby_id, given_on);
   create unique index vaccinations_baby_dose on vaccinations (baby_id, vaccine, dose) where dose is not null and vaccine <> 'flu';
   `,
+  // 11: hosting on Supabase (also harmless on plain Postgres).
+  // - The app's login is not a superuser there, and from Postgres 16 creating a role does not
+  //   let its creator SET ROLE to it: grant it, so asOperator() keeps working.
+  // - Supabase's Data API (PostgREST) reads schema public as anon / authenticated. Nothing of
+  //   ours is meant for it: take away whatever those roles were given, now and for later tables.
+  `
+  do $$
+  begin
+    if current_setting('server_version_num')::int >= 160000 then
+      if not pg_has_role(current_user, 'babylog_operator', 'SET') then
+        execute format('grant babylog_operator to %I with inherit false, set true', current_user);
+      end if;
+    elsif not pg_has_role(current_user, 'babylog_operator', 'member') then
+      execute format('grant babylog_operator to %I', current_user);
+    end if;
+    if exists (select from pg_roles where rolname = 'anon') and exists (select from pg_roles where rolname = 'authenticated') then
+      revoke all on all tables in schema public from anon, authenticated;
+      revoke all on all sequences in schema public from anon, authenticated;
+      revoke all on all functions in schema public from anon, authenticated;
+      alter default privileges in schema public revoke all on tables from anon, authenticated;
+      alter default privileges in schema public revoke all on sequences from anon, authenticated;
+      alter default privileges in schema public revoke all on functions from anon, authenticated;
+    end if;
+  end $$;
+  `,
 ];
 
 /**
