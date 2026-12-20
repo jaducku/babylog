@@ -166,6 +166,7 @@ assert((await call("log_weight", { weight_kg: 0.1 })).isError, "an impossible we
 const wRecs = await call("get_records", { type: "weight", days: 2 });
 assert((wRecs.structuredContent as { records: { type: string }[] }).records.every((r) => r.type === "weight"), "get_records(type=weight) lists only weighings");
 assert(text(await call("show_baby_log", {})).includes("최근 몸무게"), "the dashboard tells the latest weight");
+assert(/생후 \d+일째/.test(text(await call("manage_family", { action: "status" }))), "status tells the baby's age from the birth date");
 
 // formula master data: products, cans with expiry, open / finish, feeding picks the product
 type Inv = { products: { id: string; name: string; stock: number; opened: { id: string; expires_on: string } | null; cans: { id: string; expires_on: string }[] }[]; alerts: { kind: string }[] };

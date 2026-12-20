@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
-import { ago, recordDetail as detail, won } from "@babylog/core/format";
+import { ago, babyAge, recordDetail as detail, won } from "@babylog/core/format";
 import { shiftDate, summarize, type DaySummary, type RecordRow } from "@babylog/core/repo";
 import { LinkTabs, PageHeader } from "@babylog/web-kit/layout";
 import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
@@ -119,6 +119,7 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
   const dayRecords = monthRecords.filter((r) => r.local_date === selected);
   const todaySum = daily[daily.length - 1]!;
   const showAuthor = members.length > 1;
+  const age = baby.birth_date ? babyAge(baby.birth_date, todayStr) : null;
   const usual = { feeding: usualGap(records, "feeding"), diaper: usualGap(records, "diaper") };
 
   return (
@@ -128,7 +129,7 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
       )}
       <PageHeader
         title={baby.name}
-        description={`${family.name}${baby.birth_date ? ` · ${baby.birth_date} 출생` : ""} · 기록은 Claude에서 입력·수정합니다`}
+        description={`${family.name}${baby.birth_date ? ` · ${baby.birth_date} 출생${age ? ` · ${age}` : ""}` : ""} · 기록은 Claude에서 입력·수정합니다`}
       >
         <Button asChild variant="outline">
           <a href={`/app/export.csv${babyQ ? `?baby=${babyQ}` : ""}`}>

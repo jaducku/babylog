@@ -27,7 +27,7 @@ import { Separator } from "@babylog/ui/components/separator";
 import { Tabs, TabsList, TabsTrigger } from "@babylog/ui/components/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@babylog/ui/components/toggle-group";
 import { cn } from "@babylog/ui/utils";
-import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, fmtDate, gramsDelta, kg, nowHM, recordText, shiftDate, won } from "./labels";
+import { COLORS, DIAPER, FEED, SIDE, TEXTURES, ago, babyAge, fmtDate, gramsDelta, kg, nowHM, recordText, shiftDate, won } from "./labels";
 import { FormulaScreen } from "./formula";
 import { BusyBar, Collapse, EASE_OUT, SegmentPill, SOFT, SPRING, SwapText, listItem, useGroupId } from "./motion";
 import { Report, type ReportArgs } from "./report";
@@ -465,6 +465,22 @@ function Home({
         </div>
       </m.header>
       {babies.length > 1 && <h1 className="sr-only">{baby.name}</h1>}
+      <m.div layout="position" className="-mt-2">
+        {baby.birth_date ? (
+          <p className="text-muted-foreground text-sm tabular-nums">
+            <SwapText text={babyAge(baby.birth_date, today) ?? `${baby.birth_date} 출생 예정`} />
+          </p>
+        ) : (
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground -my-3 flex min-h-11 items-center gap-1 text-sm underline-offset-4 hover:underline"
+            onClick={() => setShowFamily(true)}
+          >
+            생일을 등록하면 나이를 보여 줘요
+            <ChevronRight className="size-4" />
+          </button>
+        )}
+      </m.div>
 
       <AnimatePresence initial={false}>
         {showFamily && (
@@ -1091,6 +1107,47 @@ function RecordForm(props: {
 
 // ------------------------------------------------------------------ family
 
+/** A baby's name and age, with the birth date to set or correct. */
+function BabyRow({ baby, today, run }: { baby: Ready["babies"][number]; today: string; run: Run }) {
+  const [birth, setBirth] = useState(baby.birth_date ?? "");
+  useEffect(() => setBirth(baby.birth_date ?? ""), [baby.birth_date]);
+  const changed = birth !== "" && birth !== baby.birth_date;
+  const age = baby.birth_date ? babyAge(baby.birth_date, today) : null;
+  return (
+    <li className="grid gap-2 rounded-lg border p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[15px] font-semibold">{baby.name}</span>
+        <span className="text-muted-foreground text-xs tabular-nums">{age ?? (baby.birth_date ? "" : "생일 미등록")}</span>
+      </div>
+      <div className="flex gap-2">
+        <Input
+          className="h-11 flex-1"
+          type="date"
+          max={today}
+          value={birth}
+          onChange={(e) => setBirth(e.target.value)}
+          aria-label={`${baby.name} 생일`}
+        />
+        <AnimatePresence initial={false}>
+          {changed && (
+            <MButton
+              key="save"
+              className="h-11"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.12 } }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => run(() => call("manage_family", { action: "update_baby", baby: baby.id, birth_date: birth }))}
+            >
+              저장
+            </MButton>
+          )}
+        </AnimatePresence>
+      </div>
+    </li>
+  );
+}
+
 function FamilyPanel({ data, run }: { data: Ready; run: Run }) {
   const [invite, setInvite] = useState<{ code: string; expires_at: string } | null>(null);
   const [newBaby, setNewBaby] = useState("");
@@ -1152,6 +1209,17 @@ function FamilyPanel({ data, run }: { data: Ready; run: Run }) {
             </TapButton>
           )}
         </AnimatePresence>
+
+        <Separator />
+
+        <div className="grid gap-3">
+          <h3 className="font-semibold">아기</h3>
+          <ul className="grid gap-3">
+            {data.babies.map((b) => (
+              <BabyRow key={b.id} baby={b} today={data.today} run={run} />
+            ))}
+          </ul>
+        </div>
 
         <Separator />
 

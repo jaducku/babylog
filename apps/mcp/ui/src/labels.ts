@@ -86,3 +86,25 @@ export function shortDate(d: string): string {
   const [y, m, day] = d.split("-");
   return `${y!.slice(2)}.${Number(m)}.${Number(day)}`;
 }
+
+/**
+ * A baby's age on a day, from the birth date ("YYYY-MM-DD"): "생후 49일째 · 1개월 18일".
+ * Days count the birth day as day 1 (as for 백일); months are calendar months (a 31st birthday counts
+ * from the month's last day in shorter months). From 2 years on: "만 2세 3개월". Null before birth.
+ */
+export function babyAge(birth: string, on: string): string | null {
+  const days = Math.round((Date.parse(on) - Date.parse(birth)) / 86_400_000);
+  if (!Number.isFinite(days) || days < 0) return null;
+  const [by, bm, bd] = birth.split("-").map(Number) as [number, number, number];
+  const [ty, tm, td] = on.split("-").map(Number) as [number, number, number];
+  let months = (ty - by) * 12 + (tm - bm);
+  const anchor = (n: number) => {
+    const last = new Date(Date.UTC(by, bm - 1 + n + 1, 0)).getUTCDate();
+    return Date.UTC(by, bm - 1 + n, Math.min(bd, last));
+  };
+  if (anchor(months) > Date.UTC(ty, tm - 1, td)) months--;
+  const rest = Math.round((Date.UTC(ty, tm - 1, td) - anchor(months)) / 86_400_000);
+  if (months >= 24) return `만 ${Math.floor(months / 12)}세${months % 12 ? ` ${months % 12}개월` : ""}`;
+  if (months < 1) return `생후 ${days + 1}일째`;
+  return `생후 ${days + 1}일째 · ${months}개월${rest ? ` ${rest}일` : ""}`;
+}
