@@ -120,6 +120,7 @@ function ShotRow({ item, v, index, open, onToggle, act }: { item: PlanItem; v: V
         <StatusBadge item={item} today={v.today} />
       </button>
       <Collapse show={open}>
+        {item.note && <p className="text-muted-foreground px-4 pb-2 text-xs leading-relaxed">{item.note}</p>}
         {item.status === "later" && !item.given && !item.from ? (
           <p className="text-muted-foreground px-4 pb-4 text-xs">앞 차수를 맞은 날짜로 시기가 정해져요.</p>
         ) : (
