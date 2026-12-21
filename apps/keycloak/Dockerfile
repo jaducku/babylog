@@ -20,7 +20,12 @@ COPY --from=builder /opt/keycloak/ /opt/keycloak/
 # Imported on first boot only (skipped when the realm already exists).
 COPY baby-log-realm.json /opt/keycloak/data/import/baby-log-realm.json
 COPY --from=entrypoint /src/kc-start /opt/keycloak/bin/kc-start
+# Memory: one instance, so a local cache (no cluster discovery). The default heap is 70% of the
+# container limit, which on Railway is far more than one small realm needs; cap it, give memory back
+# when idle (G1 periodic GC) and use the C1 compiler only (smaller code cache, fine at this traffic).
 ENV KC_HTTP_ENABLED=true \
-    KC_PROXY_HEADERS=xforwarded
+    KC_PROXY_HEADERS=xforwarded \
+    KC_CACHE=local \
+    JAVA_OPTS_KC_HEAP="-Xms48m -Xmx256m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=15000 -XX:ReservedCodeCacheSize=64m -XX:TieredStopAtLevel=1"
 ENTRYPOINT ["/opt/keycloak/bin/kc-start"]
 CMD ["start", "--optimized", "--import-realm"]
