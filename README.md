@@ -23,7 +23,7 @@ Claude (커스텀 커넥터) ── OAuth 2.1 (PKCE, 동적 클라이언트 등�
   ├─► apps/web    유저 웹앱    (Keycloak 클라이언트 baby-log-portal, 세션 쿠키 bl_session)
   └─► apps/admin  어드민 포탈  (Keycloak 클라이언트 baby-log-admin,  세션 쿠키 bla_session) ─► Keycloak 관리 API(계정)
 
-네 서비스 ─► Postgres 하나(가족·아기·기록, 분유 목록, 호출 이력)
+네 서비스 ─► Supabase Postgres 하나(가족·아기·기록, 분유 목록, 호출 이력)
 ```
 
 - 공유하는 것은 Postgres, Keycloak 렐름, 코드 패키지(`packages/*`)뿐이다. 서비스마다 도메인, 로그인 클라이언트, 세션 비밀값, 배포가 따로다.
@@ -166,18 +166,23 @@ GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 `
 `main`에 머지되면 Railway가 바뀐 경로(서비스별 watch patterns)에 해당하는 서비스만 빌드·배포하고, 서비스마다 "Wait for CI"를 켜 두어
 그 커밋의 CI 워크플로가 통과해야 배포를 시작한다(실패하면 배포하지 않는다). 그래서 CI 워크플로는 `main` 푸시에도 돌아야 한다.
 
-서비스 7개. 네 앱은 리포 루트를 빌드 컨텍스트로 쓰고(Root Directory `/`), Dockerfile에서 `turbo prune`으로 자기 앱과
+Railway 서비스 6개(앱 DB는 Supabase). 네 앱은 리포 루트를 빌드 컨텍스트로 쓰고(Root Directory `/`), Dockerfile에서 `turbo prune`으로 자기 앱과
 쓰는 패키지만 남겨 빌드한다. Dockerfile 경로(`apps/<앱>/Dockerfile`)를 서비스마다 지정한다.
 
 | 서비스 | 소스 | 필수 변수 |
 |---|---|---|
-| `Postgres` | Railway Postgres | – |
-| `Postgres-Keycloak` | Railway Postgres | – |
+| `Postgres-Keycloak` | Railway Postgres(Keycloak 전용) | – |
 | `keycloak` | Root Directory `apps/keycloak` | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`(공개 URL), `KC_HTTP_PORT=8080`, `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`, `MCP_RESOURCE_URL`(= 서비스 MCP URL + `/mcp`), `OPERATOR_MCP_RESOURCE_URL`(= 어드민 MCP URL + `/mcp`), `PORTAL_URL`(= 유저 웹앱 URL)·`PORTAL_CLIENT_SECRET`, `ADMIN_URL`(= 어드민 포탈 URL)·`ADMIN_CLIENT_SECRET` |
 | `mcp` | `apps/mcp/Dockerfile` | `DATABASE_URL`, `PUBLIC_URL`, `OIDC_ISSUER`(= Keycloak 공개 URL + `/realms/baby-log`), `WEB_URL`(유저 웹앱 URL) |
 | `web` | `apps/web/Dockerfile` | `DATABASE_URL`, `PUBLIC_URL`, `OIDC_ISSUER`, `MCP_URL`(= 서비스 MCP URL + `/mcp`), `PORTAL_CLIENT_SECRET`(keycloak과 같은 값), `SESSION_SECRET`(32자 이상) |
 | `admin` | `apps/admin/Dockerfile` | `DATABASE_URL`, `DATABASE_ROLE=babylog_operator`, `PUBLIC_URL`, `OIDC_ISSUER`, `ADMIN_CLIENT_SECRET`(keycloak과 같은 값), `SESSION_SECRET`(32자 이상, web과 다른 값) |
 | `admin-mcp` | `apps/admin-mcp/Dockerfile` | `DATABASE_URL`, `PUBLIC_URL`, `OIDC_ISSUER` |
+
+앱 DB는 Supabase 프로젝트 `baby-log`(직접 연결 `db.<ref>.supabase.co:5432`, `?sslmode=require`)다. 직접 연결 주소는 IPv6뿐이라
+네 앱 서비스는 Railway의 IPv6 송신(ipv6EgressEnabled)을 켜 둔다. `mcp`·`web`·`admin-mcp`는 테이블 소유 역할 `babylog_app`으로,
+`admin`은 로그인 역할 `babylog_operator`로 접속한다(`DATABASE_ROLE=babylog_operator`도 그대로 둔다). Supabase API 역할(`anon`·`authenticated`)에는
+public 스키마 권한을 주지 않는다(마이그레이션 11이 회수). `admin`·`admin-mcp`는 앱 슬립을 켜 두고, DB 연결은 5분 놀면 닫는다(`idle_timeout`).
+Keycloak은 한 인스턴스라 로컬 캐시(`KC_CACHE=local`)와 작은 힙(`JAVA_OPTS_KC_HEAP`, `apps/keycloak/Dockerfile`)으로 돈다.
 
 선택: `web`의 `CONTACT_EMAIL`(개인정보 처리방침에 표시), `admin`의 `ADMIN_LOGS_URL`(서버 로그 링크).
 
