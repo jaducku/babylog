@@ -3,6 +3,8 @@ import { coreConfig as config } from "./config.js";
 
 export const sql = postgres(config.databaseUrl, {
   max: 10,
+  // Close idle connections so a service with app sleep (admin, admin-mcp) is not kept awake by them.
+  idle_timeout: 300,
   onnotice: () => {},
   ssl: /sslmode=require/.test(config.databaseUrl) ? "require" : undefined,
   connection: config.databaseRole && /^[a-z_][a-z0-9_]*$/.test(config.databaseRole) ? { options: `-c role=${config.databaseRole}` } : {},
