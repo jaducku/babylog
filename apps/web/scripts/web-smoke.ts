@@ -110,6 +110,27 @@ check((await text(page)).includes("4.25kg") && (await page.locator("[data-weight
 await page.locator("[data-weight]").scrollIntoViewIfNeeded();
 await page.waitForFunction(() => [...document.querySelectorAll("[data-weight] circle")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "weight points are shown once scrolled into view");
+{
+  // pull to refresh, on a phone with the same session
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "ko-KR", storageState: await page.context().storageState() });
+  const p = await phone.newPage();
+  await p.goto(`${BASE}/app`);
+  await p.waitForSelector("html.pull-on");
+  await p.evaluate(() => document.querySelector("[data-report]")!.setAttribute("data-old", ""));
+  const touch = await phone.newCDPSession(p);
+  const pull = async (to: number) => {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 200 }] });
+    for (let y = 220; y <= to; y += 20) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await pull(260);
+  await p.waitForTimeout(500);
+  check((await p.locator("[data-report][data-old]").count()) === 1, "a short pull does not refresh the report");
+  await pull(460);
+  await p.waitForSelector("[data-report]:not([data-old])");
+  check((await p.textContent("[data-pull-label]")) === "새로고침했어요", "pulling down from the top refreshes the report in place");
+  await phone.close();
+}
 const csv = await page.request.get(`${BASE}/app/export.csv`);
 const csvText = await csv.text();
 check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
