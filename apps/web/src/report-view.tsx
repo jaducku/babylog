@@ -1,4 +1,4 @@
-import { Download, Droplets, KeyRound, Milk, Users, Weight } from "lucide-react";
+import { Download, Droplets, KeyRound, Milk, RefreshCw, Users, Weight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -136,163 +136,174 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
   const usual = { feeding: usualGap(records, "feeding"), diaper: usualGap(records, "diaper") };
 
   return (
-    <div className="grid grid-cols-1 gap-6">
-      {family.babies.length > 1 && (
-        <LinkTabs items={family.babies.map((b) => ({ href: link({ baby: b.id }), label: b.name, active: b.id === baby.id }))} />
-      )}
-      <header className="flex items-start justify-between gap-3">
-        <div className="grid min-w-0 gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{baby.name}</h1>
-          <p className="text-muted-foreground flex flex-wrap gap-x-2 text-sm tabular-nums">
-            {baby.birth_date ? (
-              <>
-                {age && <span className="text-foreground font-medium whitespace-nowrap">{age}</span>}
-                <span className="whitespace-nowrap">{birthText(baby.birth_date)} 출생</span>
-              </>
-            ) : (
-              "생일을 Claude에 알려 주면 나이를 함께 보여 줍니다"
-            )}
-          </p>
-        </div>
-        <Button asChild variant="outline" className="h-11 shrink-0">
-          <a href={`/app/export.csv${babyQ ? `?baby=${babyQ}` : ""}`} aria-label="기록 CSV 내려받기" title="기록 CSV 내려받기">
-            <Download />
-            CSV
-          </a>
-        </Button>
-      </header>
-
-      <script src="/static/client/motion-on.js" />
-
-      <section aria-label="지금" className="bg-card text-card-foreground grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm">
-        <div className="grid grid-cols-2 divide-x">
-          <Since
-            label="마지막 수유"
-            tone="feeding"
-            icon={<Milk />}
-            rec={last.feeding}
-            usual={usual.feeding}
-          />
-          <Since
-            label="마지막 기저귀"
-            tone="diaper"
-            icon={<Droplets />}
-            rec={last.diaper}
-            usual={usual.diaper}
-          />
-        </div>
-        <dl data-rise className="bg-muted/40 grid grid-cols-2 divide-x border-t text-sm">
-          <div className="flex flex-wrap items-baseline justify-center gap-x-2 px-3 py-3 text-center sm:justify-start sm:px-6 sm:text-left">
-            <dt className="text-muted-foreground">오늘 수유</dt>
-            <dd className="font-semibold tabular-nums">{todaySum.feedings}회</dd>
-            {feedAmounts(todaySum) && <dd className="text-muted-foreground w-full text-xs tabular-nums">{feedAmounts(todaySum)}</dd>}
+    <>
+      {/* Pull to refresh (client/report.ts): slides out from under the header. Outside data-report, which a refresh swaps. */}
+      <div
+        data-pull
+        role="status"
+        className="bg-card text-card-foreground pointer-events-none fixed top-14 left-1/2 z-[5] flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap shadow-md"
+      >
+        <RefreshCw className="text-brand size-4" aria-hidden="true" />
+        <span data-pull-label />
+      </div>
+      <div data-report className="grid grid-cols-1 gap-6">
+        {family.babies.length > 1 && (
+          <LinkTabs items={family.babies.map((b) => ({ href: link({ baby: b.id }), label: b.name, active: b.id === baby.id }))} />
+        )}
+        <header className="flex items-start justify-between gap-3">
+          <div className="grid min-w-0 gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{baby.name}</h1>
+            <p className="text-muted-foreground flex flex-wrap gap-x-2 text-sm tabular-nums">
+              {baby.birth_date ? (
+                <>
+                  {age && <span className="text-foreground font-medium whitespace-nowrap">{age}</span>}
+                  <span className="whitespace-nowrap">{birthText(baby.birth_date)} 출생</span>
+                </>
+              ) : (
+                "생일을 Claude에 알려 주면 나이를 함께 보여 줍니다"
+              )}
+            </p>
           </div>
-          <div className="flex flex-wrap items-baseline justify-center gap-x-2 px-3 py-3 text-center sm:justify-start sm:px-6 sm:text-left">
-            <dt className="text-muted-foreground">오늘 기저귀</dt>
-            <dd className="font-semibold tabular-nums">{todaySum.diapers}회</dd>
-            <dd className="text-muted-foreground w-full text-xs tabular-nums">
-              소변 {todaySum.wet}, 대변 {todaySum.dirty}
-            </dd>
-          </div>
-        </dl>
-      </section>
+          <Button asChild variant="outline" className="h-11 shrink-0">
+            <a href={`/app/export.csv${babyQ ? `?baby=${babyQ}` : ""}`} aria-label="기록 CSV 내려받기" title="기록 CSV 내려받기">
+              <Download />
+              CSV
+            </a>
+          </Button>
+        </header>
 
-      <div data-cal-root className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-        <Card className="gap-4 pb-4" id="calendar">
-          <CardHeader>
-            <CardTitle>달력</CardTitle>
-            <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>날짜를 누르면 그날 기록을 보여 줍니다.</span>
-              <span className="inline-flex items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-0.5">
-                  <Milk className="text-brand size-3" />
-                  수유
-                </span>
-                <span className="inline-flex items-center gap-0.5">
-                  <Droplets className="text-chart-2 size-3" />
-                  기저귀 횟수
-                </span>
-                <span className="inline-flex items-center gap-0.5">
-                  <Weight className="text-chart-3 size-3" />
-                  몸무게 잰 날
-                </span>
-              </span>
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="px-2 sm:px-6">
-            <MonthCalendar
-              month={month}
-              todayStr={todayStr}
-              selected={selected}
-              byDate={monthByDate}
-              dayHref={(date) => `${link({ baby: babyQ, date: date === todayStr ? undefined : date })}#calendar`}
-              monthHref={(m) => `${link({ baby: babyQ, month: m === thisMonth ? undefined : m })}#calendar`}
+        <script src="/static/client/motion-on.js" />
+
+        <section aria-label="지금" className="bg-card text-card-foreground grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm">
+          <div className="grid grid-cols-2 divide-x">
+            <Since
+              label="마지막 수유"
+              tone="feeding"
+              icon={<Milk />}
+              rec={last.feeding}
+              usual={usual.feeding}
             />
-          </CardContent>
-        </Card>
-
-        <Card data-cal-day id="day" className="relative scroll-mt-20 gap-4 overflow-hidden pb-2">
-          <div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />
-          <CardHeader className="grid-cols-[1fr_auto] items-baseline px-4 sm:px-6">
-            <CardTitle>{dayLabel(selected, todayStr)}</CardTitle>
-            <CardDescription className="tabular-nums">{dayRecords.length}건</CardDescription>
-          </CardHeader>
-          <div data-cal-body className="grid grid-cols-1 gap-3">
-            {dayRecords.length > 0 && (
-              <div className="grid grid-cols-1 gap-3 px-4 sm:px-6">
-                <div className="grid grid-cols-1 gap-1">
-                  <DayTrack records={dayRecords} size="lg" nowMin={selected === todayStr ? nowMin : undefined} />
-                  <HourAxis />
-                </div>
-                <DayTotals sum={monthByDate.get(selected) ?? emptyDay(selected)} />
-              </div>
-            )}
-            <CardContent className="px-2 sm:px-6">
-              <DayRecords records={dayRecords} showAuthor={showAuthor} />
-            </CardContent>
+            <Since
+              label="마지막 기저귀"
+              tone="diaper"
+              icon={<Droplets />}
+              rec={last.diaper}
+              usual={usual.diaper}
+            />
           </div>
-        </Card>
-      </div>
-      <script src="/static/client/report.js" defer />
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
-        <WeightCard weights={weights} todayStr={todayStr} />
-        <VaccineCard plan={vaccines} todayStr={todayStr} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Users className="size-4" /> 가족
-            </CardTitle>
-            <CardDescription>{family.name} · 시간대 {family.timezone}</CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3">
-            <div className="flex flex-wrap gap-2">
-              {members.map((m, i) => (
-                <Badge key={i} variant={m.role === "owner" ? "default" : "secondary"}>
-                  {m.name ?? m.email ?? "이름 없음"}
-                </Badge>
-              ))}
+          <dl data-rise className="bg-muted/40 grid grid-cols-2 divide-x border-t text-sm">
+            <div className="flex flex-wrap items-baseline justify-center gap-x-2 px-3 py-3 text-center sm:justify-start sm:px-6 sm:text-left">
+              <dt className="text-muted-foreground">오늘 수유</dt>
+              <dd className="font-semibold tabular-nums">{todaySum.feedings}회</dd>
+              {feedAmounts(todaySum) && <dd className="text-muted-foreground w-full text-xs tabular-nums">{feedAmounts(todaySum)}</dd>}
             </div>
-            <p className="text-muted-foreground text-xs">기록 입력·수정, 초대 코드, 아기 추가·생일, 가족 나가기는 Claude에서 합니다.</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <KeyRound className="size-4" /> 계정
-            </CardTitle>
-            <CardDescription>{email}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild variant="outline">
-              <a href="/account/password">비밀번호 변경</a>
-            </Button>
-          </CardContent>
-        </Card>
+            <div className="flex flex-wrap items-baseline justify-center gap-x-2 px-3 py-3 text-center sm:justify-start sm:px-6 sm:text-left">
+              <dt className="text-muted-foreground">오늘 기저귀</dt>
+              <dd className="font-semibold tabular-nums">{todaySum.diapers}회</dd>
+              <dd className="text-muted-foreground w-full text-xs tabular-nums">
+                소변 {todaySum.wet}, 대변 {todaySum.dirty}
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <div data-cal-root className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+          <Card className="gap-4 pb-4" id="calendar">
+            <CardHeader>
+              <CardTitle>달력</CardTitle>
+              <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>날짜를 누르면 그날 기록을 보여 줍니다.</span>
+                <span className="inline-flex items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-0.5">
+                    <Milk className="text-brand size-3" />
+                    수유
+                  </span>
+                  <span className="inline-flex items-center gap-0.5">
+                    <Droplets className="text-chart-2 size-3" />
+                    기저귀 횟수
+                  </span>
+                  <span className="inline-flex items-center gap-0.5">
+                    <Weight className="text-chart-3 size-3" />
+                    몸무게 잰 날
+                  </span>
+                </span>
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="px-2 sm:px-6">
+              <MonthCalendar
+                month={month}
+                todayStr={todayStr}
+                selected={selected}
+                byDate={monthByDate}
+                dayHref={(date) => `${link({ baby: babyQ, date: date === todayStr ? undefined : date })}#calendar`}
+                monthHref={(m) => `${link({ baby: babyQ, month: m === thisMonth ? undefined : m })}#calendar`}
+              />
+            </CardContent>
+          </Card>
+
+          <Card data-cal-day id="day" className="relative scroll-mt-20 gap-4 overflow-hidden pb-2">
+            <div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />
+            <CardHeader className="grid-cols-[1fr_auto] items-baseline px-4 sm:px-6">
+              <CardTitle>{dayLabel(selected, todayStr)}</CardTitle>
+              <CardDescription className="tabular-nums">{dayRecords.length}건</CardDescription>
+            </CardHeader>
+            <div data-cal-body className="grid grid-cols-1 gap-3">
+              {dayRecords.length > 0 && (
+                <div className="grid grid-cols-1 gap-3 px-4 sm:px-6">
+                  <div className="grid grid-cols-1 gap-1">
+                    <DayTrack records={dayRecords} size="lg" nowMin={selected === todayStr ? nowMin : undefined} />
+                    <HourAxis />
+                  </div>
+                  <DayTotals sum={monthByDate.get(selected) ?? emptyDay(selected)} />
+                </div>
+              )}
+              <CardContent className="px-2 sm:px-6">
+                <DayRecords records={dayRecords} showAuthor={showAuthor} />
+              </CardContent>
+            </div>
+          </Card>
+        </div>
+        <script src="/static/client/report.js" defer />
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+          <WeightCard weights={weights} todayStr={todayStr} />
+          <VaccineCard plan={vaccines} todayStr={todayStr} />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Users className="size-4" /> 가족
+              </CardTitle>
+              <CardDescription>{family.name} · 시간대 {family.timezone}</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-3">
+              <div className="flex flex-wrap gap-2">
+                {members.map((m, i) => (
+                  <Badge key={i} variant={m.role === "owner" ? "default" : "secondary"}>
+                    {m.name ?? m.email ?? "이름 없음"}
+                  </Badge>
+                ))}
+              </div>
+              <p className="text-muted-foreground text-xs">기록 입력·수정, 초대 코드, 아기 추가·생일, 가족 나가기는 Claude에서 합니다.</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <KeyRound className="size-4" /> 계정
+              </CardTitle>
+              <CardDescription>{email}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild variant="outline">
+                <a href="/account/password">비밀번호 변경</a>
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

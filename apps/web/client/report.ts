@@ -9,11 +9,12 @@
  * - Calendar: a tapped day or month is fetched and only the calendar block is
  *   swapped, inside a view transition where the browser has one; the day's track
  *   and rows then come in.
+ * - Pull to refresh: pulling down from the top of the page (touch) fetches the
+ *   same address again and swaps the report in place.
  */
 import { animate, inView, stagger } from "motion";
 
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-const loadedAt = Date.now();
 const $$ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => [...root.querySelectorAll<T>(sel)];
 
 // ---------------------------------------------------------------- live values
@@ -42,9 +43,11 @@ function tick() {
   for (const c of $$<SVGCircleElement>("circle[data-ring]")) {
     if (!c.dataset.drawing) c.setAttribute("stroke-dashoffset", String(ringOffset(c)));
   }
-  // The line was drawn at the server's "now" (minutes into the family's day); carry it forward.
+  // The line was drawn at the server's "now" (minutes into the family's day); carry it forward
+  // from when it arrived: at page load, or with a later swap.
   for (const l of $$<SVGLineElement>("line[data-now]")) {
-    const min = Number(l.dataset.now) + (Date.now() - loadedAt) / 60_000;
+    l.dataset.since ??= String(Date.now());
+    const min = Number(l.dataset.now) + (Date.now() - Number(l.dataset.since)) / 60_000;
     if (min >= 1440) {
       l.remove();
       continue;
@@ -101,13 +104,14 @@ function intro() {
 // ---------------------------------------------------------------- calendar navigation
 
 const ROOT = "[data-cal-root]";
+/** The request in flight, if any: a calendar move or a refresh. A calendar move replaces either. */
 let ctrl: AbortController | undefined;
 
 async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement } = {}) {
   const root = document.querySelector<HTMLElement>(ROOT);
   if (!root) return location.assign(url);
   ctrl?.abort();
-  ctrl = new AbortController();
+  const own = (ctrl = new AbortController());
   const kind = opts.link?.dataset.calLink ?? "day";
   if (kind === "day" && opts.link) {
     // Mark the chosen day at once, before its records arrive.
@@ -117,7 +121,7 @@ async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement 
   }
   const busy = setTimeout(() => root.setAttribute("aria-busy", "true"), 120);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: { accept: "text/html" } });
+    const res = await fetch(url, { signal: own.signal, headers: { accept: "text/html" } });
     if (!res.ok || res.redirected) throw new Error("reload");
     const next = new DOMParser().parseFromString(await res.text(), "text/html").querySelector<HTMLElement>(ROOT);
     if (!next) throw new Error("reload");
@@ -150,6 +154,8 @@ async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement 
   } catch (e) {
     clearTimeout(busy);
     if ((e as Error)?.name !== "AbortError") location.assign(url);
+  } finally {
+    if (ctrl === own) ctrl = undefined;
   }
 }
 
@@ -170,9 +176,126 @@ addEventListener("popstate", () => {
   if (document.querySelector(ROOT)) void go(location.href);
 });
 
+// ---------------------------------------------------------------- pull to refresh
+
+const REPORT = "[data-report]";
+/** How far (px) the indicator must be pulled for a release to refresh, and the furthest it goes. */
+const PULL_AT = 64;
+const PULL_MAX = 96;
+/** Movement (px) still taken for a tap. */
+const SLOP = 4;
+const REFRESH_TIMEOUT = 15_000;
+
+const PULL_TEXT = {
+  pull: "당겨서 새로고침",
+  release: "놓으면 새로고침",
+  busy: "불러오는 중",
+  done: "새로고침했어요",
+  error: "불러오지 못했어요. 다시 당겨 주세요.",
+} as const;
+
+/** Load the current address again and swap the report. False when it could not be loaded; null when a calendar move took over. */
+async function refresh(): Promise<boolean | null> {
+  const own = (ctrl = new AbortController());
+  const timeout = setTimeout(() => own.abort(), REFRESH_TIMEOUT);
+  try {
+    // A redirect means signed out. It is not followed: it leads to the login server, which the CSP keeps fetch from.
+    const res = await fetch(location.href, { signal: own.signal, redirect: "manual", headers: { accept: "text/html" } });
+    const next = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html").querySelector(REPORT) : null;
+    if (ctrl !== own) return null;
+    if (!next) {
+      // Signed out, or no longer the report: let the browser go where the server sends it.
+      if (res.ok || res.type === "opaqueredirect") location.reload();
+      return false;
+    }
+    document.querySelector(REPORT)?.replaceWith(next);
+    tick();
+    return true;
+  } catch {
+    return ctrl === own ? false : null;
+  } finally {
+    clearTimeout(timeout);
+    if (ctrl === own) ctrl = undefined;
+  }
+}
+
+function pullToRefresh(pill: HTMLElement) {
+  const label = pill.querySelector<HTMLElement>("[data-pull-label]")!;
+  const icon = pill.querySelector<SVGElement>("svg")!;
+  let start: { x: number; y: number } | null = null;
+  let pulled = 0;
+  let hide: ReturnType<typeof setTimeout> | undefined;
+
+  const show = (state: keyof typeof PULL_TEXT) => {
+    pill.dataset.pull = state;
+    if (label.textContent !== PULL_TEXT[state]) label.textContent = PULL_TEXT[state];
+  };
+  /** Place the pill `px` below the header; 0 puts it away. */
+  const place = (px: number) => {
+    pulled = px;
+    pill.style.transform = px ? `translate(-50%, ${px - 44}px)` : "";
+    pill.style.opacity = String(Math.min(1, px / 40));
+  };
+  const settle = () => {
+    start = null;
+    icon.style.transform = "";
+    delete pill.dataset.dragging;
+    place(0);
+  };
+
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      if (start) return settle(); // a second finger: not a pull
+      if (e.touches.length > 1 || scrollY > 0 || ctrl || (visualViewport?.scale ?? 1) > 1.01) return;
+      start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY };
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!start) return;
+      const dx = e.touches[0]!.clientX - start.x;
+      const dy = e.touches[0]!.clientY - start.y;
+      if (!pulled) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < SLOP) return;
+        // Sideways, upward, or already scrolling: leave the touch to the browser.
+        if (dy <= Math.abs(dx) || scrollY > 0 || !e.cancelable) return void (start = null);
+        clearTimeout(hide);
+        pill.dataset.dragging = "";
+      }
+      if (e.cancelable) e.preventDefault();
+      // Resists more the further it goes; never 0 while the finger is down, so the pull stays ours.
+      const px = Math.max(1, PULL_MAX * (1 - Math.exp(-Math.max(0, dy) / 130)));
+      place(px);
+      icon.style.transform = `rotate(${(px / PULL_AT) * 270}deg)`;
+      show(px >= PULL_AT ? "release" : "pull");
+    },
+    { passive: false },
+  );
+  document.addEventListener("touchcancel", () => start && settle());
+  document.addEventListener("touchend", async () => {
+    if (!start) return;
+    const go = pulled >= PULL_AT;
+    settle();
+    if (!go) return;
+    place(PULL_AT);
+    show("busy");
+    const ok = await refresh();
+    if (ok === null) return place(0);
+    show(ok ? "done" : "error");
+    hide = setTimeout(() => place(0), ok ? 900 : 3000);
+  });
+  // This replaces the browser's own pull to refresh, which reloads the whole page.
+  document.documentElement.classList.add("pull-on");
+}
+
 // ---------------------------------------------------------------- start
 
 tick();
 setInterval(tick, 30_000);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && tick());
 intro();
+const pill = document.querySelector<HTMLElement>("[data-pull]");
+if (pill) pullToRefresh(pill);

@@ -81,3 +81,27 @@
 .motion-on [data-rise] {
   opacity: 0;
 }
+
+/* ---------------------------------------------------------------- pull to refresh (client/report.ts) */
+
+.pull-on {
+  overscroll-behavior-y: contain;
+}
+[data-pull] {
+  opacity: 0;
+  transform: translate(-50%, -44px);
+  transition: transform 260ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms;
+}
+/* Follows the finger while it is down. */
+[data-pull][data-dragging] {
+  transition: none;
+}
+[data-pull="busy"] svg {
+  animation: pull-spin 800ms linear infinite;
+}
+@keyframes pull-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-pull] { transition: opacity 200ms; }
+  [data-pull="busy"] svg { animation: none; }
+}
