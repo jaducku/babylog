@@ -104,7 +104,7 @@ check(/month=/.test(page.url()), "browser back returns to the previous month");
 await page.goto(`${BASE}/app`);
 check(body.includes("140ml"), "report reflects the edited amount");
 check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
-check(/분유 3µg \+ 영양제 10µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
+check(/비타민 D13µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
 check(((await page.textContent("[data-cal-day]")) ?? "").includes("유산균"), "the day lists supplements");
 check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0, "report draws today's track with feeding marks");
 check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
