@@ -30,6 +30,7 @@ import { brandUrl } from "@babylog/web-kit/assets";
 import { CopyField, PageHeader, send } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 import { Page } from "./page.js";
+import { foods as formulaFoods } from "@babylog/core/formula";
 import { SNAPSHOT_SCHEMA, SNAPSHOT_URL, SnapshotReport, type Snapshot } from "./snapshot.js";
 
 const gzipAsync = promisify(gzip);
@@ -297,9 +298,10 @@ portal.get("/app", async (req, res) => {
 
 /** Everything the report shows, all babies and all time. */
 async function snapshot(ctx: FamilyContext, email: string | null): Promise<Snapshot> {
-  const [members, records, shots] = await Promise.all([
+  const [members, records, foods, shots] = await Promise.all([
     listMembers(ctx),
     exportRecords(ctx),
+    formulaFoods(ctx),
     Promise.all(ctx.babies.map((b) => listVaccinations(ctx, b.id))),
   ]);
   records.reverse(); // newest first
@@ -310,6 +312,7 @@ async function snapshot(ctx: FamilyContext, email: string | null): Promise<Snaps
     family: { name: ctx.familyName, timezone: ctx.timezone },
     members: [...members],
     babies: ctx.babies.map((b, i) => ({ ...b, records: records.filter((r) => r.baby_id === b.id), vaccinations: [...shots[i]!] })),
+    foods,
   };
 }
 

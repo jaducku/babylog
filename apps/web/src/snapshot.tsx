@@ -1,3 +1,4 @@
+import type { Food } from "@babylog/core/nutrition";
 import type { Baby, RecordRow } from "@babylog/core/records";
 import { vaccinePlan, type VaccinationRow } from "@babylog/core/vaccine-plan";
 import { daysInMonth } from "./calendar.js";
@@ -17,10 +18,12 @@ export interface Snapshot {
   members: { name: string | null; email: string | null; role: string }[];
   /** Records are newest first. */
   babies: (Baby & { records: RecordRow[]; vaccinations: VaccinationRow[] })[];
+  /** What 100ml of each formula product holds, by product id (products with label values only). */
+  foods: Record<string, Food>;
 }
 
 /** Raise when Snapshot changes shape: devices then fetch it anew instead of drawing an old one. */
-export const SNAPSHOT_SCHEMA = 1;
+export const SNAPSHOT_SCHEMA = 2;
 export const SNAPSHOT_URL = "/app/snapshot.json";
 
 /** The query flag that asks for a sync before the report is drawn. */
@@ -66,6 +69,7 @@ export function SnapshotReport({ snapshot, query, version }: { snapshot: Snapsho
       records={records.filter((r) => r.local_date >= q.from)}
       monthRecords={records.filter((r) => r.local_date >= `${q.month}-01` && r.local_date <= monthEnd)}
       weights={records.filter((r) => r.type === "weight").reverse()}
+      foods={snapshot.foods}
       vaccines={vaccinePlan(q.baby.birth_date, today, vaccinations)}
       last={{
         feeding: records.find((r) => r.type === "feeding") ?? null,

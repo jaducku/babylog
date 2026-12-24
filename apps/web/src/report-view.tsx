@@ -4,10 +4,12 @@ import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { ago, babyAge, recordDetail as detail, won } from "@babylog/core/format";
+import { dayNutrition, type Food } from "@babylog/core/nutrition";
 import { shiftDate, summarize, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
 import { LinkTabs } from "@babylog/web-kit/lists";
 import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
 import { WeightCard } from "./growth.js";
+import { NutritionPanel } from "./nutrition.js";
 import { VaccineCard } from "./vaccines.js";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayTrack, ElapsedRing, gapText, HourAxis, usualGap } from "./rhythm.js";
@@ -106,6 +108,8 @@ export interface ReportProps {
   monthRecords: RecordRow[];
   /** The baby's weighings, oldest first. */
   weights: RecordRow[];
+  /** What 100ml of each formula product holds, by product id. */
+  foods: Record<string, Food>;
   vaccines: VaccinePlan;
   last: { feeding: RecordRow | null; diaper: RecordRow | null };
   members: { name: string | null; email: string | null; role: string }[];
@@ -116,7 +120,7 @@ export interface ReportProps {
   version: string;
 }
 
-export function ReportView({ family, q, todayStr, nowMin, records, monthRecords, weights, vaccines, last, members, email, syncedAt, version }: ReportProps) {
+export function ReportView({ family, q, todayStr, nowMin, records, monthRecords, weights, foods, vaccines, last, members, email, syncedAt, version }: ReportProps) {
   const { baby, days, from, month, selected } = q;
   const thisMonth = todayStr.slice(0, 7);
   const babyQ = family.babies.length > 1 ? baby.id : undefined;
@@ -128,6 +132,12 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
   }
   const monthByDate = new Map(summarize(monthRecords).map((d) => [d.date, d]));
   const dayRecords = monthRecords.filter((r) => r.local_date === selected);
+  const facts = { foods, weights, birthDate: baby.birth_date };
+  const nutrition = dayNutrition(selected, { records: dayRecords, ...facts });
+  // Beside an unfinished today: what the full days before it came to.
+  const past =
+    selected === todayStr ? daily.slice(0, -1).flatMap((d) => dayNutrition(d.date, { records, ...facts })?.kcal ?? []) : [];
+  const averageKcal = past.length ? Math.round(past.reduce((a, b) => a + b, 0) / past.length) : null;
   const todaySum = daily[daily.length - 1]!;
   const showAuthor = members.length > 1;
   const age = baby.birth_date ? babyAge(baby.birth_date, todayStr) : null;
@@ -263,6 +273,7 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
                     <HourAxis />
                   </div>
                   <DayTotals sum={monthByDate.get(selected) ?? emptyDay(selected)} />
+                  {nutrition && <NutritionPanel n={nutrition} soFar={selected === todayStr} average={averageKcal} />}
                 </div>
               )}
               <CardContent className="px-2 sm:px-6">

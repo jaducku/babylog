@@ -48,6 +48,19 @@ export interface Summary {
   weight_g: number | null;
 }
 
+/** A day's intake from formula (packages/core/src/nutrition.ts). */
+export interface DayNutrition {
+  date: string;
+  ml: number;
+  kcal: number;
+  kcal_per_kg: number | null;
+  energy: { carb: number; protein: number; fat: number } | null;
+  reference: string | null;
+  checks: { key: string; name: string; amount: string; reference: string; percent: number; over: string | null }[];
+  others: { key: string; name: string; amount: string }[];
+  left_out: string[];
+}
+
 export interface Member { name: string | null; email: string | null; role: string }
 
 export type Dashboard =
@@ -63,6 +76,7 @@ export type Dashboard =
       last: LastRecords;
       summary: Summary;
       records: RecordRow[];
+      nutrition?: DayNutrition | null;
       formula: { products: FormulaProduct[]; alerts: FormulaAlert[] };
       /** National doses to see to now (past their window or in it). */
       vaccines?: PlanItem[];
@@ -81,6 +95,8 @@ export interface RecordsView {
   baby: { id: string; name: string } | null;
   babies: { id: string; name: string }[];
   summary: Summary[];
+  /** Days with formula that has label values. */
+  nutrition?: DayNutrition[];
   records: RecordRow[];
   last: LastRecords | null;
 }
@@ -100,6 +116,7 @@ export interface FormulaProduct {
   id: string;
   name: string;
   catalog_code: string | null;
+  kcal_per_100ml: number | null;
   use_within_days: number;
   memo: string | null;
   price_won: number | null;

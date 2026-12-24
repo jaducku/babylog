@@ -1,6 +1,7 @@
 import type { CallAudit } from "@babylog/core/audit";
 import type { User } from "@babylog/core/auth";
 import * as catalog from "@babylog/core/catalog";
+import { NUTRIENTS } from "@babylog/core/nutrition";
 import { UserError } from "@babylog/core/repo";
 import { guarded, ok } from "@babylog/mcp-kit";
 import { McpServer } from "@modelcontextprotocol/server";
@@ -16,7 +17,7 @@ export function createOperatorServer(user: User, audit: CallAudit | null): McpSe
     {
       instructions:
         "베이비로그 운영자 도구. 모든 가족이 분유를 등록할 때 고르는 분유 목록(국내 판매 분유 기준정보)을 관리한다. " +
-        "제품을 조사할 때는 제조사 공식 페이지·캔 표시사항 같은 근거를 확인하고 source_url·notes 에 남긴다. 조유 기준은 추측하지 않는다.",
+        "제품을 조사할 때는 제조사 공식 페이지·캔 표시사항 같은 근거를 확인하고 source_url·notes 에 남긴다. 조유 기준과 영양성분은 추측하지 않는다.",
     },
   );
 
@@ -38,7 +39,16 @@ export function createOperatorServer(user: User, audit: CallAudit | null): McpSe
     serving_basis: z.enum(["water", "finished"]).nullable().optional()
       .describe("serving_ml 이 물 양이면 water(유럽판 '4.6g+물30ml'), 완성량이면 finished(국내판 '1스푼으로 40ml')"),
     use_within_days: z.number().int().min(1).max(365).nullable().optional().describe("개봉 후 사용 일수 (4주=28)"),
-    kcal_per_100ml: z.number().positive().max(9999).nullable().optional(),
+    kcal_per_100ml: z.number().positive().max(9999).nullable().optional().describe("조유한 분유 100ml당 열량"),
+    nutrients: z
+      .object(Object.fromEntries(NUTRIENTS.map((n) => [n.key, z.number().min(0).max(n.max).optional().describe(n.name)])))
+      .strict()
+      .nullable()
+      .optional()
+      .describe(
+        "조유한 분유 100ml당 영양성분(제품 표시값). 주면 통째로 바뀐다. 이름 끝이 단위(g, mg, ug=µg)이니 맞춰 넣는다. " +
+          "표시가 분유 100g당뿐이면 표준 조유 농도로 100ml 값을 계산하고 notes 에 적는다. 표시가 없는 항목은 뺀다",
+      ),
     milk_base: z.enum(["cow", "goat", "soy", "other"]).nullable().optional(),
     origin_country: z.string().max(30).nullable().optional().describe("제조국 (대한민국, 독일 …)"),
     tags: z.array(z.enum(catalog.TAGS)).optional(),
@@ -59,8 +69,8 @@ export function createOperatorServer(user: User, audit: CallAudit | null): McpSe
         "save=추가·수정(items 배열, code 기준. 없는 code 는 새로 만들며 market·maker·brand·name·form 필수, " +
         "있는 code 는 준 항목만 바뀌고 null 은 지운다. 하나라도 틀리면 아무것도 저장하지 않는다), " +
         "unlist / relist=목록에서 숨기기·다시 보이기(code). " +
-        "한 행은 판매 단위(제품라인×단계×형태×용량). 조유 기준은 제품 표시값만 넣고 추측하지 않는다. " +
-        "이미 고른 가족의 값은 바뀌지 않는다(등록 때 복사).",
+        "한 행은 판매 단위(제품라인×단계×형태×용량). 조유 기준·영양성분은 제품 표시값만 넣고 추측하지 않는다. " +
+        "이미 고른 가족의 용량·조유 기준은 바뀌지 않지만(등록 때 복사), 열량·영양성분은 연결된 가족의 지난 기록 계산에도 바로 반영된다.",
       inputSchema: z.object({
         action: z.enum(["search", "get", "save", "unlist", "relist"]),
         query: z.string().max(100).optional(),
@@ -78,14 +88,14 @@ export function createOperatorServer(user: User, audit: CallAudit | null): McpSe
         case "search": {
           const hits = await catalog.searchCatalog(a.query ?? "", 100, { unlisted: a.include_unlisted });
           const missing = (h: catalog.CatalogHit) =>
-            [h.serving_g == null && h.form !== "liquid" && "조유", h.use_within_days == null && "개봉후일수", h.kcal_per_100ml == null && "kcal"]
+            [h.serving_g == null && h.form !== "liquid" && "조유", h.use_within_days == null && "개봉후일수", h.kcal_per_100ml == null && "kcal", !Object.keys(h.nutrients ?? {}).length && "영양성분"]
               .filter(Boolean).join("·");
           return ok(
             hits.length
               ? `${hits.length}개${hits.length === 100 ? "(최대 100개, 검색어를 좁히세요)" : ""}:\n` +
                   hits.map((h) => `- ${catalog.describeCatalog(h)}${missing(h) ? ` [없음: ${missing(h)}]` : ""}`).join("\n")
               : "찾는 제품이 없습니다.",
-            { items: hits },
+            { items: hits.map(({ nutrients: _, ...h }) => h) }, // get has them
           );
         }
         case "get": {

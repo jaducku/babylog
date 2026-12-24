@@ -287,6 +287,11 @@ const migrations: string[] = [
     end if;
   end $$;
   `,
+  // 12: nutrients per 100ml of prepared milk ({"protein_g": 1.4, ...}, names in nutrition.ts).
+  // Null means never filled in, {} means an operator cleared them.
+  `
+  alter table formula_catalog add column nutrients jsonb check (jsonb_typeof(nutrients) = 'object');
+  `,
 ];
 
 /**

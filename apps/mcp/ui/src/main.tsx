@@ -247,7 +247,7 @@ function Root() {
 
   function closeReport() {
     setReport(null);
-    if (!data) run(async () => {});
+    run(async () => {}); // records may have been added in the chat meanwhile
   }
 
   const shared = !!data?.family && data.family.members.length > 1;
@@ -442,11 +442,12 @@ const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기�
 const LOG_TOOL: Record<RecordType, string> = { feeding: "log_feeding", diaper: "log_diaper", weight: "log_weight" };
 const TYPE_ICON: Record<RecordType, ReactNode> = { feeding: <Milk />, diaper: <Droplets />, weight: <Weight /> };
 
-function summaryParts(s: Ready["summary"]): string[] {
+function summaryParts(s: Ready["summary"], kcal?: number): string[] {
   const ml = s.formula_ml + s.pumped_ml;
   return [
     `수유 ${s.feedings}회`,
     ...(ml ? [`${ml}ml`] : []),
+    ...(kcal ? [`분유 ${kcal.toLocaleString("ko-KR")}kcal`] : []),
     ...(s.formula_cost ? [`분유 ${won(s.formula_cost)}`] : []),
     ...(s.breast_min ? [`직수 ${s.breast_min}분`] : []),
     `기저귀 ${s.diapers}회`,
@@ -700,7 +701,7 @@ function Home({
         </div>
         <m.div layout className="flex flex-wrap justify-center gap-1.5 px-4 pt-1 pb-3">
           <AnimatePresence mode="popLayout" initial={false}>
-            {summaryParts(summary).map((p) => (
+            {summaryParts(summary, data.nutrition?.kcal).map((p) => (
               <m.span
                 key={p}
                 layout

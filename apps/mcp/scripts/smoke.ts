@@ -248,5 +248,18 @@ await call("manage_formula", { action: "finish_can", product: "앱솔" });
 await call("manage_formula", { action: "update_can", can_id: absolute.cans[0]!.id, expires_on: "2027-07-01" });
 inv = (await call("manage_formula", { action: "list" })).structuredContent as unknown as Inv;
 assert(!inv.products.find((p) => p.name.startsWith("앱솔"))!.opened, "finish_can closes the opened can");
-await call("show_baby_log", {});
+
+// nutrition: a product linked to the catalog counts, the others are named as left out
+await call("manage_formula", { action: "add_product", name: "독일 압타밀 1", catalog: "aptamil-de-pronutra-1-powder-800" });
+assert(text(await call("manage_formula", { action: "list" })).includes("영양정보: 100ml당 68kcal"), "a catalog product shows its energy");
+await call("log_feeding", { kind: "formula", amount_ml: 200, formula: "독일 압타밀 1" });
+type Nutrition = { ml: number; kcal: number; energy: { carb: number; protein: number; fat: number }; others: { key: string }[]; left_out: string[] };
+const fedDay = await call("get_records", { type: "feeding" });
+const n = (fedDay.structuredContent as { nutrition: Nutrition[] }).nutrition[0]!;
+assert(n.ml === 200 && n.kcal === 136, "200ml of a 68kcal formula is 136kcal");
+assert(n.energy.carb + n.energy.protein + n.energy.fat === 100 && n.others.some((o) => o.key === "iodine_ug"), "nutrients and energy shares come from the label");
+assert(n.left_out.some((x) => x.startsWith("영양정보 없는 분유")), "formula without label values is named as left out");
+assert(text(fedDay).includes("136kcal"), "get_records tells the model the energy");
+const home = await call("show_baby_log", {});
+assert((home.structuredContent as unknown as { nutrition: Nutrition }).nutrition.kcal === 136, "the home screen has the day's energy");
 await mcp.close();

@@ -103,6 +103,7 @@ await page.waitForFunction((t) => document.querySelector("[data-cal-day] [data-s
 check(/month=/.test(page.url()), "browser back returns to the previous month");
 await page.goto(`${BASE}/app`);
 check(body.includes("140ml"), "report reflects the edited amount");
+check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
 check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0, "report draws today's track with feeding marks");
 check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
@@ -147,6 +148,7 @@ check(true, "weight points are shown once scrolled into view");
   await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
   await p.goto(`${BASE}/app`);
   check((await p.innerText("body")).includes("양 많음"), "the device draws the report from its records");
+  check((await p.locator("section[aria-label='영양']").count()) === 1, "the device works out nutrition too");
   check(syncs === 0 && reached.length === 0, "opening, reloading and the calendar do not ask the server for records");
   await p.waitForSelector("html.pull-on");
   await pull(460);

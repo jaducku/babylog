@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Droplets, Milk, Weight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Droplets, Flame, Milk, Weight } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "@babylog/ui/components/badge";
@@ -9,7 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from "@babylog/ui/components/tabs";
 import { cn } from "@babylog/ui/utils";
 import { COLORS, fmtDate, gramsDelta, kg, recordText, shiftDate } from "./labels";
 import { AnimatedNumber, SegmentPill, SPRING, listItem, useGroupId } from "./motion";
-import type { RecordRow, RecordType, RecordsView } from "./types";
+import type { DayNutrition, RecordRow, RecordType, RecordsView } from "./types";
 
 export type ReportArgs = { type?: RecordType; days: number; date?: string; baby?: string };
 
@@ -318,6 +318,89 @@ function FeedingSection({ v, days }: { v: RecordsView; days: Day[] }) {
             )}
             <DayChart key={pick.tab} days={days} unit={pick.unit} today={v.today} series={[{ label: pick.tab, fill: "fill-chart-1", value: pick.value }]} />
           </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+const SHARES = [
+  { key: "carb", name: "탄수화물", fill: "fill-chart-1" },
+  { key: "protein", name: "단백질", fill: "fill-chart-2" },
+  { key: "fat", name: "지방", fill: "fill-chart-3" },
+] as const;
+
+/** Formula nutrition: one day against the reference intakes, or energy per day over a period. */
+function NutritionSection({ v, days, list }: { v: RecordsView; days: Day[]; list: DayNutrition[] }) {
+  const kcal = new Map(list.map((n) => [n.date, n.kcal]));
+  const n = v.days === 1 ? list[0]! : null;
+  const total = list.reduce((a, x) => a + x.kcal, 0);
+  return (
+    <Card className="nutrition gap-4">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-lg [&_svg]:size-4">
+          <Flame />
+          분유 영양
+        </CardTitle>
+        <CardDescription className="break-keep">제품 표시값에 수유량을 곱했어요. 모유와 이유식은 빠져 있어요.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div className="grid grid-cols-2 gap-2">
+          <Tile label={n ? "열량" : "하루 평균 열량"} value={Math.round(total / list.length)} unit="kcal" hint={n ? undefined : `분유 먹은 ${list.length}일`} />
+          {n?.kcal_per_kg != null && <Tile label="몸무게 1kg당" value={n.kcal_per_kg} unit="kcal" />}
+        </div>
+        {!n && <DayChart days={days} unit="kcal" today={v.today} series={[{ label: "열량", fill: "fill-chart-1", value: (d) => kcal.get(d.date) ?? 0 }]} />}
+        {n?.energy && (
+          <div className="grid gap-1.5">
+            <svg role="img" aria-label={`열량 비율: ${SHARES.map((s) => `${s.name} ${n.energy![s.key]}%`).join(", ")}`} className="block h-2.5 w-full">
+              {SHARES.map((s, i) => (
+                <rect
+                  key={s.key}
+                  x={`${SHARES.slice(0, i).reduce((x, p) => x + n.energy![p.key], 0)}%`}
+                  width={`${n.energy![s.key]}%`}
+                  height="100%"
+                  className={cn(s.fill, "stroke-background stroke-1")}
+                />
+              ))}
+            </svg>
+            <div className="text-muted-foreground flex flex-wrap gap-x-3 text-xs tabular-nums">
+              {SHARES.map((s) => (
+                <span key={s.key} className="inline-flex items-center gap-1">
+                  <svg className="size-2" aria-hidden="true">
+                    <rect width="100%" height="100%" rx="2" className={s.fill} />
+                  </svg>
+                  {s.name} {n.energy![s.key]}%
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {n && n.checks.length > 0 && (
+          <ul className="grid gap-2.5">
+            {n.checks.map((c) => (
+              <li key={c.key} className="grid gap-1">
+                <div className="flex items-baseline gap-2 text-sm tabular-nums">
+                  <span>{c.name}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {c.amount} / {c.reference}
+                  </span>
+                  <span className={cn("ml-auto font-medium", c.over && "text-destructive")}>
+                    {c.over ? `상한 ${c.over} 넘음` : `${c.percent.toLocaleString("ko-KR")}%`}
+                  </span>
+                </div>
+                <svg aria-hidden="true" className="block h-1.5 w-full">
+                  <rect width="100%" height="100%" rx="3" className="fill-muted" />
+                  <rect width={`${Math.min(100, c.percent)}%`} height="100%" rx="3" className={c.over ? "fill-destructive" : "fill-foreground/60"} />
+                </svg>
+              </li>
+            ))}
+          </ul>
+        )}
+        {n && (n.reference || n.left_out.length > 0) && (
+          <p className="text-muted-foreground text-xs leading-relaxed break-keep">
+            {n.left_out.length > 0 && `빠진 수유: ${n.left_out.join(", ")}. `}
+            {n.reference && `비교 기준은 2025 한국인 영양소 섭취기준 ${n.reference}이에요. 분유는 철을 보강해 기준보다 높게 나올 수 있어요.`}
+          </p>
         )}
       </CardContent>
     </Card>
@@ -657,6 +740,7 @@ export function Report({
       </div>
 
       {(!v.type || v.type === "feeding") && <FeedingSection key={`f-${v.from}-${v.days}`} v={v} days={days} />}
+      {!!v.nutrition?.length && <NutritionSection key={`n-${v.from}-${v.days}`} v={v} days={days} list={v.nutrition} />}
       {(!v.type || v.type === "diaper") && <DiaperSection v={v} days={days} />}
       {(v.type === "weight" || weights.length > 0) && <WeightSection key={`w-${v.from}-${v.days}`} v={v} weights={weights} />}
 

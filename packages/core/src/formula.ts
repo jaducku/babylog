@@ -1,6 +1,7 @@
 import { sql } from "./db.js";
 import type { User } from "./auth.js";
 import { type CatalogHit, servingText } from "./catalog.js";
+import type { Food, Nutrients } from "./nutrition.js";
 import { FORMULA_COST, type FamilyContext, UserError } from "./repo.js";
 
 /**
@@ -27,6 +28,8 @@ export interface FormulaProduct {
   name: string;
   /** Catalog entry it was picked from (code), when it was. */
   catalog_code: string | null;
+  /** Energy in 100ml of milk, from the catalog entry. */
+  kcal_per_100ml: number | null;
   use_within_days: number;
   memo: string | null;
   /** Default price of one can (won), for cans bought without a price of their own. */
@@ -72,9 +75,10 @@ export async function inventory(ctx: FamilyContext): Promise<Inventory> {
   const tz = ctx.timezone;
   const today = await localToday(ctx);
   const products = await sql<Omit<FormulaProduct, "stock" | "opened" | "cans" | "current_price" | "cost_per_100ml">[]>`
-    select p.id, p.name, (select fc.code from formula_catalog fc where fc.id = p.catalog_id) as catalog_code, p.use_within_days, p.memo, p.price_won, p.can_grams, p.serving_g::float8 as serving_g, p.serving_ml, p.serving_basis,
+    select p.id, p.name, fc.code as catalog_code, fc.kcal_per_100ml::float8 as kcal_per_100ml, p.use_within_days, p.memo, p.price_won, p.can_grams, p.serving_g::float8 as serving_g, p.serving_ml, p.serving_basis,
       (select max(r.at) from records r where r.formula_product_id = p.id) as last_used_at
     from formula_products p
+    left join formula_catalog fc on fc.id = p.catalog_id
     where p.family_id = ${ctx.familyId} and not p.archived
     order by last_used_at desc nulls last, p.created_at`;
   const cans = await sql<FormulaCan[]>`
@@ -120,6 +124,19 @@ export async function inventory(ctx: FamilyContext): Promise<Inventory> {
     if (p.stock === 0) add("out_of_stock", `${p.name}: 남은 새 통이 없어요`);
   }
   return { today, products: list, alerts };
+}
+
+/**
+ * What 100ml of each of the family's products holds, by product id, for products linked to a catalog
+ * entry with label values. Removed products are included, for their past feedings. Read from the
+ * catalog each time (unlike costs), so correcting a label value corrects past days too.
+ */
+export async function foods(ctx: FamilyContext): Promise<Record<string, Food>> {
+  const rows = await sql<{ id: string; kcal: number; nutrients: Nutrients | null }[]>`
+    select p.id, c.kcal_per_100ml::float8 as kcal, c.nutrients
+    from formula_products p join formula_catalog c on c.id = p.catalog_id
+    where p.family_id = ${ctx.familyId} and c.kcal_per_100ml is not null`;
+  return Object.fromEntries(rows.map((r) => [r.id, { kcal: r.kcal, nutrients: r.nutrients ?? {} }]));
 }
 
 export function dday(n: number): string {
@@ -400,6 +417,13 @@ export function describeInventory(inv: Inventory): string {
   for (const p of inv.products) {
     lines.push(`■ ${p.name} (id: ${p.id}) · 새 통 ${p.stock}개 · 개봉 후 ${p.use_within_days}일 내 사용${p.memo ? ` · ${p.memo}` : ""}`);
     lines.push(`  - ${describePricing(p)}`);
+    lines.push(
+      p.kcal_per_100ml != null
+        ? `  - 영양정보: 100ml당 ${p.kcal_per_100ml}kcal`
+        : p.catalog_code
+          ? "  - 영양정보 없음(분유 목록에 아직 값이 없음)"
+          : "  - 영양정보 없음(분유 목록 제품과 연결하면 열량·영양소를 계산: update_product 의 catalog)",
+    );
     if (p.opened) {
       const o = p.opened;
       lines.push(`  - 사용 중: ${o.opened_on} 개봉${o.use_by ? `, ${o.use_by}까지 (${dday(o.days_left!)})` : ""}${priceText(o)} (id: ${o.id})`);

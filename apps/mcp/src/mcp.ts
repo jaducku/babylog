@@ -11,6 +11,7 @@ import { config } from "./config.js";
 import { ago, babyAge, describeRecord, describeSummary, gramsDelta, kg } from "@babylog/core/format";
 import * as catalog from "@babylog/core/catalog";
 import * as formula from "@babylog/core/formula";
+import { dayNutrition, describeNutrition } from "@babylog/core/nutrition";
 import * as repo from "@babylog/core/repo";
 import * as vaccines from "@babylog/core/vaccines";
 import { brandUrl } from "@babylog/web-kit/assets";
@@ -37,12 +38,14 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   const today = await repo.today(ctx.timezone);
   const day = date ?? today;
   const baby = ctx.babies.length ? repo.resolveBaby(ctx, babyRef ?? ctx.babies[0]!.id) : null;
-  const [records, last, members, inventory, shots] = await Promise.all([
+  const [records, last, members, inventory, shots, foods, weights] = await Promise.all([
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: day, days: 1 }) : Promise.resolve([]),
     baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve({ feeding: null, diaper: null, weight: null }),
     repo.listMembers(ctx),
     formula.inventory(ctx),
     baby ? vaccines.listVaccinations(ctx, baby.id) : Promise.resolve([]),
+    formula.foods(ctx),
+    baby ? repo.listWeights(ctx, baby.id) : Promise.resolve([]),
   ]);
   const plan = baby?.birth_date ? vaccines.vaccinePlan(baby.birth_date, today, shots) : null;
   const summary = repo.summarize(records)[0] ?? repo.emptySummary(day);
@@ -57,6 +60,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     last,
     summary: { ...summary, date: day },
     records,
+    nutrition: dayNutrition(day, { records, foods, weights, birthDate: baby?.birth_date ?? null }),
     formula: { products: inventory.products, alerts: inventory.alerts },
     // shots to see to now: past their window or in it
     vaccines: plan ? plan.items.filter((i) => i.status === "overdue" || i.status === "due") : [],
@@ -132,6 +136,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
           ? [`챙길 예방접종: ${data.vaccines.map((v) => `${v.name} ${v.dose}차${v.status === "overdue" ? "(시기 지남)" : ""}`).join(", ")} (manage_vaccines)`]
           : []),
         describeSummary(data.summary),
+        ...(data.nutrition ? [describeNutrition(data.nutrition)] : []),
       ];
       return ok(lines.join("\n"), data);
     }),
@@ -238,9 +243,9 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     {
       title: "기록 조회",
       description:
-        "수유·기저귀·몸무게 기록을 기간으로 조회하고 화면으로 보여준다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게 변화 같은 질문에 쓴다. " +
+        "수유·기저귀·몸무게 기록을 기간으로 조회하고 화면으로 보여준다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게 변화, 분유로 먹은 열량과 영양소 균형 같은 질문에 쓴다. " +
         "type=feeding 이면 수유 화면(양·횟수·직수 시간, 기간이면 일별 차트), type=diaper 면 기저귀 화면(소변·대변 구분, 기간이면 일별 차트), " +
-        "type=weight 면 몸무게 화면(기간 중 변화와 그래프), 없으면 전부. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다.",
+        "type=weight 면 몸무게 화면(기간 중 변화와 그래프), 없으면 전부. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다. 영양은 등록한 분유의 제품 표시값으로 계산하며 모유는 빠진다(의학적 판단이 아님).",
       inputSchema: z.object({
         date: dateSchema.optional().describe("시작 날짜. 없으면 오늘로 끝나는 days일 (예: days=7 은 최근 7일)"),
         days: z.number().int().min(1).max(31).default(1).describe("date 부터 며칠"),
@@ -258,6 +263,9 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       const records = await repo.listRecords(ctx, { babyId: baby?.id, from, days: a.days, type: a.type });
       const summary = repo.summarize(records);
       const last = baby ? await repo.lastRecords(ctx, baby.id) : null;
+      const [foods, weights] =
+        baby && (!a.type || a.type === "feeding") ? await Promise.all([formula.foods(ctx), repo.listWeights(ctx, baby.id)]) : [{}, []];
+      const nutrition = summary.flatMap((s) => dayNutrition(s.date, { records, foods, weights, birthDate: baby?.birth_date ?? null }) ?? []);
       const to = repo.shiftDate(from, a.days - 1);
       const lines = [
         `기간: ${a.days === 1 ? from : `${from} ~ ${to}`} (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
@@ -265,7 +273,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         ...(last?.diaper ? [`마지막 기저귀: ${ago(last.diaper.at)}`] : []),
         ...(last?.weight ? [`최근 몸무게: ${describeRecord(last.weight)}`] : []),
         "",
-        ...(summary.length ? summary.map((s) => describeSummary(s, a.type)) : ["기록 없음"]),
+        ...(summary.length ? summary.flatMap((s) => {
+              const n = nutrition.find((x) => x.date === s.date);
+              return [describeSummary(s, a.type), ...(n ? [`  ${describeNutrition(n)}`] : [])];
+            }) : ["기록 없음"]),
         ...(records.length ? ["", ...records.map(describeRecord)] : []),
       ];
       return ok(lines.join("\n"), {
@@ -278,6 +289,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         baby: baby ? { id: baby.id, name: baby.name } : null,
         babies: ctx.babies.map((b) => ({ id: b.id, name: b.name })),
         summary,
+        nutrition,
         records,
         last,
       });
@@ -407,7 +419,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
               hits.map((h) => `- ${catalog.describeCatalog(h)}`).join("\n")
             : `분유 목록에서 '${a.query ?? ""}'을(를) 찾지 못했습니다. 다른 이름으로 찾거나 name 으로 직접 등록하세요.`;
           const inv = await formula.inventory(ctx);
-          return ok(text, { view: "formula", message: null, ...inv, catalog: hits });
+          return ok(text, { view: "formula", message: null, ...inv, catalog: hits.map(({ nutrients: _, ...h }) => h) });
         }
         case "add_product": {
           if (!a.name && !a.catalog) throw new repo.UserError("MISSING_ARG", "catalog(분유 목록 code) 또는 name(분유 이름)이 필요합니다.");
