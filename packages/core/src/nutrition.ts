@@ -1,11 +1,11 @@
 import { type RecordRow, shiftDate } from "./records.js";
 
 /**
- * Nutrition of formula milk: which nutrients the catalog keeps, what a day's feedings add up to,
+ * Nutrition from formula milk and supplements: which nutrients are kept, what a day adds up to,
  * and how that compares with the reference intakes for the baby's age.
  * No database here: the web app's service worker computes it on the device too.
  *
- * Only formula with label values counts. Breast milk has no measured values, so it is reported as
+ * Only products with label values count. Breast milk has no measured values, so it is reported as
  * left out rather than estimated.
  */
 
@@ -64,6 +64,40 @@ export interface Food {
 }
 
 const DEF = new Map<string, NutrientDef>(NUTRIENTS.map((n) => [n.key, n]));
+
+/** Energy-giving nutrients are read from formula only: a supplement holds next to none. */
+const ENERGY_KEYS = ["protein_g", "fat_g", "carb_g", "fiber_g"] as const;
+type EnergyKey = (typeof ENERGY_KEYS)[number];
+
+export type SupplementKey = Exclude<NutrientKey, EnergyKey> | "probiotics_cfu";
+export type SupplementNutrients = Partial<Record<SupplementKey, number>>;
+
+/**
+ * What a supplement's label may state per serving. `max` catches a wrong unit (400 IU of vitamin D
+ * typed as 400µg), not an overdose: that is what the upper intakes are for.
+ */
+export const SUPPLEMENT_NUTRIENTS: readonly { key: SupplementKey; name: string; unit: string; max: number }[] = [
+  ...NUTRIENTS.filter((n): n is Extract<(typeof NUTRIENTS)[number], { key: Exclude<NutrientKey, EnergyKey> }> => !(ENERGY_KEYS as readonly string[]).includes(n.key)).map(
+    (n) => ({ key: n.key, name: n.name, unit: n.unit, max: n.key === "vitamin_d_ug" ? 100 : n.max * 20 }),
+  ),
+  { key: "probiotics_cfu", name: "유산균", unit: "억 CFU", max: 5000 },
+];
+
+/** What one serving of a supplement holds; a serving is so many of the product's unit. */
+export interface SupplementFood {
+  serving: number;
+  nutrients: SupplementNutrients;
+}
+
+/** What is wrong with a supplement's label values, if anything. */
+export function supplementProblems(n: Record<string, unknown> | null): string[] {
+  return Object.entries(n ?? {}).flatMap(([k, v]) => {
+    const def = SUPPLEMENT_NUTRIENTS.find((x) => x.key === k);
+    if (!def) return [`'${k}'은(는) 쓸 수 없는 성분입니다. 가능한 이름: ${SUPPLEMENT_NUTRIENTS.map((x) => x.key).join(", ")}`];
+    if (typeof v !== "number" || !(v >= 0 && v <= def.max)) return [`${def.name} ${v}${def.unit}: 1회분은 0~${def.max}${def.unit} 사이여야 합니다. 단위를 확인하세요.`];
+    return [];
+  });
+}
 
 /** Energy from protein, fat, carbohydrate and fibre (4 / 9 / 4 / 2 kcal per g), or null when one of the first three is unknown. */
 function energyOf(n: Nutrients): number | null {
@@ -149,6 +183,8 @@ export interface NutrientAmount {
   name: string;
   /** "8.7g" */
   amount: string;
+  /** Where it came from when supplements add to it: "분유 9µg + 영양제 10µg", "영양제만". */
+  source: string | null;
 }
 
 export interface NutrientCheck extends NutrientAmount {
@@ -160,12 +196,15 @@ export interface NutrientCheck extends NutrientAmount {
   over: string | null;
 }
 
-/** A day's intake from formula, worked out and worded for every screen. */
+/** A day's intake from formula and supplements, worked out and worded for every screen. */
 export interface DayNutrition {
   date: string;
   /** Formula counted (ml): feedings of products with label values. */
   ml: number;
-  kcal: number;
+  /** Energy from formula, or null on a day with supplements only. */
+  kcal: number | null;
+  /** Names of the supplements counted. */
+  supplements: string[];
   /** kcal per kg of body weight, by the last weighing of the 30 days before. */
   kcal_per_kg: number | null;
   /** Share of energy from carbohydrate, protein and fat (percent, adds up to 100). */
@@ -187,16 +226,26 @@ export interface NutritionInput {
   records: RecordRow[];
   /** By formula product id. */
   foods: Record<string, Food>;
+  /** By supplement id. */
+  supplements: Record<string, SupplementFood>;
   birthDate: string | null;
   /** Weighings, in any order. */
   weights: RecordRow[];
 }
 
-/** A day's nutrition, or null when no formula with label values was fed. */
-export function dayNutrition(date: string, { records, foods, birthDate, weights }: NutritionInput): DayNutrition | null {
+/** A day's nutrition, or null when nothing with label values was given. */
+export function dayNutrition(date: string, { records, foods, supplements, birthDate, weights }: NutritionInput): DayNutrition | null {
   const fed: { ml: number; food: Food }[] = [];
   const skipped = { breast: 0, breastMin: 0, pumped: 0, pumpedMl: 0, formula: 0, formulaMl: 0 };
+  const given: { name: string; servings: number; nutrients: SupplementNutrients }[] = [];
+  const unknown = new Map<string, number>(); // supplements without label values
   for (const r of records) {
+    if (r.type === "supplement" && r.local_date === date) {
+      const name = r.supplement_name ?? "영양제";
+      const s = r.supplement_id ? supplements[r.supplement_id] : undefined;
+      if (s && r.dose != null && Object.keys(s.nutrients).length) given.push({ name, servings: r.dose / s.serving, nutrients: s.nutrients });
+      else unknown.set(name, (unknown.get(name) ?? 0) + 1);
+    }
     if (r.type !== "feeding" || r.local_date !== date) continue;
     const food = r.formula_product_id ? foods[r.formula_product_id] : undefined;
     if (r.feed_kind === "breast") {
@@ -211,13 +260,17 @@ export function dayNutrition(date: string, { records, foods, birthDate, weights 
       skipped.formulaMl += r.amount_ml ?? 0;
     }
   }
-  if (fed.length === 0) return null;
+  if (fed.length === 0 && given.length === 0) return null;
 
   const sum = (of: (f: Food) => number) => fed.reduce((n, x) => n + (x.ml * of(x.food)) / 100, 0);
   const kcal = sum((f) => f.kcal);
   // A nutrient that one of the day's formulas does not state would come out too low: leave it out.
   const amounts = new Map<string, number>();
-  for (const { key } of NUTRIENTS) if (fed.every((x) => x.food.nutrients[key] != null)) amounts.set(key, sum((f) => f.nutrients[key]!));
+  if (fed.length) {
+    for (const { key } of NUTRIENTS) if (fed.every((x) => x.food.nutrients[key] != null)) amounts.set(key, sum((f) => f.nutrients[key]!));
+  }
+  const added = new Map<string, number>();
+  for (const g of given) for (const [k, v] of Object.entries(g.nutrients)) added.set(k, (added.get(k) ?? 0) + v * g.servings);
 
   const weighed = weights
     .filter((w) => w.weight_g && w.local_date <= date && w.local_date >= shiftDate(date, -30))
@@ -227,22 +280,28 @@ export function dayNutrition(date: string, { records, foods, birthDate, weights 
 
   const checks: NutrientCheck[] = [];
   const others: NutrientAmount[] = [];
+  const sourceOf = (key: string, unit: string) => {
+    const [milk, extra] = [amounts.get(key), added.get(key)];
+    if (extra == null) return null;
+    return milk == null ? "영양제만" : `분유 ${amountText(milk, unit)} + 영양제 ${amountText(extra, unit)}`;
+  };
   const check = (key: string, name: string, unit: string, v: number, r: Reference) =>
     checks.push({
       key,
       name,
       amount: amountText(v, unit),
+      source: sourceOf(key, unit),
       reference: amountText(r.amount, unit),
       percent: Math.round((100 * v) / r.amount),
       over: r.upper != null && v > r.upper ? amountText(r.upper, unit) : null,
     });
-  if (ref) check("kcal", "열량", "kcal", kcal, { amount: ref.kcal });
-  for (const n of NUTRIENTS) {
-    const v = amounts.get(n.key);
-    if (v == null) continue;
-    const r = ref?.nutrients[n.key];
+  if (ref && fed.length) check("kcal", "열량", "kcal", kcal, { amount: ref.kcal });
+  for (const n of [...NUTRIENTS, ...SUPPLEMENT_NUTRIENTS.filter((s) => !DEF.has(s.key))]) {
+    if (!amounts.has(n.key) && !added.has(n.key)) continue;
+    const v = (amounts.get(n.key) ?? 0) + (added.get(n.key) ?? 0);
+    const r = ref?.nutrients[n.key as NutrientKey];
     if (r) check(n.key, n.name, n.unit, v, r);
-    else others.push({ key: n.key, name: n.name, amount: amountText(v, n.unit) });
+    else others.push({ key: n.key, name: n.name, amount: amountText(v, n.unit), source: sourceOf(n.key, n.unit) });
   }
 
   const count = (n: number, amount: number, unit: string) => (amount ? `${amount}${unit}` : `${n}회`);
@@ -250,12 +309,14 @@ export function dayNutrition(date: string, { records, foods, birthDate, weights 
   if (skipped.breast) left_out.push(`직수 ${skipped.breast}회${skipped.breastMin ? `(${skipped.breastMin}분)` : ""}`);
   if (skipped.pumped) left_out.push(`유축 ${count(skipped.pumped, skipped.pumpedMl, "ml")}`);
   if (skipped.formula) left_out.push(`영양정보 없는 분유 ${count(skipped.formula, skipped.formulaMl, "ml")}`);
+  for (const [name, n] of unknown) left_out.push(`성분 모르는 영양제 ${name} ${n}회`);
 
   return {
     date,
     ml: fed.reduce((n, x) => n + x.ml, 0),
-    kcal: Math.round(kcal),
-    kcal_per_kg: weighed ? Math.round(kcal / (weighed.weight_g! / 1000)) : null,
+    kcal: fed.length ? Math.round(kcal) : null,
+    supplements: [...new Set(given.map((g) => g.name))],
+    kcal_per_kg: weighed && fed.length ? Math.round(kcal / (weighed.weight_g! / 1000)) : null,
     energy: energyShare(amounts),
     reference: ref?.label ?? null,
     checks,
@@ -276,13 +337,16 @@ function energyShare(a: Map<string, number>): DayNutrition["energy"] {
 
 /** One or two lines for the model. */
 export function describeNutrition(n: DayNutrition): string {
-  const parts = [`${n.kcal}kcal${n.kcal_per_kg != null ? ` (${n.kcal_per_kg}kcal/kg)` : ""}`];
+  const parts = n.kcal != null ? [`${n.kcal}kcal${n.kcal_per_kg != null ? ` (${n.kcal_per_kg}kcal/kg)` : ""}`] : [];
   if (n.energy) parts.push(`열량 비율 탄수화물 ${n.energy.carb}% 단백질 ${n.energy.protein}% 지방 ${n.energy.fat}%`);
   for (const c of n.checks) {
     if (c.key === "kcal") parts.push(`하루 기준 ${c.reference}의 ${c.percent}%`);
-    else parts.push(`${c.name} ${c.amount} (기준 ${c.reference}의 ${c.percent}%${c.over ? `, 상한 ${c.over} 넘음` : ""})`);
+    else parts.push(`${c.name} ${c.amount}${c.source ? ` [${c.source}]` : ""} (기준 ${c.reference}의 ${c.percent}%${c.over ? `, 상한 ${c.over} 넘음` : ""})`);
   }
-  const out = `분유 ${n.ml}ml 영양: ${parts.join(" · ")}`;
+  // The rest is not listed, except what a supplement gave.
+  for (const o of n.others) if (o.source) parts.push(`${o.name} ${o.amount} [${o.source}]`);
+  const from = [...(n.kcal != null ? [`분유 ${n.ml}ml`] : []), ...n.supplements];
+  const out = `${from.join(" + ")} 영양: ${parts.join(" · ")}`;
   const notes = [
     ...(n.reference ? [`기준은 ${REFERENCE_NAME} ${n.reference}`] : []),
     ...(n.left_out.length ? [`계산에서 빠짐: ${n.left_out.join(", ")}`] : []),

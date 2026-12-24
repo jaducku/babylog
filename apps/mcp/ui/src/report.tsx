@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Droplets, Flame, Milk, Weight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Droplets, Flame, Milk, Pill, Weight } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "@babylog/ui/components/badge";
@@ -27,6 +27,8 @@ interface Day {
   /** The day's last weighing (grams). */
   weight: number | null;
   weightAt: string | null;
+  /** Supplements given, by name, with how many times. */
+  supplements: Map<string, number>;
 }
 
 function daily(v: RecordsView): Day[] {
@@ -41,6 +43,7 @@ function daily(v: RecordsView): Day[] {
     both: 0,
     weight: null,
     weightAt: null,
+    supplements: new Map(),
   }));
   const byDate = new Map(days.map((d) => [d.date, d]));
   for (const r of v.records) {
@@ -55,6 +58,9 @@ function daily(v: RecordsView): Day[] {
         d.weight = r.weight_g;
         d.weightAt = r.at;
       }
+    } else if (r.type === "supplement") {
+      const name = r.supplement_name ?? TYPE_NAME.supplement;
+      d.supplements.set(name, (d.supplements.get(name) ?? 0) + 1);
     } else {
       d.diapers++;
       d[r.diaper_kind ?? "wet"]++;
@@ -332,23 +338,28 @@ const SHARES = [
 
 /** Formula nutrition: one day against the reference intakes, or energy per day over a period. */
 function NutritionSection({ v, days, list }: { v: RecordsView; days: Day[]; list: DayNutrition[] }) {
-  const kcal = new Map(list.map((n) => [n.date, n.kcal]));
+  // Days with supplements only have no energy to average.
+  const fed = list.filter((n) => n.kcal != null);
+  const kcal = new Map(fed.map((n) => [n.date, n.kcal!]));
   const n = v.days === 1 ? list[0]! : null;
-  const total = list.reduce((a, x) => a + x.kcal, 0);
+  const total = fed.reduce((a, x) => a + x.kcal!, 0);
+  if (!n && fed.length === 0) return null;
   return (
     <Card className="nutrition gap-4">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg [&_svg]:size-4">
           <Flame />
-          분유 영양
+          영양 섭취
         </CardTitle>
-        <CardDescription className="break-keep">제품 표시값에 수유량을 곱했어요. 모유와 이유식은 빠져 있어요.</CardDescription>
+        <CardDescription className="break-keep">분유와 영양제의 제품 표시값으로 계산했어요. 모유와 이유식은 빠져 있어요.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <div className="grid grid-cols-2 gap-2">
-          <Tile label={n ? "열량" : "하루 평균 열량"} value={Math.round(total / list.length)} unit="kcal" hint={n ? undefined : `분유 먹은 ${list.length}일`} />
-          {n?.kcal_per_kg != null && <Tile label="몸무게 1kg당" value={n.kcal_per_kg} unit="kcal" />}
-        </div>
+        {fed.length > 0 && (
+          <div className="grid grid-cols-2 gap-2">
+            <Tile label={n ? "열량" : "하루 평균 열량"} value={Math.round(total / fed.length)} unit="kcal" hint={n ? undefined : `분유 먹은 ${fed.length}일`} />
+            {n?.kcal_per_kg != null && <Tile label="몸무게 1kg당" value={n.kcal_per_kg} unit="kcal" />}
+          </div>
+        )}
         {!n && <DayChart days={days} unit="kcal" today={v.today} series={[{ label: "열량", fill: "fill-chart-1", value: (d) => kcal.get(d.date) ?? 0 }]} />}
         {n?.energy && (
           <div className="grid gap-1.5">
@@ -392,13 +403,26 @@ function NutritionSection({ v, days, list }: { v: RecordsView; days: Day[]; list
                   <rect width="100%" height="100%" rx="3" className="fill-muted" />
                   <rect width={`${Math.min(100, c.percent)}%`} height="100%" rx="3" className={c.over ? "fill-destructive" : "fill-foreground/60"} />
                 </svg>
+                {c.source && <p className="text-muted-foreground text-xs tabular-nums">{c.source}</p>}
               </li>
             ))}
           </ul>
         )}
+        {/* Nutrients without a reference: only what supplements gave (the web report lists the rest). */}
+        {n && n.others.some((o) => o.source) && (
+          <dl className="grid gap-1.5 text-sm tabular-nums">
+            {n.others.filter((o) => o.source).map((o) => (
+              <div key={o.key} className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <dt>{o.name}</dt>
+                <dd className="font-medium">{o.amount}</dd>
+                <dd className="text-muted-foreground w-full text-xs">{o.source}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         {n && (n.reference || n.left_out.length > 0) && (
           <p className="text-muted-foreground text-xs leading-relaxed break-keep">
-            {n.left_out.length > 0 && `빠진 수유: ${n.left_out.join(", ")}. `}
+            {n.left_out.length > 0 && `계산에서 빠짐: ${n.left_out.join(", ")}. `}
             {n.reference && `비교 기준은 2025 한국인 영양소 섭취기준 ${n.reference}이에요. 분유는 철을 보강해 기준보다 높게 나올 수 있어요.`}
           </p>
         )}
@@ -464,7 +488,53 @@ function DiaperSection({ v, days }: { v: RecordsView; days: Day[] }) {
   );
 }
 
-const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게" };
+const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게", supplement: "영양제" };
+
+/** Each supplement of the period: on how many of the days it was given. */
+function SupplementSection({ days, today }: { days: Day[]; today: string }) {
+  const names = [...new Set(days.flatMap((d) => [...d.supplements.keys()]))].sort((a, b) => a.localeCompare(b, "ko"));
+  return (
+    <Card className="supplement-report gap-4">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-lg [&_svg]:size-4">
+          <Pill />
+          영양제
+        </CardTitle>
+        {names.length === 0 && <CardDescription>이 기간에 먹인 기록이 없어요.</CardDescription>}
+      </CardHeader>
+      {names.length > 0 && (
+        <CardContent>
+          <ul className="grid gap-4">
+            {names.map((name) => {
+              const on = days.filter((d) => d.supplements.has(name)).length;
+              return (
+                <li key={name} className="grid gap-2">
+                  <div className="flex items-baseline justify-between gap-2 text-[15px]">
+                    <span className="min-w-0 break-keep">{name}</span>
+                    <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
+                      {days.length === 1 ? `${days[0]!.supplements.get(name)}회` : `${days.length}일 중 ${on}일`}
+                    </span>
+                  </div>
+                  {days.length > 1 && (
+                    <div className="flex gap-0.5" role="img" aria-label={`${name}: ${days.length}일 중 ${on}일 먹임`}>
+                      {days.map((d) => (
+                        <span
+                          key={d.date}
+                          title={`${fmtDate(d.date, today)} ${d.supplements.has(name) ? "먹임" : "기록 없음"}`}
+                          className={cn("h-5 min-w-0 flex-1 rounded-sm", d.supplements.has(name) ? "bg-chart-3" : "bg-muted")}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </CardContent>
+      )}
+    </Card>
+  );
+}
 
 /** Weighings in the period: the latest, the change across it, and a line over the days. */
 function WeightSection({ v, weights }: { v: RecordsView; weights: RecordRow[] }) {
@@ -608,7 +678,7 @@ function RecordList({ records, shared }: { records: RecordRow[]; shared: boolean
       {records.map((r, i) => (
         <m.li key={r.id} {...listItem(i)} className="flex min-h-12 items-center gap-3 px-4 py-3">
           <time className="text-muted-foreground w-11 shrink-0 text-sm tabular-nums">{r.local_time}</time>
-          <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : r.type === "weight" ? <Weight /> : <Droplets />}</span>
+          <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{r.type === "feeding" ? <Milk /> : r.type === "weight" ? <Weight /> : r.type === "supplement" ? <Pill /> : <Droplets />}</span>
           <span className="min-w-0 flex-1 text-[15px]">
             {recordText(r)}
             {r.memo && <span className="text-muted-foreground"> · {r.memo}</span>}
@@ -622,6 +692,8 @@ function RecordList({ records, shared }: { records: RecordRow[]; shared: boolean
 
 function dayLine(d: Day, type: RecordsView["type"]): string {
   if (type === "weight") return d.weight != null ? kg(d.weight) : "기록 없음";
+  const supplements = [...d.supplements].map(([name, n]) => (n > 1 ? `${name} ${n}회` : name)).join(", ");
+  if (type === "supplement") return supplements;
   const p: string[] = [];
   if (type !== "diaper") {
     p.push(`수유 ${d.feedings}회`);
@@ -633,6 +705,7 @@ function dayLine(d: Day, type: RecordsView["type"]): string {
     if (d.wet + d.both) p.push(`소변 ${d.wet + d.both}`);
     if (d.dirty + d.both) p.push(`대변 ${d.dirty + d.both}`);
   }
+  if (!type && supplements) p.push(supplements);
   if (!type && d.weight != null) p.push(`몸무게 ${kg(d.weight)}`);
   return p.join(" · ");
 }
@@ -662,7 +735,7 @@ export function Report({
   const rangeKey = to === v.today ? String(v.days) : "";
   const base = { ...(v.type ? { type: v.type } : {}), ...(v.baby ? { baby: v.baby.id } : {}) };
   const title = v.type ? `${TYPE_NAME[v.type]} 기록` : "기록";
-  const empty = (d: Day) => (v.type === "weight" ? d.weight == null : d.feedings + d.diapers === 0 && d.weight == null);
+  const empty = (d: Day) => (v.type === "weight" ? d.weight == null : v.type === "supplement" ? d.supplements.size === 0 : d.feedings + d.diapers + d.supplements.size === 0 && d.weight == null);
   const weights = v.records.filter((r) => r.type === "weight" && r.weight_g != null);
   const sorted = [...v.records].sort((a, b) => (a.at < b.at ? 1 : -1));
   const rangeGroup = useGroupId();
@@ -717,6 +790,7 @@ export function Report({
           <TabsTrigger value="feeding" className="text-[15px]">수유</TabsTrigger>
           <TabsTrigger value="diaper" className="text-[15px]">기저귀</TabsTrigger>
           <TabsTrigger value="weight" className="text-[15px]">몸무게</TabsTrigger>
+          <TabsTrigger value="supplement" className="text-[15px]">영양제</TabsTrigger>
           <TabsTrigger value="all" className="text-[15px]">전체</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -740,7 +814,8 @@ export function Report({
       </div>
 
       {(!v.type || v.type === "feeding") && <FeedingSection key={`f-${v.from}-${v.days}`} v={v} days={days} />}
-      {!!v.nutrition?.length && <NutritionSection key={`n-${v.from}-${v.days}`} v={v} days={days} list={v.nutrition} />}
+      {(v.type === "supplement" || days.some((d) => d.supplements.size > 0)) && <SupplementSection days={days} today={v.today} />}
+      {!!v.nutrition?.length && (v.type !== "supplement" || v.days === 1) && <NutritionSection key={`n-${v.from}-${v.days}`} v={v} days={days} list={v.nutrition} />}
       {(!v.type || v.type === "diaper") && <DiaperSection v={v} days={days} />}
       {(v.type === "weight" || weights.length > 0) && <WeightSection key={`w-${v.from}-${v.days}`} v={v} weights={weights} />}
 

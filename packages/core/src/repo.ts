@@ -220,6 +220,11 @@ export interface DiaperInput {
 export interface WeightInput {
   weight_g: number;
 }
+export interface SupplementGiven {
+  supplement_id: string;
+  /** In the supplement's unit. */
+  dose: number;
+}
 
 function recordSelect(tz: string) {
   return sql`
@@ -229,10 +234,12 @@ function recordSelect(tz: string) {
       r.feed_kind, r.side, r.amount_ml, r.duration_min,
       r.diaper_kind, r.stool_color, r.stool_texture, r.memo,
       r.formula_product_id, fp.name as formula_name, r.formula_cost_won, r.weight_g,
+      r.supplement_id, sp.name as supplement_name, sp.unit as supplement_unit, r.dose::float8 as dose,
       u.name as created_by_name
     from records r
     join babies b on b.id = r.baby_id
     left join formula_products fp on fp.id = r.formula_product_id
+    left join supplements sp on sp.id = r.supplement_id
     left join users u on u.id = r.created_by`;
 }
 
@@ -247,7 +254,11 @@ export async function addRecord(
   ctx: FamilyContext,
   user: User,
   baby: Baby,
-  input: ({ type: "feeding" } & FeedingInput) | ({ type: "diaper" } & DiaperInput) | ({ type: "weight" } & WeightInput),
+  input:
+    | ({ type: "feeding" } & FeedingInput)
+    | ({ type: "diaper" } & DiaperInput)
+    | ({ type: "weight" } & WeightInput)
+    | ({ type: "supplement" } & SupplementGiven),
   at?: string,
   memo?: string,
 ): Promise<RecordRow> {
@@ -255,6 +266,7 @@ export async function addRecord(
   const f = input.type === "feeding" ? input : null;
   const d = input.type === "diaper" ? input : null;
   const w = input.type === "weight" ? input : null;
+  const s = input.type === "supplement" ? input : null;
   if (f && f.feed_kind !== "breast" && f.side) f.side = undefined;
   if (f && f.feed_kind !== "formula") f.formula_product_id = undefined;
   if (d && d.diaper_kind === "wet") {
@@ -263,12 +275,12 @@ export async function addRecord(
   }
   const [row] = await sql<{ id: string }[]>`
     insert into records (family_id, baby_id, type, at, feed_kind, side, amount_ml, duration_min, formula_product_id,
-                         diaper_kind, stool_color, stool_texture, weight_g, memo, created_by)
+                         diaper_kind, stool_color, stool_texture, weight_g, supplement_id, dose, memo, created_by)
     values (${ctx.familyId}, ${baby.id}, ${input.type}, ${t},
             ${f?.feed_kind ?? null}, ${f?.side ?? null}, ${f?.amount_ml ?? null}, ${f?.duration_min ?? null},
             ${f?.formula_product_id ?? null},
             ${d?.diaper_kind ?? null}, ${d?.stool_color ?? null}, ${d?.stool_texture ?? null},
-            ${w?.weight_g ?? null}, ${memo?.trim() || null}, ${user.id})
+            ${w?.weight_g ?? null}, ${s?.supplement_id ?? null}, ${s?.dose ?? null}, ${memo?.trim() || null}, ${user.id})
     returning id`;
   await priceRecord(row!.id);
   return getRecord(ctx, row!.id);
@@ -310,6 +322,8 @@ export interface RecordPatch {
   stool_color?: DiaperInput["stool_color"] | null;
   stool_texture?: DiaperInput["stool_texture"] | null;
   weight_g?: number;
+  supplement_id?: string;
+  dose?: number;
   memo?: string | null;
 }
 
@@ -323,6 +337,7 @@ export async function updateRecord(ctx: FamilyContext, id: string, patch: Record
     feeding: ["feed_kind", "side", "amount_ml", "duration_min", "formula_product_id"],
     diaper: ["diaper_kind", "stool_color", "stool_texture"],
     weight: ["weight_g"],
+    supplement: ["supplement_id", "dose"],
   } as const;
   for (const k of keys[current.type]) {
     if (patch[k] !== undefined) set[k] = patch[k];

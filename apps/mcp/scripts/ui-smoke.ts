@@ -267,6 +267,34 @@ try {
   await shot(nutrition.page, "15-nutrition");
   await nutrition.page.close();
 
+  // supplements: one tap logs the usual dose, the time opens the record, the report counts days
+  await (await tool("manage_supplements", { action: "add", name: "비타민D", unit: "방울", serving: 2, nutrients: { vitamin_d_ug: 10 } })).page.close();
+  await (await tool("manage_supplements", { action: "add", name: "유산균", unit: "포", nutrients: { probiotics_cfu: 10 } })).page.close();
+  const sup = await open("light");
+  await sup.app.click(".supplements button:has-text('먹임') >> nth=0");
+  await sup.app.waitForSelector(".supplements button[aria-label^='비타민D'][aria-label$='기록 수정']");
+  await sup.app.waitForSelector("button.row:has-text('비타민D · 2방울')");
+  check(true, "one tap logs a supplement");
+  await shot(sup.page, "16-supplements");
+  await sup.app.click(".supplements button[aria-label$='기록 수정']");
+  await sup.app.waitForSelector("input[aria-label='먹인 양']");
+  await sup.app.click("button[aria-label='줄이기']");
+  await sup.app.click("button:has-text('저장')");
+  await sup.app.waitForSelector("button.row:has-text('비타민D · 1방울')");
+  check(true, "a supplement's dose can be fixed");
+  await sup.app.click("button[aria-label='이전 날']");
+  await sup.app.click(".supplements:has-text('이 날 영양제') button:has-text('먹임') >> nth=0");
+  await sup.app.waitForSelector("input[aria-label='먹인 양']");
+  check((await sup.app.locator("input[type=time]").count()) === 1, "an earlier day asks for the time");
+  await sup.app.click("button:has-text('저장')");
+  await sup.app.waitForSelector("button.row:has-text('비타민D · 2방울')");
+  await sup.page.close();
+  const supReport = await tool("get_records", { type: "supplement", days: 7 });
+  await supReport.app.waitForSelector(".supplement-report:has-text('7일 중 2일')");
+  check(await fits(supReport.app), "the supplement report has no horizontal overflow");
+  await shot(supReport.page, "17-supplement-report");
+  await supReport.page.close();
+
   await app.click("button:has-text('가족')");
   const small = await app.$$eval("button", (els) =>
     els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),

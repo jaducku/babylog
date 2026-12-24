@@ -292,6 +292,29 @@ const migrations: string[] = [
   `
   alter table formula_catalog add column nutrients jsonb check (jsonb_typeof(nutrients) = 'object');
   `,
+  // 13: supplements (vitamin D drops, probiotics, ...). A family's product with what its label says
+  // one serving holds; each time given is a record with the dose in the product's unit.
+  // User data: no operator grants.
+  `
+  create table supplements (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    name text not null,
+    unit text not null default '회',
+    serving numeric(7,2) not null default 1 check (serving > 0),
+    nutrients jsonb not null default '{}' check (jsonb_typeof(nutrients) = 'object'),
+    memo text,
+    archived boolean not null default false,
+    created_by uuid references users(id) on delete set null,
+    created_at timestamptz not null default now()
+  );
+  create unique index supplements_family_name on supplements (family_id, lower(name)) where not archived;
+  alter table records drop constraint records_type_check;
+  alter table records add constraint records_type_check check (type in ('feeding', 'diaper', 'weight', 'supplement'));
+  alter table records add column supplement_id uuid references supplements(id) on delete set null;
+  alter table records add column dose numeric(7,2) check (dose > 0);
+  alter table records add constraint records_supplement_has_dose check (type <> 'supplement' or dose is not null);
+  `,
 ];
 
 /**

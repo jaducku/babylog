@@ -25,6 +25,9 @@ export function recordText(r: RecordRow): string {
     return p.join(" · ");
   }
   if (r.type === "weight") return r.weight_g != null ? kg(r.weight_g) : "몸무게";
+  if (r.type === "supplement") {
+    return [r.supplement_name ?? "영양제", ...(r.dose != null ? [`${r.dose}${r.supplement_unit ?? ""}`] : [])].join(" · ");
+  }
   const p: string[] = [DIAPER_TEXT[r.diaper_kind ?? "wet"]];
   if (r.stool_color) p.push(COLORS[r.stool_color as keyof typeof COLORS]?.[0] ?? r.stool_color);
   if (r.stool_texture) p.push(TEXTURES[r.stool_texture as keyof typeof TEXTURES] ?? r.stool_texture);

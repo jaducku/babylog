@@ -1,7 +1,7 @@
 export type FeedKind = "breast" | "formula" | "pumped";
 export type Side = "left" | "right" | "both";
 export type DiaperKind = "wet" | "dirty" | "both";
-export type RecordType = "feeding" | "diaper" | "weight";
+export type RecordType = "feeding" | "diaper" | "weight" | "supplement";
 
 /** Last record of each type. */
 export interface LastRecords {
@@ -32,6 +32,10 @@ export interface RecordRow {
   formula_name: string | null;
   formula_cost_won: number | null;
   weight_g: number | null;
+  supplement_id: string | null;
+  supplement_name: string | null;
+  supplement_unit: string | null;
+  dose: number | null;
   created_by_name: string | null;
 }
 
@@ -48,16 +52,17 @@ export interface Summary {
   weight_g: number | null;
 }
 
-/** A day's intake from formula (packages/core/src/nutrition.ts). */
+/** A day's intake from formula and supplements (packages/core/src/nutrition.ts). */
 export interface DayNutrition {
   date: string;
   ml: number;
-  kcal: number;
+  kcal: number | null;
+  supplements: string[];
   kcal_per_kg: number | null;
   energy: { carb: number; protein: number; fat: number } | null;
   reference: string | null;
-  checks: { key: string; name: string; amount: string; reference: string; percent: number; over: string | null }[];
-  others: { key: string; name: string; amount: string }[];
+  checks: { key: string; name: string; amount: string; source: string | null; reference: string; percent: number; over: string | null }[];
+  others: { key: string; name: string; amount: string; source: string | null }[];
   left_out: string[];
 }
 
@@ -78,13 +83,22 @@ export type Dashboard =
       records: RecordRow[];
       nutrition?: DayNutrition | null;
       formula: { products: FormulaProduct[]; alerts: FormulaAlert[] };
+      supplements?: Supplement[];
       /** National doses to see to now (past their window or in it). */
       vaccines?: PlanItem[];
     };
 
 export type Ready = Extract<Dashboard, { family: object }>;
 
-/** get_records result: the feeding / diaper / weight report screen. */
+/** A supplement the family gives; a usual dose is `serving` of its unit. */
+export interface Supplement {
+  id: string;
+  name: string;
+  unit: string;
+  serving: number;
+}
+
+/** get_records result: the feeding / diaper / weight / supplement report screen. */
 export interface RecordsView {
   view: "records";
   type: RecordType | null;
@@ -95,7 +109,7 @@ export interface RecordsView {
   baby: { id: string; name: string } | null;
   babies: { id: string; name: string }[];
   summary: Summary[];
-  /** Days with formula that has label values. */
+  /** Days with formula or supplements that have label values. */
   nutrition?: DayNutrition[];
   records: RecordRow[];
   last: LastRecords | null;

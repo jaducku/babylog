@@ -262,4 +262,45 @@ assert(n.left_out.some((x) => x.startsWith("영양정보 없는 분유")), "form
 assert(text(fedDay).includes("136kcal"), "get_records tells the model the energy");
 const home = await call("show_baby_log", {});
 assert((home.structuredContent as unknown as { nutrition: Nutrition }).nutrition.kcal === 136, "the home screen has the day's energy");
+
+// supplements: registered with label values, logged by dose, added to the day's nutrition
+assert((await call("manage_supplements", { action: "log" })).isError, "logging needs a registered supplement");
+const iu = await call("manage_supplements", { action: "add", name: "비타민D", unit: "방울", serving: 2, nutrients: { vitamin_d_ug: 400 } });
+assert(iu.isError && text(iu).includes("단위"), "vitamin D typed in IU is refused");
+await call("manage_supplements", { action: "add", name: "비타민D", unit: "방울", serving: 2, nutrients: { vitamin_d_ug: 10 } });
+assert(text(await call("manage_supplements", { action: "add", name: "비타민d" })).includes("이미 등록"), "the same name twice is refused");
+const drop = await call("manage_supplements", { action: "log" });
+type SupRec = { record: { id: string; dose: number; supplement_name: string }; times: number };
+assert(text(drop).includes("비타민D · 2방울"), "the only supplement is logged at its usual dose");
+await call("manage_supplements", { action: "add", name: "유산균", unit: "포", nutrients: { probiotics_cfu: 10, zinc_mg: 1 } });
+assert((await call("manage_supplements", { action: "log" })).isError, "with two registered the name is needed");
+await call("manage_supplements", { action: "log", supplement: "유산균" });
+await call("manage_supplements", { action: "add", name: "이름만" });
+await call("manage_supplements", { action: "log", supplement: "이름만" });
+type SupDay = { kcal: number | null; supplements: string[]; left_out: string[]; checks: { key: string; amount: string; source: string | null }[]; others: { key: string; amount: string; source: string | null }[] };
+const supDay = async () => (await call("get_records", { type: "supplement" })).structuredContent as unknown as { records: { type: string }[]; nutrition: SupDay[] };
+let sd = await supDay();
+const amountOf = (d: SupDay, key: string) => [...d.checks, ...d.others].find((x) => x.key === key);
+assert(sd.records.length === 3 && sd.records.every((r) => r.type === "supplement"), "type=supplement lists supplements only");
+assert(sd.nutrition[0]!.kcal === 136 && amountOf(sd.nutrition[0]!, "vitamin_d_ug")!.amount === "13µg", "vitamin D adds formula (3µg) and drops (10µg)");
+assert(amountOf(sd.nutrition[0]!, "probiotics_cfu")!.amount === "10억 CFU", "probiotics are counted");
+assert(sd.nutrition[0]!.left_out.some((x) => x.includes("이름만")), "a supplement without label values is named as left out");
+const again = await call("manage_supplements", { action: "log", supplement: "비타민" });
+assert((again.structuredContent as unknown as SupRec).times === 2 && text(again).includes("중복"), "a second dose the same day is pointed out");
+const againId = (again.structuredContent as unknown as SupRec).record.id;
+await call("edit_record", { id: againId, dose: 1 });
+sd = await supDay();
+assert(amountOf(sd.nutrition[0]!, "vitamin_d_ug")!.amount === "18µg", "half a serving counts half");
+assert((await call("edit_record", { id: againId, kind: "wet" })).isError && (await call("edit_record", { id: againId, amount_ml: 10 })).isError, "a supplement record takes no other fields");
+await call("edit_record", { id: againId, delete: true });
+await call("manage_supplements", { action: "remove", supplement: "이름만" });
+const homeSup = (await call("show_baby_log", {})).structuredContent as unknown as { supplements: { name: string }[]; summary: { supplements: Record<string, number> } };
+assert(homeSup.supplements.map((s) => s.name).join() === "비타민D,유산균", "the home screen lists supplements in use");
+assert(homeSup.summary.supplements["이름만"] === 1, "a removed supplement keeps its records");
+// a day with supplements only
+const past = await call("manage_supplements", { action: "log", supplement: "비타민D", at: "2026-01-15T09:00" });
+assert(!past.isError, "an earlier dose can be logged");
+const only = ((await call("get_records", { date: "2026-01-15" })).structuredContent as unknown as { nutrition: SupDay[] }).nutrition[0]!;
+assert(only.kcal === null && amountOf(only, "vitamin_d_ug")!.source === "영양제만", "a day without formula still counts supplements");
+await call("edit_record", { id: (past.structuredContent as unknown as SupRec).record.id, delete: true });
 await mcp.close();

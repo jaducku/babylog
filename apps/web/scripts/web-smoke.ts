@@ -104,6 +104,8 @@ check(/month=/.test(page.url()), "browser back returns to the previous month");
 await page.goto(`${BASE}/app`);
 check(body.includes("140ml"), "report reflects the edited amount");
 check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
+check(/분유 3µg \+ 영양제 10µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
+check(((await page.textContent("[data-cal-day]")) ?? "").includes("유산균"), "the day lists supplements");
 check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0, "report draws today's track with feeding marks");
 check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
@@ -186,6 +188,7 @@ const csv = await page.request.get(`${BASE}/app/export.csv`);
 const csvText = await csv.text();
 check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
 check(csvText.includes("몸무게,") && csvText.includes(",4.25,"), "CSV export has the weights");
+check(csvText.includes("비타민D,2방울"), "CSV export has the supplements");
 const anon = await (await fetch(`${BASE}/app/export.csv`, { redirect: "manual" })).status;
 check(anon === 302, "CSV export needs a session");
 

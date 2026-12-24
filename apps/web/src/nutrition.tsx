@@ -19,16 +19,16 @@ function Meter({ percent, over }: { percent: number; over: boolean }) {
   );
 }
 
-/** The day's intake from formula: energy, where it comes from, and nutrients against the reference intakes. */
+/** The day's intake from formula and supplements: energy, where it comes from, and nutrients against the reference intakes. */
 export function NutritionPanel({ n, soFar, average }: { n: DayNutrition; soFar: boolean; average: number | null }) {
   return (
     <section aria-label="영양" className="bg-muted/50 grid grid-cols-1 gap-3 rounded-lg border p-3">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h3 className="text-muted-foreground flex w-full items-center gap-1.5 text-xs font-medium">
           <Flame className="text-brand size-4" />
-          분유 영양{soFar && " · 오늘 지금까지"}
+          영양 섭취{soFar && " · 오늘 지금까지"}
         </h3>
-        <span className="text-xl font-semibold tracking-tight tabular-nums">{n.kcal.toLocaleString("ko-KR")}kcal</span>
+        {n.kcal != null && <span className="text-xl font-semibold tracking-tight tabular-nums">{n.kcal.toLocaleString("ko-KR")}kcal</span>}
         <span className="text-muted-foreground text-xs tabular-nums">
           {[n.kcal_per_kg != null && `몸무게 1kg당 ${n.kcal_per_kg}kcal`, average != null && `지난 6일 하루 평균 ${average.toLocaleString("ko-KR")}kcal`]
             .filter(Boolean)
@@ -74,6 +74,7 @@ export function NutritionPanel({ n, soFar, average }: { n: DayNutrition; soFar: 
                 <span className={cn("ml-auto font-medium", c.over && "text-destructive")}>{c.over ? `상한 ${c.over} 넘음` : `${c.percent.toLocaleString("ko-KR")}%`}</span>
               </div>
               <Meter percent={c.percent} over={c.over != null} />
+              {c.source && <p className="text-muted-foreground text-xs tabular-nums">{c.source}</p>}
             </li>
           ))}
         </ul>
@@ -97,8 +98,8 @@ export function NutritionPanel({ n, soFar, average }: { n: DayNutrition; soFar: 
       )}
 
       <p className="text-muted-foreground text-xs leading-relaxed break-keep">
-        {n.left_out.length > 0 && `빠진 수유: ${n.left_out.join(", ")}. `}
-        제품 표시값에 수유량을 곱했습니다.
+        {n.left_out.length > 0 && `계산에서 빠짐: ${n.left_out.join(", ")}. `}
+        분유와 영양제의 제품 표시값으로 계산했습니다.
         {n.reference && ` 비교 기준은 ${REFERENCE_NAME} ${n.reference}이며, 이유식은 들어 있지 않습니다. 분유는 철을 보강해 기준보다 높게 나올 수 있습니다.`}
       </p>
     </section>

@@ -1,10 +1,10 @@
-import { ChevronLeft, ChevronRight, Droplets, Milk, UserRound, Weight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Droplets, Milk, Pill, UserRound, Weight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@babylog/ui/components/table";
 import { cn } from "@babylog/ui/utils";
-import { COLOR, DIAPER, FEED, SIDE, TEXTURE, kg, recordDetail, won } from "@babylog/core/format";
+import { COLOR, DIAPER, FEED, SIDE, TEXTURE, kg, recordDetail, supplementTimes, won } from "@babylog/core/format";
 import { emptySummary, TYPE_NAME, type DaySummary, type RecordRow } from "@babylog/core/records";
 import { StackList } from "@babylog/web-kit/lists";
 
@@ -218,6 +218,15 @@ export function DayTotals({ sum }: { sum: DaySummary }) {
           <span className="ml-auto text-base font-semibold tabular-nums">{kg(sum.weight_g)}</span>
         </div>
       )}
+      {supplementTimes(sum) && (
+        <div className="bg-muted/50 col-span-2 flex items-center gap-3 rounded-lg border px-3 py-2.5">
+          <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs font-medium">
+            <Pill className="size-4" />
+            영양제
+          </span>
+          <span className="ml-auto text-right text-sm font-semibold break-keep">{supplementTimes(sum)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -258,6 +267,9 @@ export function recordParts(r: RecordRow): { label: string; figure?: string; fac
     return { label: FEED[r.feed_kind ?? ""] ?? "수유", figure, facts };
   }
   if (r.type === "weight") return { label: "몸무게", figure: r.weight_g != null ? kg(r.weight_g) : undefined, facts: [] };
+  if (r.type === "supplement") {
+    return { label: r.supplement_name ?? "영양제", figure: r.dose != null ? `${r.dose}${r.supplement_unit ?? ""}` : undefined, facts: [] };
+  }
   const facts: string[] = [];
   if (r.stool_color) facts.push(COLOR[r.stool_color] ?? r.stool_color);
   if (r.stool_texture) facts.push(TEXTURE[r.stool_texture] ?? r.stool_texture);
@@ -269,6 +281,13 @@ function TypeIcon({ r, className }: { r: RecordRow; className?: string }) {
     return (
       <span className={cn("bg-chart-3/10 text-chart-3 flex size-8 shrink-0 items-center justify-center rounded-full", className)}>
         <Weight className="size-4" />
+      </span>
+    );
+  }
+  if (r.type === "supplement") {
+    return (
+      <span className={cn("bg-muted text-foreground/70 flex size-8 shrink-0 items-center justify-center rounded-full", className)}>
+        <Pill className="size-4" />
       </span>
     );
   }
@@ -335,7 +354,7 @@ export function DayRecords({ records, showAuthor }: { records: RecordRow[]; show
               <TableCell className="font-medium tabular-nums">{r.local_time}</TableCell>
               <TableCell>
                 <Badge variant="secondary" className="gap-1">
-                  {r.type === "feeding" ? <Milk className="text-brand" /> : r.type === "weight" ? <Weight className="text-chart-3" /> : <Droplets className="text-chart-2" />}
+                  {r.type === "feeding" ? <Milk className="text-brand" /> : r.type === "weight" ? <Weight className="text-chart-3" /> : r.type === "supplement" ? <Pill /> : <Droplets className="text-chart-2" />}
                   {TYPE_NAME[r.type]}
                 </Badge>
               </TableCell>

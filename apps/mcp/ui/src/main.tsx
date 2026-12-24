@@ -1,12 +1,14 @@
 import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import {
   AlertCircle,
+  Check,
   ChevronLeft,
   ChevronRight,
   Droplets,
   Milk,
   Minus,
   Package,
+  Pill,
   Plus,
   Syringe,
   Trash2,
@@ -33,7 +35,7 @@ import { FormulaScreen } from "./formula";
 import { VaccinesScreen } from "./vaccines";
 import { BusyBar, Collapse, EASE_OUT, SegmentPill, SOFT, SPRING, SwapText, listItem, useGroupId } from "./motion";
 import { Report, type ReportArgs } from "./report";
-import type { CatalogItem, Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, RecordType, Side, VaccinesView } from "./types";
+import type { CatalogItem, Dashboard, DiaperKind, FeedKind, FormulaProduct, FormulaView, Ready, RecordRow, RecordsView, RecordType, Side, Supplement, VaccinesView } from "./types";
 import "./index.css";
 import markUrl from "./mark.png";
 
@@ -59,6 +61,7 @@ async function call(name: string, args: Record<string, unknown>): Promise<Record
     name === "get_dashboard" ||
     name === "get_records" ||
     (name === "manage_formula" && (args.action === "list" || args.action === "catalog")) ||
+    (name === "manage_supplements" && (args.action ?? "list") === "list") ||
     (name === "manage_vaccines" && (args.action ?? "schedule") === "schedule");
   if (!readOnly && text) noteAction(text);
   return (res.structuredContent ?? {}) as Record<string, unknown>;
@@ -436,13 +439,13 @@ function Setup({ name, run }: { name: string | null; run: Run }) {
 
 // ------------------------------------------------------------------ home
 
-type Sheet = { mode: RecordType; edit?: RecordRow } | null;
+type Sheet = { mode: RecordType; edit?: RecordRow; supplement?: Supplement } | null;
 
-const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게" };
-const LOG_TOOL: Record<RecordType, string> = { feeding: "log_feeding", diaper: "log_diaper", weight: "log_weight" };
-const TYPE_ICON: Record<RecordType, ReactNode> = { feeding: <Milk />, diaper: <Droplets />, weight: <Weight /> };
+const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게", supplement: "영양제" };
+const LOG_TOOL: Record<RecordType, string> = { feeding: "log_feeding", diaper: "log_diaper", weight: "log_weight", supplement: "manage_supplements" };
+const TYPE_ICON: Record<RecordType, ReactNode> = { feeding: <Milk />, diaper: <Droplets />, weight: <Weight />, supplement: <Pill /> };
 
-function summaryParts(s: Ready["summary"], kcal?: number): string[] {
+function summaryParts(s: Ready["summary"], kcal?: number | null): string[] {
   const ml = s.formula_ml + s.pumped_ml;
   return [
     `수유 ${s.feedings}회`,
@@ -615,7 +618,7 @@ function Home({
       <AnimatePresence mode="popLayout" initial={false}>
         {sheet ? (
           <m.div
-            key={`form-${sheet.edit?.id ?? sheet.mode}`}
+            key={`form-${sheet.edit?.id ?? sheet.supplement?.id ?? sheet.mode}`}
             layout="position"
             initial={{ opacity: 0, y: 16, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -624,7 +627,8 @@ function Home({
           >
             <RecordForm
               sheet={sheet}
-              last={last[sheet.mode]}
+              last={sheet.mode === "supplement" ? null : last[sheet.mode]}
+              supplements={data.supplements ?? []}
               tz={tz}
               date={date}
               today={today}
@@ -683,6 +687,21 @@ function Home({
         )}
       </AnimatePresence>
 
+      {!sheet && !!data.supplements?.length && (
+        <SupplementCard
+          list={data.supplements}
+          records={records}
+          title={date === today ? "오늘 영양제" : "이 날 영양제"}
+          onGive={(s) =>
+            // An earlier day needs its time asked; today it is now.
+            date === today
+              ? run(() => call("manage_supplements", { action: "log", supplement: s.id, baby: baby.id }))
+              : setSheet({ mode: "supplement", supplement: s })
+          }
+          onOpen={(r) => setSheet({ mode: "supplement", edit: r })}
+        />
+      )}
+
       <MCard layout="position" className="gap-0 overflow-hidden py-0">
         <div className="flex items-center justify-between px-2 pt-2">
           <TapButton variant="ghost" size="icon-lg" onClick={() => reload({ date: shiftDate(date, -1) })} aria-label="이전 날">
@@ -731,6 +750,57 @@ function Home({
         </AnimatePresence>
       </MCard>
     </>
+  );
+}
+
+/** The day's supplements: which were given and when, and a button that logs the usual dose. */
+function SupplementCard({ list, records, title, onGive, onOpen }: {
+  list: Supplement[];
+  records: RecordRow[];
+  title: string;
+  onGive: (s: Supplement) => void;
+  onOpen: (r: RecordRow) => void;
+}) {
+  return (
+    <MCard layout="position" className="supplements gap-0 overflow-hidden py-0">
+      <h2 className="text-muted-foreground flex items-center gap-1.5 px-4 pt-3 pb-1 text-xs font-medium [&_svg]:size-3.5">
+        <Pill />
+        {title}
+      </h2>
+      <ul className="divide-y">
+        {list.map((s) => {
+          const given = records.filter((r) => r.supplement_id === s.id); // newest first
+          const label = `${s.name} ${s.serving}${s.unit}`;
+          return (
+            <li key={s.id} className="flex min-h-14 items-center gap-2 py-1 pr-2 pl-4">
+              <span className="grid min-w-0 flex-1">
+                <span className="truncate text-[15px]">{s.name}</span>
+                <span className="text-muted-foreground text-xs">
+                  1회 {s.serving}
+                  {s.unit}
+                </span>
+              </span>
+              {given.length > 0 ? (
+                <>
+                  <TapButton variant="ghost" className="h-11 gap-1.5 px-3 tabular-nums" onClick={() => onOpen(given[0]!)} aria-label={`${s.name} ${given[0]!.local_time} 기록 수정`}>
+                    <Check className="text-primary" />
+                    {given[0]!.local_time}
+                    {given.length > 1 && ` 외 ${given.length - 1}회`}
+                  </TapButton>
+                  <TapButton variant="ghost" size="icon-lg" className="size-11" onClick={() => onGive(s)} aria-label={`${label} 더 먹임`}>
+                    <Plus />
+                  </TapButton>
+                </>
+              ) : (
+                <TapButton variant="outline" className="h-11 px-4" onClick={() => onGive(s)} aria-label={`${label} 먹임`}>
+                  먹임
+                </TapButton>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </MCard>
   );
 }
 
@@ -911,7 +981,7 @@ function Segmented<T extends string>({
   );
 }
 
-function Stepper({ value, step, unit, onChange }: { value: number; step: number; unit: string; onChange: (v: number) => void }) {
+function Stepper({ value, step, unit, label, onChange }: { value: number; step: number; unit: string; label: string; onChange: (v: number) => void }) {
   // Bumps the number up or down when a +/- button changes it (typing does not move it).
   const [bump, setBump] = useState({ n: 0, dir: 0 });
   const change = (v: number) => {
@@ -930,11 +1000,11 @@ function Stepper({ value, step, unit, onChange }: { value: number; step: number;
           animate={{ y: 0, opacity: 1, scale: 1 }}
           transition={SPRING}
           type="number"
-          inputMode="numeric"
+          inputMode="decimal"
           value={value}
           onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
           className="w-24 bg-transparent text-right text-4xl font-semibold tracking-tight tabular-nums outline-none"
-          aria-label={unit === "ml" ? "양 (ml)" : "시간 (분)"}
+          aria-label={label}
         />
         <span className="text-muted-foreground text-base">{unit}</span>
       </label>
@@ -1007,6 +1077,7 @@ function RecordForm(props: {
   date: string;
   today: string;
   products: FormulaProduct[];
+  supplements: Supplement[];
   openFormula: () => void;
   onCancel: () => void;
   onSave: (args: Record<string, unknown>) => void;
@@ -1036,6 +1107,9 @@ function RecordForm(props: {
   const weightOk = weight.trim() !== "" && Number.isFinite(weightKg) && weightKg >= 0.3 && weightKg <= 30;
   const [color, setColor] = useState<string | null>(e?.stool_color ?? null);
   const [texture, setTexture] = useState<string | null>(e?.stool_texture ?? null);
+  const supplementId = e?.supplement_id ?? sheet.supplement?.id ?? null;
+  const supplement = props.supplements.find((s) => s.id === supplementId);
+  const [dose, setDose] = useState(e?.dose ?? sheet.supplement?.serving ?? 1);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const recordDate = e?.local_date ?? (date === today ? null : date);
 
@@ -1056,6 +1130,8 @@ function RecordForm(props: {
     } else if (sheet.mode === "weight") {
       if (!weightOk) return;
       props.onSave({ ...base, weight_kg: Math.round(weightKg * 1000) / 1000 });
+    } else if (sheet.mode === "supplement") {
+      if (dose > 0) props.onSave({ ...base, dose, ...(e ? {} : { action: "log", supplement: supplementId }) });
     } else {
       const stool = diaperKind !== "wet";
       props.onSave({ ...base, kind: diaperKind, stool_color: stool ? color : clear, stool_texture: stool ? texture : clear });
@@ -1066,7 +1142,7 @@ function RecordForm(props: {
     <Card className="gap-5">
       <CardHeader>
         <CardTitle className="text-lg">
-          {TYPE_NAME[sheet.mode]} {e ? "수정" : "기록"}
+          {sheet.mode === "supplement" ? (e?.supplement_name ?? supplement?.name ?? TYPE_NAME.supplement) : TYPE_NAME[sheet.mode]} {e ? "수정" : "기록"}
         </CardTitle>
         <CardAction>
           <Button variant="ghost" size="icon-lg" className="-mt-2 -mr-3" onClick={props.onCancel} aria-label="닫기">
@@ -1117,15 +1193,17 @@ function RecordForm(props: {
                 exit={{ opacity: 0, x: -16, transition: { duration: 0.12 } }}
               >
                 {feedKind === "breast" ? (
-                  <Stepper value={minutes} step={5} unit="분" onChange={setMinutes} />
+                  <Stepper value={minutes} step={5} unit="분" label="시간 (분)" onChange={setMinutes} />
                 ) : (
-                  <Stepper value={ml} step={10} unit="ml" onChange={setMl} />
+                  <Stepper value={ml} step={10} unit="ml" label="양 (ml)" onChange={setMl} />
                 )}
               </m.div>
             </AnimatePresence>
           </>
         ) : sheet.mode === "weight" ? (
           <WeightField value={weight} onChange={setWeight} prevG={e ? null : (prev?.weight_g ?? null)} valid={weightOk} />
+        ) : sheet.mode === "supplement" ? (
+          <Stepper value={dose} step={Math.min(1, supplement?.serving ?? 1)} unit={e?.supplement_unit ?? supplement?.unit ?? ""} label="먹인 양" onChange={(v) => setDose(Math.round(v * 100) / 100)} />
         ) : (
           <>
             <Segmented label="기저귀" value={diaperKind} options={DIAPER} onChange={(v) => v && setDiaperKind(v)} />
@@ -1185,7 +1263,7 @@ function RecordForm(props: {
             <SwapText text={confirmDelete ? "정말 삭제" : "삭제"} />
           </TapButton>
         )}
-        <TapButton type="button" size="xl" className="flex-1" onClick={save} disabled={sheet.mode === "weight" && !weightOk}>
+        <TapButton type="button" size="xl" className="flex-1" onClick={save} disabled={(sheet.mode === "weight" && !weightOk) || (sheet.mode === "supplement" && !(dose > 0))}>
           저장
         </TapButton>
       </CardFooter>
