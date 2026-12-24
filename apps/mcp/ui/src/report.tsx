@@ -330,103 +330,58 @@ function FeedingSection({ v, days }: { v: RecordsView; days: Day[] }) {
   );
 }
 
-const SHARES = [
-  { key: "carb", name: "탄수화물", fill: "fill-chart-1" },
-  { key: "protein", name: "단백질", fill: "fill-chart-2" },
-  { key: "fat", name: "지방", fill: "fill-chart-3" },
-] as const;
-
-/** Formula nutrition: one day against the reference intakes, or energy per day over a period. */
-function NutritionSection({ v, days, list }: { v: RecordsView; days: Day[]; list: DayNutrition[] }) {
-  // Days with supplements only have no energy to average.
-  const fed = list.filter((n) => n.kcal != null);
-  const kcal = new Map(fed.map((n) => [n.date, n.kcal!]));
+/** Intake from formula and supplements, in numbers: a day's totals, or the daily average over a period. */
+function NutritionSection({ v, list }: { v: RecordsView; list: DayNutrition[] }) {
   const n = v.days === 1 ? list[0]! : null;
-  const total = fed.reduce((a, x) => a + x.kcal!, 0);
+  const fed = list.filter((x) => x.kcal != null); // days with supplements only have no energy to average
   if (!n && fed.length === 0) return null;
+  const average = fed.length ? Math.round(fed.reduce((a, x) => a + x.kcal!, 0) / fed.length) : null;
+  const macros = n
+    ? n.macros
+    : fed[0]!.macros.map((x) => {
+        const days = fed.flatMap((d) => d.macros.find((y) => y.key === x.key) ?? []);
+        return { ...x, amount: `${Math.round(days.reduce((a, y) => a + y.grams, 0) / days.length).toLocaleString("ko-KR")}g` };
+      });
   return (
-    <Card className="nutrition gap-4">
+    <Card className="nutrition gap-3">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg [&_svg]:size-4">
           <Flame />
           영양 섭취
+          {average != null && (
+            <span className="ml-auto tabular-nums">
+              {!n && <span className="text-muted-foreground text-sm font-normal">하루 평균 </span>}
+              {average.toLocaleString("ko-KR")}kcal
+            </span>
+          )}
         </CardTitle>
-        <CardDescription className="break-keep">분유와 영양제의 제품 표시값으로 계산했어요. 모유와 이유식은 빠져 있어요.</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4">
-        {fed.length > 0 && (
-          <div className="grid grid-cols-2 gap-2">
-            <Tile label={n ? "열량" : "하루 평균 열량"} value={Math.round(total / fed.length)} unit="kcal" hint={n ? undefined : `분유 먹은 ${fed.length}일`} />
-            {n?.kcal_per_kg != null && <Tile label="몸무게 1kg당" value={n.kcal_per_kg} unit="kcal" />}
-          </div>
-        )}
-        {!n && <DayChart days={days} unit="kcal" today={v.today} series={[{ label: "열량", fill: "fill-chart-1", value: (d) => kcal.get(d.date) ?? 0 }]} />}
-        {n?.energy && (
-          <div className="grid gap-1.5">
-            <svg role="img" aria-label={`열량 비율: ${SHARES.map((s) => `${s.name} ${n.energy![s.key]}%`).join(", ")}`} className="block h-2.5 w-full">
-              {SHARES.map((s, i) => (
-                <rect
-                  key={s.key}
-                  x={`${SHARES.slice(0, i).reduce((x, p) => x + n.energy![p.key], 0)}%`}
-                  width={`${n.energy![s.key]}%`}
-                  height="100%"
-                  className={cn(s.fill, "stroke-background stroke-1")}
-                />
-              ))}
-            </svg>
-            <div className="text-muted-foreground flex flex-wrap gap-x-3 text-xs tabular-nums">
-              {SHARES.map((s) => (
-                <span key={s.key} className="inline-flex items-center gap-1">
-                  <svg className="size-2" aria-hidden="true">
-                    <rect width="100%" height="100%" rx="2" className={s.fill} />
-                  </svg>
-                  {s.name} {n.energy![s.key]}%
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-        {n && n.checks.length > 0 && (
-          <ul className="grid gap-2.5">
-            {n.checks.map((c) => (
-              <li key={c.key} className="grid gap-1">
-                <div className="flex items-baseline gap-2 text-sm tabular-nums">
-                  <span>{c.name}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {c.amount} / {c.reference}
-                  </span>
-                  <span className={cn("ml-auto font-medium", c.over && "text-destructive")}>
-                    {c.over ? `상한 ${c.over} 넘음` : `${c.percent.toLocaleString("ko-KR")}%`}
-                  </span>
+      {(n || macros.length > 0) && (
+        <CardContent className="grid gap-3">
+          {macros.length > 0 && (
+            <dl className="grid grid-cols-3 gap-2 tabular-nums">
+              {macros.map((x) => (
+                <div key={x.key}>
+                  <dt className="text-muted-foreground text-xs">{x.name}</dt>
+                  <dd className="text-lg font-semibold">{x.amount}</dd>
                 </div>
-                <svg aria-hidden="true" className="block h-1.5 w-full">
-                  <rect width="100%" height="100%" rx="3" className="fill-muted" />
-                  <rect width={`${Math.min(100, c.percent)}%`} height="100%" rx="3" className={c.over ? "fill-destructive" : "fill-foreground/60"} />
-                </svg>
-                {c.source && <p className="text-muted-foreground text-xs tabular-nums">{c.source}</p>}
-              </li>
-            ))}
-          </ul>
-        )}
-        {/* Nutrients without a reference: only what supplements gave (the web report lists the rest). */}
-        {n && n.others.some((o) => o.source) && (
-          <dl className="grid gap-1.5 text-sm tabular-nums">
-            {n.others.filter((o) => o.source).map((o) => (
-              <div key={o.key} className="flex flex-wrap items-baseline justify-between gap-x-2">
-                <dt>{o.name}</dt>
-                <dd className="font-medium">{o.amount}</dd>
-                <dd className="text-muted-foreground w-full text-xs">{o.source}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {n && (n.reference || n.left_out.length > 0) && (
-          <p className="text-muted-foreground text-xs leading-relaxed break-keep">
-            {n.left_out.length > 0 && `계산에서 빠짐: ${n.left_out.join(", ")}. `}
-            {n.reference && `비교 기준은 2025 한국인 영양소 섭취기준 ${n.reference}이에요. 분유는 철을 보강해 기준보다 높게 나올 수 있어요.`}
-          </p>
-        )}
-      </CardContent>
+              ))}
+            </dl>
+          )}
+          {n && n.main.length > 0 && (
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 border-t pt-3 text-sm tabular-nums">
+              {n.main.map((x) => (
+                <div key={x.key} className="flex flex-wrap justify-between gap-x-2">
+                  <dt className="text-muted-foreground">{x.name}</dt>
+                  <dd className={cn("font-medium", x.over && "text-destructive")}>{x.amount}</dd>
+                  {x.over && <dd className="text-destructive w-full text-right text-xs">하루 상한 {x.over} 넘음</dd>}
+                </div>
+              ))}
+            </dl>
+          )}
+          {n && n.left_out.length > 0 && <p className="text-muted-foreground text-xs leading-relaxed break-keep">계산에서 빠짐: {n.left_out.join(", ")}</p>}
+        </CardContent>
+      )}
     </Card>
   );
 }
@@ -815,7 +770,7 @@ export function Report({
 
       {(!v.type || v.type === "feeding") && <FeedingSection key={`f-${v.from}-${v.days}`} v={v} days={days} />}
       {(v.type === "supplement" || days.some((d) => d.supplements.size > 0)) && <SupplementSection days={days} today={v.today} />}
-      {!!v.nutrition?.length && (v.type !== "supplement" || v.days === 1) && <NutritionSection key={`n-${v.from}-${v.days}`} v={v} days={days} list={v.nutrition} />}
+      {!!v.nutrition?.length && (v.type !== "supplement" || v.days === 1) && <NutritionSection key={`n-${v.from}-${v.days}`} v={v} list={v.nutrition} />}
       {(!v.type || v.type === "diaper") && <DiaperSection v={v} days={days} />}
       {(v.type === "weight" || weights.length > 0) && <WeightSection key={`w-${v.from}-${v.days}`} v={v} weights={weights} />}
 

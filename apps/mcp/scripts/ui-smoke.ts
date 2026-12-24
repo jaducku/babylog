@@ -261,10 +261,14 @@ try {
   await added.page.close();
   await (await tool("log_feeding", { kind: "formula", amount_ml: 200, formula: "압타밀" })).page.close();
   const nutrition = await tool("get_records", { type: "feeding", days: 1 });
-  await nutrition.app.waitForSelector(".nutrition:has-text('열량 비율'), .nutrition svg[role=img]");
+  await nutrition.app.waitForSelector(".nutrition:has-text('136kcal')");
   check(/단백질/.test((await nutrition.app.textContent(".nutrition")) ?? ""), "the day's report shows nutrition from the formula");
   check(await fits(nutrition.app), "nutrition has no horizontal overflow");
   await shot(nutrition.page, "15-nutrition");
+  await nutrition.app.click("button[aria-pressed]:has-text('7일')");
+  await nutrition.app.waitForSelector(".nutrition:has-text('하루 평균 136kcal'):has-text('15g')");
+  check((await nutrition.app.locator(".nutrition svg[role=img]").count()) === 0, "a period shows daily averages in numbers, no chart");
+  await shot(nutrition.page, "15-nutrition-week");
   await nutrition.page.close();
 
   // supplements: one tap logs the usual dose, the time opens the record, the report counts days

@@ -207,6 +207,10 @@ export interface DayNutrition {
   supplements: string[];
   /** kcal per kg of body weight, by the last weighing of the 30 days before. */
   kcal_per_kg: number | null;
+  /** Carbohydrate, protein and fat of the day, as the screens show them. */
+  macros: (NutrientAmount & { grams: number })[];
+  /** The few nutrients the screens show (MAIN_KEYS), with the upper intake when the day went over it. */
+  main: (NutrientAmount & { over: string | null })[];
   /** Share of energy from carbohydrate, protein and fat (percent, adds up to 100). */
   energy: { carb: number; protein: number; fat: number } | null;
   /** Age band of the reference intakes ("0~5개월"), or null when there is none for the age. */
@@ -217,6 +221,10 @@ export interface DayNutrition {
   /** Feedings the numbers leave out: "직수 2회(15분)", "유축 120ml", "영양정보 없는 분유 80ml". */
   left_out: string[];
 }
+
+/** Shown on the screens; the rest is for questions in the chat. */
+const MACRO_KEYS = ["carb_g", "protein_g", "fat_g"];
+const MAIN_KEYS = ["calcium_mg", "iron_mg", "zinc_mg", "vitamin_d_ug", "probiotics_cfu"];
 
 const amountText = (v: number, unit: string) =>
   `${v.toLocaleString("ko-KR", { maximumFractionDigits: v < 1 ? 2 : v < 100 ? 1 : 0 })}${unit}`;
@@ -304,6 +312,12 @@ export function dayNutrition(date: string, { records, foods, supplements, birthD
     else others.push({ key: n.key, name: n.name, amount: amountText(v, n.unit), source: sourceOf(n.key, n.unit) });
   }
 
+  const all: (NutrientAmount & { over: string | null })[] = [...checks, ...others.map((o) => ({ ...o, over: null }))];
+  const pick = (keys: string[]) => keys.flatMap((k) => all.find((x) => x.key === k) ?? []);
+  const plain = (x: (typeof all)[number]) => ({ key: x.key, name: x.name, amount: x.amount, source: x.source, over: x.over });
+  // Anything over its upper intake shows too.
+  const main = pick([...MAIN_KEYS, ...all.filter((x) => x.over && !MAIN_KEYS.includes(x.key)).map((x) => x.key)]).map(plain);
+
   const count = (n: number, amount: number, unit: string) => (amount ? `${amount}${unit}` : `${n}회`);
   const left_out: string[] = [];
   if (skipped.breast) left_out.push(`직수 ${skipped.breast}회${skipped.breastMin ? `(${skipped.breastMin}분)` : ""}`);
@@ -317,6 +331,8 @@ export function dayNutrition(date: string, { records, foods, supplements, birthD
     kcal: fed.length ? Math.round(kcal) : null,
     supplements: [...new Set(given.map((g) => g.name))],
     kcal_per_kg: weighed && fed.length ? Math.round(kcal / (weighed.weight_g! / 1000)) : null,
+    macros: pick(MACRO_KEYS).map(({ key, name, amount, source }) => ({ key, name, amount, source, grams: amounts.get(key)! })),
+    main,
     energy: energyShare(amounts),
     reference: ref?.label ?? null,
     checks,
@@ -338,6 +354,7 @@ function energyShare(a: Map<string, number>): DayNutrition["energy"] {
 /** One or two lines for the model. */
 export function describeNutrition(n: DayNutrition): string {
   const parts = n.kcal != null ? [`${n.kcal}kcal${n.kcal_per_kg != null ? ` (${n.kcal_per_kg}kcal/kg)` : ""}`] : [];
+  if (n.macros.length) parts.push(n.macros.map((m) => `${m.name} ${m.amount}`).join(" "));
   if (n.energy) parts.push(`열량 비율 탄수화물 ${n.energy.carb}% 단백질 ${n.energy.protein}% 지방 ${n.energy.fat}%`);
   for (const c of n.checks) {
     if (c.key === "kcal") parts.push(`하루 기준 ${c.reference}의 ${c.percent}%`);

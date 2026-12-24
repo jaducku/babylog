@@ -59,6 +59,8 @@ export interface DayNutrition {
   kcal: number | null;
   supplements: string[];
   kcal_per_kg: number | null;
+  macros: { key: string; name: string; amount: string; grams: number }[];
+  main: { key: string; name: string; amount: string; over: string | null }[];
   energy: { carb: number; protein: number; fat: number } | null;
   reference: string | null;
   checks: { key: string; name: string; amount: string; source: string | null; reference: string; percent: number; over: string | null }[];
