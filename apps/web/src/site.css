@@ -105,3 +105,9 @@
   [data-pull] { transition: opacity 200ms; }
   [data-pull="busy"] svg { animation: none; }
 }
+
+/* ---------------------------------------------------------------- installed app */
+
+@media (display-mode: standalone) {
+  [data-install] { display: none; }
+}

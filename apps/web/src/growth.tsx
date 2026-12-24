@@ -1,7 +1,7 @@
 import { ChevronDown, Weight } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { gramsDelta, kg } from "@babylog/core/format";
-import type { RecordRow } from "@babylog/core/repo";
+import type { RecordRow } from "@babylog/core/records";
 
 /**
  * The baby's weight over time: the latest weighing, the change since the one

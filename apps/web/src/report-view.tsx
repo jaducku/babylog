@@ -1,15 +1,15 @@
-import { Download, Droplets, KeyRound, Milk, RefreshCw, Users, Weight } from "lucide-react";
+import { Download, Droplets, KeyRound, Milk, RefreshCw, Smartphone, Users, Weight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { ago, babyAge, recordDetail as detail, won } from "@babylog/core/format";
-import { shiftDate, summarize, type DaySummary, type RecordRow } from "@babylog/core/repo";
-import { LinkTabs } from "@babylog/web-kit/layout";
+import { shiftDate, summarize, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
+import { LinkTabs } from "@babylog/web-kit/lists";
 import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
 import { WeightCard } from "./growth.js";
 import { VaccineCard } from "./vaccines.js";
-import type { VaccinePlan } from "@babylog/core/vaccines";
+import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayTrack, ElapsedRing, gapText, HourAxis, usualGap } from "./rhythm.js";
 
 /**
@@ -81,12 +81,6 @@ function link(q: Record<string, string | undefined>): string {
   return s ? `/app?${s}` : "/app";
 }
 
-export interface Baby {
-  id: string;
-  name: string;
-  birth_date: string | null;
-}
-
 /** What the page's query asks for: which baby, which month and day of the calendar. */
 export function reportQuery(query: Record<string, unknown>, babies: Baby[], todayStr: string) {
   const baby = babies.find((b) => b.id === query.baby) ?? babies[0]!;
@@ -116,9 +110,13 @@ export interface ReportProps {
   last: { feeding: RecordRow | null; diaper: RecordRow | null };
   members: { name: string | null; email: string | null; role: string }[];
   email: string;
+  /** When the records were fetched from the server (ISO). */
+  syncedAt: string;
+  /** Build of the page scripts. */
+  version: string;
 }
 
-export function ReportView({ family, q, todayStr, nowMin, records, monthRecords, weights, vaccines, last, members, email }: ReportProps) {
+export function ReportView({ family, q, todayStr, nowMin, records, monthRecords, weights, vaccines, last, members, email, syncedAt, version }: ReportProps) {
   const { baby, days, from, month, selected } = q;
   const thisMonth = todayStr.slice(0, 7);
   const babyQ = family.babies.length > 1 ? baby.id : undefined;
@@ -146,7 +144,7 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
         <RefreshCw className="text-brand size-4" aria-hidden="true" />
         <span data-pull-label />
       </div>
-      <div data-report className="grid grid-cols-1 gap-6">
+      <div data-report data-today={todayStr} data-tz={family.timezone} className="grid grid-cols-1 gap-6">
         {family.babies.length > 1 && (
           <LinkTabs items={family.babies.map((b) => ({ href: link({ baby: b.id }), label: b.name, active: b.id === baby.id }))} />
         )}
@@ -163,7 +161,17 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
                 "생일을 Claude에 알려 주면 나이를 함께 보여 줍니다"
               )}
             </p>
+            <p className="text-muted-foreground text-xs">
+              <Ago at={syncedAt} /> 동기화
+              <span className="hidden pointer-coarse:inline"> · 당겨서 새로고침</span>
+            </p>
           </div>
+          {/* A mouse cannot pull. */}
+          <Button asChild variant="outline" size="icon-lg" className="ml-auto size-11 shrink-0 pointer-coarse:hidden">
+            <a href={link({ baby: babyQ, sync: "1" })} data-refresh aria-label="새 기록 불러오기" title="새 기록 불러오기">
+              <RefreshCw />
+            </a>
+          </Button>
           <Button asChild variant="outline" className="h-11 shrink-0">
             <a href={`/app/export.csv${babyQ ? `?baby=${babyQ}` : ""}`} aria-label="기록 CSV 내려받기" title="기록 CSV 내려받기">
               <Download />
@@ -172,7 +180,7 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
           </Button>
         </header>
 
-        <script src="/static/client/motion-on.js" />
+        <script src={`/static/client/motion-on.js?v=${version}`} />
 
         <section aria-label="지금" className="bg-card text-card-foreground grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm">
           <div className="grid grid-cols-2 divide-x">
@@ -263,12 +271,25 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
             </div>
           </Card>
         </div>
-        <script src="/static/client/report.js" defer />
+        <script src={`/static/client/report.js?v=${version}`} defer />
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
           <WeightCard weights={weights} todayStr={todayStr} />
           <VaccineCard plan={vaccines} todayStr={todayStr} />
         </div>
+
+        {/* Hidden once installed (site.css). */}
+        <Card data-install>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Smartphone className="size-4" /> 앱으로 설치
+            </CardTitle>
+            <CardDescription className="leading-relaxed break-keep">
+              홈 화면에 두면 앱처럼 바로 열립니다. iPhone은 Safari의 공유 버튼에서 “홈 화면에 추가”, Android는 Chrome 메뉴에서 “홈 화면에 추가”를
+              누르세요.
+            </CardDescription>
+          </CardHeader>
+        </Card>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Card>

@@ -42,6 +42,9 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
   이 역할에는 `tool_calls`와 `operator_*` 뷰 외의 권한을 주지 않는다. 계정 관리는 Keycloak 관리 API로만 하고(이메일·가입일·상태, 정지, 운영자 지정),
   우리 DB의 사용자 데이터와 잇지 않는다. 호출 이력·서버 로그에는 도구 인자, 결과,
   오류 메시지를 남기지 않는다(오류는 `UserError`의 `code`만). 로그는 `logError()`로 남긴다.
+- 유저 웹앱은 PWA다. 기록 동기화는 사용자가 당겨서 새로고침할 때만 한다(예외: 로그인 직후, 기기에 저장된 기록이 없을 때). 자동 동기화·폴링을 넣지 않는다.
+  리포트 화면(`apps/web/src/snapshot.tsx`와 거기서 쓰는 컴포넌트)은 서비스 워커에서도 그리므로 DB·Node 코드를 import 하지 않는다(`@babylog/core/records`·`vaccine-plan`·`format`, `@babylog/web-kit/lists`를 쓴다).
+  `Snapshot` 구조를 바꾸면 `SNAPSHOT_SCHEMA`를 올린다.
 - 도구는 적게 유지한다. 새 기능은 기존 도구의 인자/액션으로 먼저 넣을 수 있는지 본다.
 - 인증은 Keycloak(렐름 `baby-log`)이 맡고, MCP 서버는 JWT의 `iss`와 `aud`(= `PUBLIC_URL/mcp`)만 검증한다.
 - Keycloak 렐름 변경은 `apps/keycloak/src/sync.ts`에 넣는다(매 시작 시 적용). `baby-log-realm.json`은 첫 부팅 시드일 뿐이다.

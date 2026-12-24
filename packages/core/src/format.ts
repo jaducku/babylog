@@ -1,4 +1,4 @@
-import type { DaySummary, RecordRow, RecordType } from "./repo.js";
+import type { DaySummary, RecordRow, RecordType } from "./records.js";
 
 export const FEED: Record<string, string> = { breast: "모유(직수)", formula: "분유", pumped: "유축 모유" };
 export const SIDE: Record<string, string> = { left: "왼쪽", right: "오른쪽", both: "양쪽" };

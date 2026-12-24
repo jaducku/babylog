@@ -7,6 +7,7 @@
  * 1. Sign up through the web app → empty report; the admin portal refuses the account.
  * 2. Run apps/mcp's smoke.ts as the same user (creates a family and records over MCP).
  * 3. Report shows the records; CSV export works.
+ *    Installed app: new records only on a pull, the calendar and reopening work offline, logout deletes them.
  * 4. Grant the realm role `admin` (Keycloak admin API), log in to the admin portal → every
  *    observation page renders and none contains the baby's name, the memo or the user's email;
  *    account management lists the account by email.
@@ -61,13 +62,13 @@ await page.fill("#password-confirm", password);
 if (await page.locator("#firstName").count()) await page.fill("#firstName", "웹");
 if (await page.locator("#lastName").count()) await page.fill("#lastName", "테스트");
 await page.click("[type=submit]");
-await page.waitForURL(`${BASE}/app`);
+await page.waitForURL((u) => u.origin === BASE && u.pathname === "/app");
 check((await text(page)).includes("아직 기록이 없어요"), "new account sees the empty report");
 await page.goto(ADMIN);
 await keycloakLogin(page, ADMIN);
 check((await text(page)).includes("권한이 없습니다"), "admin portal refuses an account without the admin role");
 await page.click("button:has-text('로그아웃')");
-await page.waitForURL(`${ADMIN}/`);
+await page.waitForURL((u) => u.toString().startsWith(KC)); // signed out, the portal goes straight to the login
 await page.goto(`${BASE}/login`);
 await keycloakLogin(page, BASE);
 
@@ -129,6 +130,54 @@ check(true, "weight points are shown once scrolled into view");
   await pull(460);
   await p.waitForSelector("[data-report]:not([data-old])");
   check((await p.textContent("[data-pull-label]")) === "새로고침했어요", "pulling down from the top refreshes the report in place");
+
+  // the service worker draws the report from the records on the device; only a pull asks the server
+  await p.waitForFunction(async () => Boolean(navigator.serviceWorker.controller && (await caches.match("/app/snapshot.json"))));
+  let syncs = 0;
+  phone.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/app/snapshot.json") syncs++;
+  });
+  const reached: string[] = [];
+  phone.on("response", (r) => {
+    if (new URL(r.url()).pathname === "/app" && !r.fromServiceWorker()) reached.push(r.url());
+  });
+  await p.reload();
+  const month = await p.textContent("[data-cal-title]");
+  await p.click("#calendar a[aria-label='이전 달']");
+  await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
+  await p.goto(`${BASE}/app`);
+  check((await p.innerText("body")).includes("양 많음"), "the device draws the report from its records");
+  check(syncs === 0 && reached.length === 0, "opening, reloading and the calendar do not ask the server for records");
+  await p.waitForSelector("html.pull-on");
+  await pull(460);
+  await p.waitForFunction(() => document.querySelector("[data-pull-label]")?.textContent === "새로고침했어요");
+  check(syncs === 1, "a pull syncs once");
+  await phone.setOffline(true);
+  await p.goto(`${BASE}/app`);
+  check((await p.innerText("body")).includes("양 많음"), "the report opens without a connection");
+  await p.waitForSelector("html.pull-on");
+  await pull(460);
+  await p.waitForFunction(() => document.querySelector("[data-pull-label]")?.textContent?.startsWith("불러오지 못했어요"));
+  check((await p.innerText("body")).includes("양 많음"), "a pull without a connection says so and keeps the records");
+  await p.goto(`${BASE}/connect`);
+  check((await p.innerText("body")).includes("연결할 수 없어요"), "other pages say there is no connection");
+  await phone.setOffline(false);
+  await p.goto(`${BASE}/app`);
+  await phone.clearCookies({ name: "bl_session" });
+  await p.waitForSelector("html.pull-on");
+  await pull(460);
+  // Keycloak still knows the person, so this passes through its login without a form.
+  await p.waitForURL((u) => u.searchParams.has("sync"));
+  await p.waitForURL(`${BASE}/app`);
+  await p.waitForSelector("[data-report]");
+  check((await phone.cookies(BASE)).some((c) => c.name === "bl_session"), "a pull after the session ended logs in again and comes back to the report");
+  const manifest = await (await p.request.get(`${BASE}/manifest.webmanifest`)).json();
+  check(manifest.start_url === "/app" && manifest.display === "standalone", "the app is installable");
+  await p.click("button:has-text('로그아웃')");
+  await p.waitForURL(`${BASE}/`);
+  check(!(await p.evaluate(() => caches.match("/app/snapshot.json"))), "logout deletes the records on the device");
+  await p.goto(`${BASE}/app`);
+  check(p.url().startsWith(KC), "after logout the report asks for a login");
   await phone.close();
 }
 const csv = await page.request.get(`${BASE}/app/export.csv`);

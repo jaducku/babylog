@@ -10,6 +10,7 @@
  * Writes:
  *   packages/web-kit/public/brand/  logo.png (monogram + wordmark, transparent), mark.png (monogram, transparent),
  *                              icon-512.png, icon-192.png, apple-touch-icon.png (white monogram on coral),
+ *                              icon-maskable-512.png (the same with room around it, for launchers that crop icons to a shape),
  *                              favicon.svg, favicon.ico (a plain white "b" on coral: the monogram is unreadable at 16px)
  *   apps/keycloak/theme/baby-log/login/resources/img/  mark.png, favicon.svg, favicon.ico
  *   apps/mcp/ui/src/mark.png (small monogram, inlined into the MCP App bundle)
@@ -135,10 +136,10 @@ async function fitHeight(img: Sharp, h: number): Promise<Buffer> {
 }
 
 /** White monogram on a coral tile: app icons and favicons, where the wordmark is too small to read. */
-async function icon(mono: Layer, size: number, opaque = false): Promise<Buffer> {
+async function icon(mono: Layer, size: number, opaque = false, fill = 0.72): Promise<Buffer> {
   const mark = await png(paint(mono, [255, 255, 255]));
   const { width = 0, height = 0 } = await sharp(mark).metadata();
-  const s = Math.round(Math.max(width, height) / 0.72);
+  const s = Math.round(Math.max(width, height) / fill);
   const tile = await sharp({ create: { width: s, height: s, channels: 4, background: { r: BRAND[0], g: BRAND[1], b: BRAND[2], alpha: 1 } } })
     .composite([{ input: mark, left: Math.floor((s - width) / 2), top: Math.floor((s - height) / 2) }])
     .png()
@@ -212,6 +213,8 @@ async function main() {
 
   writeFileSync(path.join(pub, "icon-512.png"), await icon(mono, 512));
   writeFileSync(path.join(pub, "icon-192.png"), await icon(mono, 192));
+  // Launchers may crop to a circle 80% wide: the monogram stays inside it.
+  writeFileSync(path.join(pub, "icon-maskable-512.png"), await icon(mono, 512, true, 0.58));
   writeFileSync(path.join(pub, "apple-touch-icon.png"), await icon(mono, 180, true));
   // each size drawn on its own pixel grid rather than scaled down from one image
   const favicon = ico(await Promise.all([16, 32, 48].map(async (size) => ({ size, data: await faviconPng(size) }))));

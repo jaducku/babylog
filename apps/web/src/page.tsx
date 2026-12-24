@@ -2,13 +2,25 @@ import type { ReactNode } from "react";
 import { Button } from "@babylog/ui/components/button";
 import type { Session } from "@babylog/web-kit/auth";
 import { LogoutButton, Shell } from "@babylog/web-kit/layout";
+import { version } from "./build.js";
 
 /** A page of the user web app: the shell with login / sign-up or logout, and the site footer. */
-export function Page({ title, session, area = "site", children }: { title: string; session?: Session; area?: "site" | "app"; children: ReactNode }) {
+export function Page({ title, session, area = "site", children }: { title: string; session?: Pick<Session, "sub">; area?: "site" | "app"; children: ReactNode }) {
   return (
     <Shell
       title={title}
       area={area}
+      version={version}
+      head={
+        <>
+          <link rel="manifest" href="/manifest.webmanifest" />
+          <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+          <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212" />
+          <meta name="apple-mobile-web-app-title" content="베이비로그" />
+          {/* Blocking, so the chosen light / dark applies before the first paint of a page drawn on the device. */}
+          {area === "app" && <script src={`/static/client/theme.js?v=${version}`} />}
+        </>
+      }
       home={session ? "/app" : "/"}
       actions={
         session ? (

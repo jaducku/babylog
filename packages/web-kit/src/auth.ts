@@ -24,6 +24,8 @@ export interface WebAuthOptions {
   cookiePrefix: string;
   /** Where to go after login when the request named no page. */
   home: string;
+  /** The page to open right after a login that asked for `next`; `next` itself without it. */
+  landing?: (next: string) => string;
   /** Called with the verified id token claims on each login, e.g. to create the local user. */
   onLogin?: (id: JWTPayload) => Promise<void>;
 }
@@ -167,7 +169,8 @@ export function createWebAuth(opts: WebAuthOptions) {
       idt: tokens.id_token,
     };
     setCookie(res, SESSION, await sign(claims, `${SESSION_HOURS}h`), SESSION_HOURS * 3600);
-    res.redirect(String(pending.next));
+    const next = String(pending.next);
+    res.redirect(opts.landing?.(next) ?? next);
   }
 
   /** POST /logout: drop the cookie and end the Keycloak session too. */
