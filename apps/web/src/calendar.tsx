@@ -5,8 +5,8 @@ import { Button } from "@babylog/ui/components/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@babylog/ui/components/table";
 import { cn } from "@babylog/ui/utils";
 import { COLOR, DIAPER, FEED, SIDE, TEXTURE, kg, recordDetail, won } from "@babylog/core/format";
-import { emptySummary, TYPE_NAME, type DaySummary, type RecordRow } from "@babylog/core/repo";
-import { StackList } from "@babylog/web-kit/layout";
+import { emptySummary, TYPE_NAME, type DaySummary, type RecordRow } from "@babylog/core/records";
+import { StackList } from "@babylog/web-kit/lists";
 
 // ---------------------------------------------------------------- dates ("YYYY-MM-DD", "YYYY-MM")
 

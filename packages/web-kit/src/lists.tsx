@@ -1,0 +1,96 @@
+import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
+import { cn } from "@babylog/ui/utils";
+
+/** Pieces of a page that need nothing from the server, so they also render in a service worker. */
+
+/** Links styled as shadcn Tabs (a server-rendered page has no client-side tabs). */
+export function LinkTabs({ items, className }: { items: { href: string; label: string; active: boolean }[]; className?: string }) {
+  return (
+    <nav className={cn("bg-muted text-muted-foreground inline-flex h-9 w-fit max-w-full items-center overflow-x-auto rounded-lg p-[3px]", className)}>
+      {items.map((t) => (
+        <a
+          key={t.href}
+          href={t.href}
+          aria-current={t.active ? "page" : undefined}
+          className={cn(
+            "inline-flex h-[calc(100%-1px)] items-center justify-center rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-[color,box-shadow]",
+            t.active ? "bg-background text-foreground dark:border-input dark:bg-input/30 shadow-sm" : "hover:text-foreground",
+          )}
+        >
+          {t.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+export interface StackItem {
+  key: string;
+  title: ReactNode;
+  /** One figure on the right of the title (a count or a time). */
+  aside?: ReactNode;
+  /** Something before the text, such as a time column or an icon. */
+  leading?: ReactNode;
+  /** Lines of short facts under the title; the facts of a line are joined with a dot. */
+  lines?: ReactNode[][];
+  /** Controls under the facts, e.g. action buttons (not with href: a link cannot hold buttons). */
+  footer?: ReactNode;
+  href?: string;
+  active?: boolean;
+  muted?: boolean;
+}
+
+/**
+ * The phone form of a table: one row per item with a title, a figure on the
+ * right and wrapped facts below, so nothing scrolls sideways. Shown below `sm`;
+ * pair it with the real table in a `hidden sm:block` wrapper.
+ */
+export function StackList({ items, empty, className }: { items: StackItem[]; empty?: string; className?: string }) {
+  if (items.length === 0) {
+    return empty ? <p className={cn("text-muted-foreground px-2 py-8 text-center text-sm sm:hidden", className)}>{empty}</p> : null;
+  }
+  return (
+    <ul data-slot="stack-list" className={cn("divide-y sm:hidden", className)}>
+      {items.map((it) => {
+        const body = (
+          <>
+            {it.leading}
+            <div className="grid min-w-0 flex-1 gap-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className={cn("min-w-0 font-medium break-words", it.muted && "text-muted-foreground font-normal")}>{it.title}</span>
+                {it.aside != null && <span className="shrink-0 text-sm tabular-nums">{it.aside}</span>}
+              </div>
+              {it.lines
+                ?.filter((l) => l.length > 0)
+                .map((line, i) => (
+                  <div key={i} className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm tabular-nums">
+                    {line.map((part, j) => (
+                      <span key={j} className="inline-flex items-center gap-1.5">
+                        {j > 0 && <span aria-hidden="true">·</span>}
+                        {part}
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              {it.footer && <div className="pt-1.5">{it.footer}</div>}
+            </div>
+            {it.href && <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
+          </>
+        );
+        const cls = cn("flex min-h-12 items-center gap-3 rounded-md px-2 py-3", it.active && "bg-muted");
+        return (
+          <li key={it.key}>
+            {it.href ? (
+              <a href={it.href} aria-current={it.active ? "true" : undefined} className={cn(cls, "hover:bg-muted/50 active:bg-muted transition-colors")}>
+                {body}
+              </a>
+            ) : (
+              <div className={cls}>{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

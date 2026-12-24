@@ -25,6 +25,11 @@
       "development": "./src/layout.tsx",
       "default": "./dist/layout.js"
     },
+    "./lists": {
+      "types": "./dist/lists.d.ts",
+      "development": "./src/lists.tsx",
+      "default": "./dist/lists.js"
+    },
     "./charts": {
       "types": "./dist/charts.d.ts",
       "development": "./src/charts.tsx",

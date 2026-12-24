@@ -1,13 +1,14 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express, { type Request, type Response } from "express";
 import { logError } from "@babylog/core/audit";
 import { userFromToken, type User } from "@babylog/core/auth";
 import { sql } from "@babylog/core/db";
 import { createWebAuth } from "@babylog/web-kit/auth";
 import { authRoutes, siteRoutes } from "@babylog/web-kit/routes";
+import { CSS_FILE } from "./build.js";
 import { config } from "./config.js";
 import { portal } from "./portal.js";
+import { pwa } from "./pwa.js";
+import { syncUrl } from "./snapshot.js";
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -15,9 +16,6 @@ declare module "express-serve-static-core" {
     user?: User;
   }
 }
-
-/** Tailwind build of site.css (npm run build:css): <app>/dist/site.css, from dist/ and from src/ (tsx). */
-const cssFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "site.css");
 
 const auth = createWebAuth({
   publicUrl: config.publicUrl,
@@ -28,6 +26,8 @@ const auth = createWebAuth({
   sessionSecret: config.login.sessionSecret,
   cookiePrefix: "bl",
   home: "/app",
+  // The device may still hold what an earlier login (maybe someone else's) synced: sync again.
+  landing: (next) => (/^\/app(\?|$)/.test(next) ? syncUrl(next) : next),
   // Create or refresh the local user on every login.
   onLogin: async (id) => void (await userFromToken(id)),
 });
@@ -45,7 +45,8 @@ app.get("/health", async (_req, res) => {
   }
 });
 
-app.use(siteRoutes({ publicUrl: config.publicUrl, issuer: config.issuer, cssFile }));
+app.use(siteRoutes({ publicUrl: config.publicUrl, issuer: config.issuer, cssFile: CSS_FILE }));
+app.use(pwa);
 app.use(authRoutes(auth, { signup: true }));
 app.use(async (req, _res, next) => {
   if (req.session) {

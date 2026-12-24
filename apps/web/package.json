@@ -6,11 +6,11 @@
   "description": "User web app: service intro, sign-up and login, connector guide, and the view-only report of a family's records.",
   "scripts": {
     "build": "tailwindcss -i src/site.css -o dist/site.css --minify && npm run build:client && tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p client/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p client/tsconfig.json && tsc -p sw/tsconfig.json",
     "start": "node dist/index.js",
     "dev": "tsx watch --conditions=development --env-file=.env src/index.ts",
     "smoke": "tsx scripts/web-smoke.ts",
-    "build:client": "esbuild client/report.ts client/motion-on.ts --bundle --minify --format=iife --target=es2020 --outdir=dist/client"
+    "build:client": "esbuild client/report.ts client/motion-on.ts client/theme.ts --bundle --minify --format=iife --target=es2020 --outdir=dist/client && esbuild sw/sw.tsx --bundle --minify --format=iife --target=es2020 --jsx=automatic --outfile=dist/sw.js"
   },
   "dependencies": {
     "@babylog/core": "*",

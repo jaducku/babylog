@@ -1,7 +1,7 @@
 import { Check, ChevronDown, Syringe } from "lucide-react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
-import { vaccinationLabel, type PlanItem, type VaccinePlan } from "@babylog/core/vaccines";
+import { vaccinationLabel, type PlanItem, type VaccinePlan } from "@babylog/core/vaccine-plan";
 
 /**
  * Vaccinations, read-only: how far the national schedule is, what to get

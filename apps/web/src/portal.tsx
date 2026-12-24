@@ -1,6 +1,6 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import express, { Router, type Request, type Response } from "express";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
+import { Router, type Request, type Response } from "express";
 import {
   ArrowRight,
   BarChart3,
@@ -20,20 +20,19 @@ import { COLOR, DIAPER, FEED, SIDE, TEXTURE } from "@babylog/core/format";
 import {
   exportRecords,
   getFamilyContext,
-  lastRecords,
   listMembers,
-  listRecords,
-  listWeights,
   today,
   TYPE_NAME,
   type FamilyContext,
 } from "@babylog/core/repo";
-import { listVaccinations, vaccinePlan } from "@babylog/core/vaccines";
+import { listVaccinations } from "@babylog/core/vaccines";
 import { brandUrl } from "@babylog/web-kit/assets";
 import { CopyField, PageHeader, send } from "@babylog/web-kit/layout";
-import { daysInMonth } from "./calendar.js";
-import { ReportView, reportQuery } from "./report-view.js";
+import { version } from "./build.js";
 import { Page } from "./page.js";
+import { SNAPSHOT_SCHEMA, SNAPSHOT_URL, SnapshotReport, type Snapshot } from "./snapshot.js";
+
+const gzipAsync = promisify(gzip);
 
 /** The user portal: service intro, connector guide, and a view-only report of the user's own family. */
 export const portal = Router();
@@ -216,6 +215,7 @@ portal.get("/privacy", (req, res) => {
       <ul>
         <li>계정: 이메일, 이름(선택), 비밀번호(인증 서버에 해시로 저장)</li>
         <li>기록: 아기 이름·생일, 수유·기저귀 기록과 메모, 가족 구성원</li>
+        <li>내 기기에 저장: 웹 리포트를 열면 마지막으로 불러온 기록이 그 기기의 브라우저(앱)에 저장되고, 로그아웃하면 지워집니다.</li>
         <li>이용 기록: 도구 호출 시각, 도구 이름, 성공·실패 여부와 오류 코드, 처리 시간, 클라이언트 종류. 요청 내용과 결과는 남기지 않습니다.</li>
       </ul>
       <h2>쓰는 곳</h2>
@@ -255,10 +255,6 @@ portal.get("/terms", (req, res) => {
 
 // ---------------------------------------------------------------- report (login required)
 
-/** The report's page scripts, bundled by `npm run build:client` to dist/client (client/*.ts). */
-const clientDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "client");
-portal.use("/static/client", express.static(clientDir, { maxAge: "1h" }));
-
 function requireLogin(req: Request, res: Response): boolean {
   if (req.session && req.user) return true;
   res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
@@ -294,42 +290,41 @@ portal.get("/app", async (req, res) => {
   send(
     res,
     <Page title="내 기록" session={s} area="app">
-      {await report(req, ctx)}
+      <SnapshotReport snapshot={await snapshot(ctx, s.email)} query={req.query} version={version} />
     </Page>,
   );
 });
 
-async function report(req: Request, ctx: FamilyContext) {
-  const todayStr = await today(ctx.timezone);
-  const q = reportQuery(req.query, ctx.babies, todayStr);
-  const [records, last, members, monthRecords, weights, shots] = await Promise.all([
-    listRecords(ctx, { babyId: q.baby.id, from: q.from, days: q.days, limit: 10000 }),
-    lastRecords(ctx, q.baby.id),
+/** Everything the report shows, all babies and all time. */
+async function snapshot(ctx: FamilyContext, email: string | null): Promise<Snapshot> {
+  const [members, records, shots] = await Promise.all([
     listMembers(ctx),
-    listRecords(ctx, { babyId: q.baby.id, from: `${q.month}-01`, days: daysInMonth(q.month), limit: 10000 }),
-    listWeights(ctx, q.baby.id),
-    listVaccinations(ctx, q.baby.id),
+    exportRecords(ctx),
+    Promise.all(ctx.babies.map((b) => listVaccinations(ctx, b.id))),
   ]);
-  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: ctx.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .format(new Date())
-    .split(":")
-    .map(Number);
-  return (
-    <ReportView
-      family={{ name: ctx.familyName, timezone: ctx.timezone, babies: ctx.babies }}
-      q={q}
-      todayStr={todayStr}
-      nowMin={h! * 60 + m!}
-      records={records}
-      monthRecords={monthRecords}
-      weights={weights}
-      vaccines={vaccinePlan(q.baby.birth_date, todayStr, shots)}
-      last={last}
-      members={members}
-      email={req.session!.email ?? ""}
-    />
-  );
+  records.reverse(); // newest first
+  return {
+    schema: SNAPSHOT_SCHEMA,
+    at: new Date().toISOString(),
+    email: email ?? "",
+    family: { name: ctx.familyName, timezone: ctx.timezone },
+    members: [...members],
+    babies: ctx.babies.map((b, i) => ({ ...b, records: records.filter((r) => r.baby_id === b.id), vaccinations: [...shots[i]!] })),
+  };
 }
+
+/** The snapshot for the service worker, which keeps it on the device (sw/sw.tsx). */
+portal.get(SNAPSHOT_URL, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!req.session || !req.user) return void res.status(401).json({ error: "login" });
+  const ctx = await getFamilyContext(req.user);
+  if (!ctx || ctx.babies.length === 0) return void res.status(404).json({ error: "empty" });
+  const body = JSON.stringify(await snapshot(ctx, req.session.email));
+  res.type("json").vary("Accept-Encoding");
+  if (!req.acceptsEncodings("gzip")) return void res.send(body);
+  // The whole history: about a tenth of the size compressed.
+  res.set("Content-Encoding", "gzip").send(await gzipAsync(body));
+});
 
 portal.get("/app/export.csv", async (req, res) => {
   if (!requireLogin(req, res)) return;

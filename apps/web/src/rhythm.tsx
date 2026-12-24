@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@babylog/ui/utils";
 import { recordDetail } from "@babylog/core/format";
-import type { RecordRow } from "@babylog/core/repo";
+import type { RecordRow } from "@babylog/core/records";
 
 /**
  * The report's pictures of a day: a 24-hour track with a mark per record
