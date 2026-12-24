@@ -52,7 +52,7 @@ export function DayTrack({
       {sorted.map((r) => {
         const x = pct(minutesOf(r.local_time));
         const title = <title>{`${r.local_time} ${recordDetail(r)}`}</title>;
-        if (r.type === "weight") return null;
+        if (r.type === "weight" || r.type === "supplement") return null;
         if (r.type === "feeding") {
           const amount = r.amount_ml != null ? Math.min(1, r.amount_ml / 200) : 0.5;
           return (

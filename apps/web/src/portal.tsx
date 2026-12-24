@@ -30,6 +30,8 @@ import { brandUrl } from "@babylog/web-kit/assets";
 import { CopyField, PageHeader, send } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 import { Page } from "./page.js";
+import { foods as formulaFoods } from "@babylog/core/formula";
+import { supplementFoods } from "@babylog/core/supplements";
 import { SNAPSHOT_SCHEMA, SNAPSHOT_URL, SnapshotReport, type Snapshot } from "./snapshot.js";
 
 const gzipAsync = promisify(gzip);
@@ -297,9 +299,11 @@ portal.get("/app", async (req, res) => {
 
 /** Everything the report shows, all babies and all time. */
 async function snapshot(ctx: FamilyContext, email: string | null): Promise<Snapshot> {
-  const [members, records, shots] = await Promise.all([
+  const [members, records, foods, supplements, shots] = await Promise.all([
     listMembers(ctx),
     exportRecords(ctx),
+    formulaFoods(ctx),
+    supplementFoods(ctx),
     Promise.all(ctx.babies.map((b) => listVaccinations(ctx, b.id))),
   ]);
   records.reverse(); // newest first
@@ -310,6 +314,8 @@ async function snapshot(ctx: FamilyContext, email: string | null): Promise<Snaps
     family: { name: ctx.familyName, timezone: ctx.timezone },
     members: [...members],
     babies: ctx.babies.map((b, i) => ({ ...b, records: records.filter((r) => r.baby_id === b.id), vaccinations: [...shots[i]!] })),
+    foods,
+    supplements,
   };
 }
 
@@ -332,7 +338,7 @@ portal.get("/app/export.csv", async (req, res) => {
   if (!ctx) return void res.redirect("/app");
   const baby = ctx.babies.find((b) => b.id === req.query.baby) ?? ctx.babies[0];
   const rows = baby ? await exportRecords(ctx, baby.id) : [];
-  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "분유 비용(원)", "기저귀", "변 색", "변 상태", "몸무게(kg)", "메모", "기록한 사람"];
+  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "분유 비용(원)", "기저귀", "변 색", "변 상태", "몸무게(kg)", "영양제", "영양제 양", "메모", "기록한 사람"];
   const lines = rows.map((r) =>
     [
       r.local_date,
@@ -349,6 +355,8 @@ portal.get("/app/export.csv", async (req, res) => {
       r.stool_color ? (COLOR[r.stool_color] ?? r.stool_color) : "",
       r.stool_texture ? (TEXTURE[r.stool_texture] ?? r.stool_texture) : "",
       r.weight_g != null ? r.weight_g / 1000 : "",
+      r.supplement_name ?? "",
+      r.dose != null ? `${r.dose}${r.supplement_unit ?? ""}` : "",
       r.memo ?? "",
       r.created_by_name ?? "",
     ].map(csvCell),

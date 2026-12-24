@@ -1,4 +1,4 @@
-import type { DaySummary, RecordRow, RecordType } from "./records.js";
+import { TYPE_NAME, type DaySummary, type RecordRow, type RecordType } from "./records.js";
 
 export const FEED: Record<string, string> = { breast: "모유(직수)", formula: "분유", pumped: "유축 모유" };
 export const SIDE: Record<string, string> = { left: "왼쪽", right: "오른쪽", both: "양쪽" };
@@ -20,6 +20,9 @@ export function recordDetail(r: RecordRow): string {
     if (r.formula_cost_won != null) parts.push(won(r.formula_cost_won));
   } else if (r.type === "weight") {
     parts.push(r.weight_g != null ? kg(r.weight_g) : "몸무게");
+  } else if (r.type === "supplement") {
+    parts.push(r.supplement_name ?? "영양제");
+    if (r.dose != null) parts.push(`${r.dose}${r.supplement_unit ?? ""}`);
   } else {
     parts.push(DIAPER[r.diaper_kind ?? ""] ?? "기저귀");
     if (r.stool_color) parts.push(COLOR[r.stool_color] ?? r.stool_color);
@@ -30,7 +33,7 @@ export function recordDetail(r: RecordRow): string {
 
 /** One record as the model reads it, id included so it can edit the record. */
 export function describeRecord(r: RecordRow): string {
-  const detail = r.type === "diaper" ? `기저귀 ${recordDetail(r)}` : r.type === "weight" ? `몸무게 ${recordDetail(r)}` : recordDetail(r);
+  const detail = r.type === "feeding" ? recordDetail(r) : `${TYPE_NAME[r.type]} ${recordDetail(r)}`;
   const memo = r.memo ? ` "${r.memo}"` : "";
   return `${r.local_date} ${r.local_time} [${r.baby_name}] ${detail}${memo} (id: ${r.id})`;
 }
@@ -39,6 +42,8 @@ export function describeRecord(r: RecordRow): string {
 export function describeSummary(s: DaySummary, type?: RecordType): string {
   const weight = s.weight_g != null ? `몸무게 ${kg(s.weight_g)}` : "";
   if (type === "weight") return `${s.date}: ${weight || "몸무게 기록 없음"}`;
+  const supplements = supplementTimes(s);
+  if (type === "supplement") return `${s.date}: ${supplements || "영양제 기록 없음"}`;
   const diaper = `기저귀 ${s.diapers}회 (소변 ${s.wet}, 대변 ${s.dirty})`;
   if (type === "diaper") return `${s.date}: ${diaper}`;
   const feed: string[] = [`수유 ${s.feedings}회`];
@@ -46,7 +51,14 @@ export function describeSummary(s: DaySummary, type?: RecordType): string {
   if (s.pumped_ml) feed.push(`유축 ${s.pumped_ml}ml`);
   if (s.breast_min) feed.push(`직수 ${s.breast_min}분`);
   if (type === "feeding") return `${s.date}: ${feed.join(", ")}`;
-  return `${s.date}: ${feed.join(", ")} / ${diaper}${weight ? ` / ${weight}` : ""}`;
+  return `${s.date}: ${feed.join(", ")} / ${diaper}${supplements ? ` / 영양제 ${supplements}` : ""}${weight ? ` / ${weight}` : ""}`;
+}
+
+/** "비타민D, 유산균 2회": the day's supplements, or "" when none. */
+export function supplementTimes(s: DaySummary): string {
+  return Object.entries(s.supplements)
+    .map(([name, n]) => (n > 1 ? `${name} ${n}회` : name))
+    .join(", ");
 }
 
 /** 6240 (g) → "6.24kg", 6200 → "6.2kg". */

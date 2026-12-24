@@ -103,6 +103,9 @@ await page.waitForFunction((t) => document.querySelector("[data-cal-day] [data-s
 check(/month=/.test(page.url()), "browser back returns to the previous month");
 await page.goto(`${BASE}/app`);
 check(body.includes("140ml"), "report reflects the edited amount");
+check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
+check(/분유 3µg \+ 영양제 10µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
+check(((await page.textContent("[data-cal-day]")) ?? "").includes("유산균"), "the day lists supplements");
 check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0, "report draws today's track with feeding marks");
 check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
@@ -147,6 +150,7 @@ check(true, "weight points are shown once scrolled into view");
   await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
   await p.goto(`${BASE}/app`);
   check((await p.innerText("body")).includes("양 많음"), "the device draws the report from its records");
+  check((await p.locator("section[aria-label='영양']").count()) === 1, "the device works out nutrition too");
   check(syncs === 0 && reached.length === 0, "opening, reloading and the calendar do not ask the server for records");
   await p.waitForSelector("html.pull-on");
   await pull(460);
@@ -184,6 +188,7 @@ const csv = await page.request.get(`${BASE}/app/export.csv`);
 const csvText = await csv.text();
 check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
 check(csvText.includes("몸무게,") && csvText.includes(",4.25,"), "CSV export has the weights");
+check(csvText.includes("비타민D,2방울"), "CSV export has the supplements");
 const anon = await (await fetch(`${BASE}/app/export.csv`, { redirect: "manual" })).status;
 check(anon === 302, "CSV export needs a session");
 
