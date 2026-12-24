@@ -15,7 +15,7 @@ export function siteRoutes(opts: { publicUrl: string; issuer: string; cssFile: s
   let css: string | null = null;
   router.use((_req: Request, res: Response, next: NextFunction) => {
     res.set({
-      "Content-Security-Policy": `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self' ${issuerOrigin}; frame-ancestors 'none'; base-uri 'none'`,
+      "Content-Security-Policy": `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'self' ${issuerOrigin}; frame-ancestors 'none'; base-uri 'none'`,
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "same-origin",
     });

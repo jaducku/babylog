@@ -9,8 +9,11 @@
  * - Calendar: a tapped day or month is fetched and only the calendar block is
  *   swapped, inside a view transition where the browser has one; the day's track
  *   and rows then come in.
- * - Pull to refresh: pulling down from the top of the page (touch) fetches the
- *   same address again and swaps the report in place.
+ * - Pull to refresh: pulling down from the top of the page (touch) asks for the
+ *   same address with the sync flag and swaps the report in place. This is the
+ *   only thing that fetches new records: with the service worker (sw/sw.tsx)
+ *   every other request here is answered on the device.
+ * - A new day: the report is drawn again from the records on the device.
  */
 import { animate, inView, stagger } from "motion";
 
@@ -107,9 +110,12 @@ const ROOT = "[data-cal-root]";
 /** The request in flight, if any: a calendar move or a refresh. A calendar move replaces either. */
 let ctrl: AbortController | undefined;
 
+/** A newer build took over while this page was open: load the next page whole, with its own scripts and styles. */
+let outdated = false;
+
 async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement } = {}) {
   const root = document.querySelector<HTMLElement>(ROOT);
-  if (!root) return location.assign(url);
+  if (!root || outdated) return location.assign(url);
   ctrl?.abort();
   const own = (ctrl = new AbortController());
   const kind = opts.link?.dataset.calLink ?? "day";
@@ -194,18 +200,29 @@ const PULL_TEXT = {
   error: "불러오지 못했어요. 다시 당겨 주세요.",
 } as const;
 
-/** Load the current address again and swap the report. False when it could not be loaded; null when a calendar move took over. */
-async function refresh(): Promise<boolean | null> {
+/** The current address, asking for a sync first. */
+function syncHref(): string {
+  const url = new URL(location.href);
+  url.searchParams.set("sync", "1");
+  return url.href;
+}
+
+/**
+ * Load the current address again and swap the report: with new records from the server (`sync`), or
+ * from those on the device. False when it could not be loaded; null when a calendar move took over.
+ */
+async function refresh(sync = true): Promise<boolean | null> {
   const own = (ctrl = new AbortController());
   const timeout = setTimeout(() => own.abort(), REFRESH_TIMEOUT);
+  const url = sync ? syncHref() : location.href;
   try {
     // A redirect means signed out. It is not followed: it leads to the login server, which the CSP keeps fetch from.
-    const res = await fetch(location.href, { signal: own.signal, redirect: "manual", headers: { accept: "text/html" } });
+    const res = await fetch(url, { signal: own.signal, redirect: "manual", headers: { accept: "text/html" } });
     const next = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html").querySelector(REPORT) : null;
     if (ctrl !== own) return null;
-    if (!next) {
-      // Signed out, or no longer the report: let the browser go where the server sends it.
-      if (res.ok || res.type === "opaqueredirect") location.reload();
+    if (!next || outdated) {
+      // Signed out, no longer the report, or a newer build: let the browser go where the server sends it.
+      if (res.ok || res.type === "opaqueredirect") location.replace(url);
       return false;
     }
     document.querySelector(REPORT)?.replaceWith(next);
@@ -217,6 +234,14 @@ async function refresh(): Promise<boolean | null> {
     clearTimeout(timeout);
     if (ctrl === own) ctrl = undefined;
   }
+}
+
+/** Past midnight "today" on the page is yesterday: draw it again, from the records on the device. */
+function newDay() {
+  const report = document.querySelector<HTMLElement>(REPORT);
+  if (!report || ctrl || !navigator.serviceWorker?.controller) return;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: report.dataset.tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  if (today !== report.dataset.today) void refresh(false);
 }
 
 function pullToRefresh(pill: HTMLElement) {
@@ -275,27 +300,66 @@ function pullToRefresh(pill: HTMLElement) {
     { passive: false },
   );
   document.addEventListener("touchcancel", () => start && settle());
-  document.addEventListener("touchend", async () => {
-    if (!start) return;
-    const go = pulled >= PULL_AT;
-    settle();
-    if (!go) return;
+  const run = async () => {
+    clearTimeout(hide);
     place(PULL_AT);
     show("busy");
     const ok = await refresh();
     if (ok === null) return place(0);
     show(ok ? "done" : "error");
     hide = setTimeout(() => place(0), ok ? 900 : 3000);
+  };
+  document.addEventListener("touchend", () => {
+    if (!start) return;
+    const far = pulled >= PULL_AT;
+    settle();
+    if (far) void run();
+  });
+  // The button shown where there is no touch.
+  document.addEventListener("click", (e) => {
+    if (!(e.target as Element).closest?.("a[data-refresh]") || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    if (!ctrl) void run();
   });
   // This replaces the browser's own pull to refresh, which reloads the whole page.
   document.documentElement.classList.add("pull-on");
 }
 
+// ---------------------------------------------------------------- light / dark
+
+// Switch in place, so it works without a connection. The server sets the lasting cookie (a script's is cut to a week in Safari).
+document.addEventListener("click", (e) => {
+  const a = (e.target as Element).closest?.<HTMLAnchorElement>("a[href^='/theme?']");
+  if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  const mode = new URL(a.href).searchParams.get("mode") === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = mode;
+  document.cookie = `theme=${mode}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
+  fetch(a.href, { redirect: "manual" }).catch(() => {});
+});
+
 // ---------------------------------------------------------------- start
 
+{
+  // The sync flag has done its work: without it, reopening this address does not sync again.
+  const url = new URL(location.href);
+  if (url.searchParams.has("sync")) {
+    url.searchParams.delete("sync");
+    history.replaceState(history.state, "", url);
+  }
+}
+if ("serviceWorker" in navigator) {
+  const had = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => (outdated = had));
+  navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
+}
+const wake = () => {
+  tick();
+  newDay();
+};
 tick();
-setInterval(tick, 30_000);
-document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && tick());
+setInterval(wake, 30_000);
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
 intro();
 const pill = document.querySelector<HTMLElement>("[data-pull]");
 if (pill) pullToRefresh(pill);
