@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { sql } from "./db.js";
+import { nutrientProblems, type NutrientKey, type Nutrients } from "./nutrition.js";
 import { UserError } from "./repo.js";
 
 /**
  * Global formula catalog: formula products sold in Korea, collected by us and kept in
  * `data/formula_catalog.csv` (one row per sales unit: line × stage × form × size).
- * Every start syncs the CSV into `formula_catalog` by `code`; rows that left the CSV are
- * unlisted, not deleted, because families' products may point at them.
+ * The CSV seeds `formula_catalog` (see seedCatalog); after that the table is edited with
+ * manage_formula_catalog.
  * Families pick an entry when they register a product; see formula.addProduct.
  */
 
@@ -36,6 +37,8 @@ export interface CatalogItem {
   serving_basis: (typeof BASIS)[number] | null;
   use_within_days: number | null;
   kcal_per_100ml: number | null;
+  /** Label values per 100ml of prepared milk. Null: not filled in yet; empty: cleared by an operator. */
+  nutrients: Nutrients | null;
   milk_base: (typeof MILK)[number] | null;
   origin_country: string | null;
   tags: string[];
@@ -50,7 +53,7 @@ export interface CatalogItem {
 
 const COLUMNS = [
   "code", "market", "maker", "brand", "name", "stage", "age_from_months", "age_to_months", "form",
-  "can_grams", "pack_count", "serving_g", "serving_ml", "serving_basis", "use_within_days", "kcal_per_100ml",
+  "can_grams", "pack_count", "serving_g", "serving_ml", "serving_basis", "use_within_days", "kcal_per_100ml", "nutrients",
   "milk_base", "origin_country", "tags", "aliases", "barcode", "discontinued", "source_url", "verified_on", "notes",
 ] as const;
 
@@ -89,6 +92,7 @@ export function itemProblems(c: CatalogItem): string[] {
   if ((c.serving_g == null) !== (c.serving_basis == null)) out.push("serving_basis goes with serving_g / serving_ml");
   if (c.age_from_months != null && c.age_to_months != null && c.age_to_months < c.age_from_months) out.push("age_to_months is before age_from_months");
   for (const t of c.tags) if (!TAGS.includes(t as (typeof TAGS)[number])) out.push(`tag '${t}' must be one of ${TAGS.join("/")}`);
+  out.push(...nutrientProblems(c.kcal_per_100ml, c.nutrients));
   return out;
 }
 
@@ -130,6 +134,15 @@ export function parseCatalog(text: string): CatalogItem[] {
     const list = (c: (typeof COLUMNS)[number]) =>
       get(c).split(";").map((x) => x.trim()).filter(Boolean);
 
+    // "protein_g=1.4;fat_g=3.5"; itemProblems checks the names and values.
+    const nutrients: Nutrients = {};
+    for (const pair of list("nutrients")) {
+      const [key = "", value = ""] = pair.split("=").map((x) => x.trim());
+      if (!value) bad(`nutrients '${pair}' must be name=value`);
+      if (key in nutrients) bad(`nutrient '${key}' is given twice`);
+      nutrients[key as NutrientKey] = Number(value);
+    }
+
     const code = get("code");
     if (seen.has(code)) bad(`code '${code}' is duplicated`);
     seen.add(code);
@@ -158,6 +171,7 @@ export function parseCatalog(text: string): CatalogItem[] {
       serving_basis: oneOf("serving_basis", BASIS, false),
       use_within_days: num("use_within_days", 1, 365),
       kcal_per_100ml: num("kcal_per_100ml", 1, 9999, false),
+      nutrients: Object.keys(nutrients).length ? nutrients : null,
       milk_base: oneOf("milk_base", MILK, false),
       origin_country: opt("origin_country"),
       tags,
@@ -199,18 +213,27 @@ export type CatalogHit = CatalogItem & { id: string; listed: boolean };
 /**
  * Seed the catalog from the CSV: rows whose code is not in the table yet are added; rows
  * already there are left alone, since the catalog is edited with manage_formula_catalog.
+ * The one exception is nutrients never filled in (null): they are added from the CSV, with the
+ * energy if that is missing too. An operator's values, or their clearing them, stay.
  */
 export async function seedCatalog(items: CatalogItem[] = readCatalogFile()): Promise<void> {
-  const added = await sql.begin(async (tx) => {
+  const { added, filled } = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(424243)`;
-    let n = 0;
+    let [added, filled] = [0, 0];
     for (const c of items) {
-      const rows = await tx`insert into formula_catalog ${tx({ ...c })} on conflict (code) do nothing returning id`;
-      n += rows.length;
+      const row = { ...c, nutrients: c.nutrients && tx.json(c.nutrients) };
+      const made = await tx`insert into formula_catalog ${tx(row)} on conflict (code) do nothing returning id`;
+      added += made.length;
+      if (made.length || !c.nutrients) continue;
+      const rows = await tx`
+        update formula_catalog set nutrients = ${tx.json(c.nutrients)}, kcal_per_100ml = coalesce(kcal_per_100ml, ${c.kcal_per_100ml})
+        where code = ${c.code} and nutrients is null returning id`;
+      filled += rows.length;
     }
-    return n;
+    return { added, filled };
   });
   if (added) console.log(`formula catalog: ${added} products seeded`);
+  if (filled) console.log(`formula catalog: nutrients added to ${filled} products`);
 }
 
 /** Catalog rows; the catalog is a few hundred rows, so search runs over all of them in memory. */
@@ -218,7 +241,7 @@ async function loadCatalog(opts: { unlisted?: boolean } = {}): Promise<CatalogHi
   return sql<CatalogHit[]>`
     select id, code, market, maker, brand, name, stage, age_from_months, age_to_months, form,
       can_grams, pack_count, serving_g::float8 as serving_g, serving_ml, serving_basis, use_within_days,
-      kcal_per_100ml::float8 as kcal_per_100ml, milk_base, origin_country, tags, aliases, barcode,
+      kcal_per_100ml::float8 as kcal_per_100ml, nutrients, milk_base, origin_country, tags, aliases, barcode,
       discontinued, source_url, to_char(verified_on, 'YYYY-MM-DD') as verified_on, notes, listed
     from formula_catalog
     where listed or ${opts.unlisted ?? false}`;
@@ -298,12 +321,14 @@ export async function saveCatalog(patches: CatalogPatch[], userId: string): Prom
     const base: CatalogItem = old ?? {
       code: p.code, market: "kr", maker: "", brand: "", name: "", stage: null, age_from_months: null, age_to_months: null,
       form: "powder", can_grams: null, pack_count: null, serving_g: null, serving_ml: null, serving_basis: null,
-      use_within_days: null, kcal_per_100ml: null, milk_base: null, origin_country: null, tags: [], aliases: [],
+      use_within_days: null, kcal_per_100ml: null, nutrients: null, milk_base: null, origin_country: null, tags: [], aliases: [],
       barcode: null, discontinued: false, source_url: null, verified_on: null, notes: null,
     };
     const merged = { ...base } as Record<string, unknown>;
     for (const [k, v] of Object.entries(p)) if (v !== undefined && k in base) merged[k] = v;
     const item = merged as unknown as CatalogItem;
+    // Cleared on purpose, so the seed does not fill it in again.
+    if (p.nutrients === null) item.nutrients = {};
     if (!lacking.length) for (const e of itemProblems(item)) errors.push(`${p.code}: ${e}`);
     return { item, created: !old };
   });
@@ -311,7 +336,7 @@ export async function saveCatalog(patches: CatalogPatch[], userId: string): Prom
   await sql.begin(async (tx) => {
     for (const { item } of rows) {
       const { id: _id, listed: _l, ...fields } = item as CatalogItem & { id?: string; listed?: boolean };
-      const row = { ...fields, updated_at: new Date(), updated_by: userId };
+      const row = { ...fields, nutrients: fields.nutrients && tx.json(fields.nutrients), updated_at: new Date(), updated_by: userId };
       const cols = Object.keys(row).filter((k) => k !== "code") as (keyof typeof row)[];
       await tx`insert into formula_catalog ${tx(row)} on conflict (code) do update set ${tx(row, cols)}`;
     }
@@ -335,6 +360,7 @@ export function describeCatalog(c: CatalogHit): string {
   if (c.age_from_months != null) parts.push(ageText(c));
   if (c.serving_g != null) parts.push(servingText(c));
   if (c.use_within_days != null) parts.push(`개봉 후 ${c.use_within_days}일`);
+  if (c.kcal_per_100ml != null) parts.push(`100ml당 ${c.kcal_per_100ml}kcal`);
   if (c.discontinued) parts.push("단종");
   if (!c.listed) parts.push("목록에서 숨김");
   return parts.join(" · ");

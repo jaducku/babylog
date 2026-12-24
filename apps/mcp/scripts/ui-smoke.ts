@@ -53,6 +53,11 @@ async function open(theme: "light" | "dark", extra = ""): Promise<{ page: Page; 
 const shot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ui-${name}.png`, fullPage: true });
 };
+/** No sideways scroll once the screen has slid in; a screen that stays too wide fails. */
+const fits = (app: Frame) =>
+  app
+    .waitForFunction(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth, null, { timeout: 3000 })
+    .then(() => true, () => false);
 const modelContext = (page: Page) => page.evaluate(() => (window as { modelContext?: string }).modelContext ?? "");
 
 try {
@@ -150,7 +155,8 @@ try {
   await shot(page, "7-diaper-report");
   await app.click("[role=tab]:has-text('몸무게')");
   await app.waitForSelector("h1:has-text('몸무게 기록')");
-  check(await app.locator("svg[aria-label='몸무게 변화 그래프']").count(), "weight report draws the weighings as a line");
+  await app.waitForSelector("svg[aria-label='몸무게 변화 그래프']"); // drawn once the card's width is known
+  check(true, "weight report draws the weighings as a line");
   await shot(page, "7b-weight-report");
   await app.click("[role=tab]:has-text('기저귀')");
   await app.waitForSelector("h1:has-text('기저귀 기록')");
@@ -232,7 +238,7 @@ try {
     els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),
   );
   check(small3.length === 0, `formula tap targets are at least 40px tall${small3.length ? `: ${small3.join(", ")}` : ""}`);
-  check(!(await viaFormula.app.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), "formula screen has no horizontal overflow");
+  check(await fits(viaFormula.app), "formula screen has no horizontal overflow");
   await viaFormula.page.close();
 
   const viaTool = await open("light", `&tool=get_records&args=${encodeURIComponent(JSON.stringify({ type: "feeding", days: 7 }))}`);
@@ -242,8 +248,52 @@ try {
     els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent),
   );
   check(small2.length === 0, `report tap targets are at least 40px tall${small2.length ? `: ${small2.join(", ")}` : ""}`);
-  check(!(await viaTool.app.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), "report has no horizontal overflow");
+  check(await fits(viaTool.app), "report has no horizontal overflow");
   await viaTool.page.close();
+
+  // nutrition: a catalog product with label values, one feeding, then the day's report
+  const tool = (name: string, args: object) => {
+    return open("light", `&tool=${name}&args=${encodeURIComponent(JSON.stringify(args))}`);
+  };
+  const added = await tool("manage_formula", { action: "add_product", catalog: "aptamil-de-pronutra-1-powder-800" });
+  await added.app.waitForSelector(".product:has-text('100ml당 68kcal')");
+  check(true, "a catalog product shows its energy");
+  await added.page.close();
+  await (await tool("log_feeding", { kind: "formula", amount_ml: 200, formula: "압타밀" })).page.close();
+  const nutrition = await tool("get_records", { type: "feeding", days: 1 });
+  await nutrition.app.waitForSelector(".nutrition:has-text('열량 비율'), .nutrition svg[role=img]");
+  check(/단백질/.test((await nutrition.app.textContent(".nutrition")) ?? ""), "the day's report shows nutrition from the formula");
+  check(await fits(nutrition.app), "nutrition has no horizontal overflow");
+  await shot(nutrition.page, "15-nutrition");
+  await nutrition.page.close();
+
+  // supplements: one tap logs the usual dose, the time opens the record, the report counts days
+  await (await tool("manage_supplements", { action: "add", name: "비타민D", unit: "방울", serving: 2, nutrients: { vitamin_d_ug: 10 } })).page.close();
+  await (await tool("manage_supplements", { action: "add", name: "유산균", unit: "포", nutrients: { probiotics_cfu: 10 } })).page.close();
+  const sup = await open("light");
+  await sup.app.click(".supplements button:has-text('먹임') >> nth=0");
+  await sup.app.waitForSelector(".supplements button[aria-label^='비타민D'][aria-label$='기록 수정']");
+  await sup.app.waitForSelector("button.row:has-text('비타민D · 2방울')");
+  check(true, "one tap logs a supplement");
+  await shot(sup.page, "16-supplements");
+  await sup.app.click(".supplements button[aria-label$='기록 수정']");
+  await sup.app.waitForSelector("input[aria-label='먹인 양']");
+  await sup.app.click("button[aria-label='줄이기']");
+  await sup.app.click("button:has-text('저장')");
+  await sup.app.waitForSelector("button.row:has-text('비타민D · 1방울')");
+  check(true, "a supplement's dose can be fixed");
+  await sup.app.click("button[aria-label='이전 날']");
+  await sup.app.click(".supplements:has-text('이 날 영양제') button:has-text('먹임') >> nth=0");
+  await sup.app.waitForSelector("input[aria-label='먹인 양']");
+  check((await sup.app.locator("input[type=time]").count()) === 1, "an earlier day asks for the time");
+  await sup.app.click("button:has-text('저장')");
+  await sup.app.waitForSelector("button.row:has-text('비타민D · 2방울')");
+  await sup.page.close();
+  const supReport = await tool("get_records", { type: "supplement", days: 7 });
+  await supReport.app.waitForSelector(".supplement-report:has-text('7일 중 2일')");
+  check(await fits(supReport.app), "the supplement report has no horizontal overflow");
+  await shot(supReport.page, "17-supplement-report");
+  await supReport.page.close();
 
   await app.click("button:has-text('가족')");
   const small = await app.$$eval("button", (els) =>

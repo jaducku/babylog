@@ -11,4 +11,5 @@ console.log(`formula catalog OK: ${items.length} products`);
 for (const [k, n] of [...by].sort()) console.log(`  ${k}: ${n}`);
 const noServing = items.filter((c) => c.form !== "liquid" && c.serving_g == null).length;
 if (noServing) console.log(`  (조유 기준 없음: ${noServing})`);
+console.log(`  영양성분 있음: ${items.filter((c) => c.nutrients).length}`);
 process.exit(0);

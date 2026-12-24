@@ -11,7 +11,9 @@ import { config } from "./config.js";
 import { ago, babyAge, describeRecord, describeSummary, gramsDelta, kg } from "@babylog/core/format";
 import * as catalog from "@babylog/core/catalog";
 import * as formula from "@babylog/core/formula";
+import { dayNutrition, describeNutrition, SUPPLEMENT_NUTRIENTS } from "@babylog/core/nutrition";
 import * as repo from "@babylog/core/repo";
+import * as supplements from "@babylog/core/supplements";
 import * as vaccines from "@babylog/core/vaccines";
 import { brandUrl } from "@babylog/web-kit/assets";
 
@@ -25,6 +27,7 @@ const atSchema = z
 const babySchema = z.string().describe("아기 이름 또는 id. 아기가 한 명이면 생략.");
 const weightSchema = z.number().min(0.3).max(30).describe("몸무게(kg). 예: 6.24");
 const formulaSchema = z.string().describe("분유 제품 이름 또는 id (manage_formula 에 등록한 것). 분유 수유에만 쓴다.");
+const doseSchema = z.number().positive().max(1000).describe("영양제를 먹인 양, 제품 단위로 (2방울이면 2)");
 
 
 
@@ -37,12 +40,16 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   const today = await repo.today(ctx.timezone);
   const day = date ?? today;
   const baby = ctx.babies.length ? repo.resolveBaby(ctx, babyRef ?? ctx.babies[0]!.id) : null;
-  const [records, last, members, inventory, shots] = await Promise.all([
+  const [records, last, members, inventory, shots, foods, weights, supplementList, supplementFoods] = await Promise.all([
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: day, days: 1 }) : Promise.resolve([]),
     baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve({ feeding: null, diaper: null, weight: null }),
     repo.listMembers(ctx),
     formula.inventory(ctx),
     baby ? vaccines.listVaccinations(ctx, baby.id) : Promise.resolve([]),
+    formula.foods(ctx),
+    baby ? repo.listWeights(ctx, baby.id) : Promise.resolve([]),
+    supplements.listSupplements(ctx),
+    supplements.supplementFoods(ctx),
   ]);
   const plan = baby?.birth_date ? vaccines.vaccinePlan(baby.birth_date, today, shots) : null;
   const summary = repo.summarize(records)[0] ?? repo.emptySummary(day);
@@ -57,7 +64,9 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     last,
     summary: { ...summary, date: day },
     records,
+    nutrition: dayNutrition(day, { records, foods, supplements: supplementFoods, weights, birthDate: baby?.birth_date ?? null }),
     formula: { products: inventory.products, alerts: inventory.alerts },
+    supplements: supplementList.map(({ id, name, unit, serving }) => ({ id, name, unit, serving })),
     // shots to see to now: past their window or in it
     vaccines: plan ? plan.items.filter((i) => i.status === "overdue" || i.status === "due") : [],
   };
@@ -93,12 +102,13 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     },
     {
       instructions:
-        "아기 수유·기저귀·몸무게 기록 서비스. 가족이 함께 기록을 공유한다. " +
+        "아기 수유·기저귀·몸무게·영양제 기록 서비스. 가족이 함께 기록을 공유한다. " +
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
         "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
         "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
         "등록할 때는 먼저 manage_formula(catalog)로 국내 판매 분유 목록에서 찾아 그 code 로 등록한다. " +
-        "예방접종은 manage_vaccines 로 국가예방접종 일정을 보고 맞은 접종을 기록한다." +
+        "예방접종은 manage_vaccines 로 국가예방접종 일정을 보고 맞은 접종을 기록한다. " +
+        "비타민D·유산균 같은 영양제는 manage_supplements 에 라벨의 성분으로 등록해 두고 먹일 때마다 log 로 기록한다." +
         (config.webUrl ? ` 긴 기간 그래프·표나 CSV 내려받기는 웹 리포트(${config.webUrl}/app, 같은 계정으로 로그인)를 안내한다.` : ""),
     },
   );
@@ -114,7 +124,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     {
       title: "아기 기록 화면",
       description:
-        "수유·기저귀·몸무게 기록 화면을 연다. 마지막 수유/기저귀 경과 시간, 최근 몸무게, 하루 요약, 타임라인, 빠른 기록 버튼을 보여준다. " +
+        "수유·기저귀·몸무게·영양제 기록 화면을 연다. 마지막 수유/기저귀 경과 시간, 최근 몸무게, 오늘 먹인 영양제, 하루 요약, 타임라인, 빠른 기록 버튼을 보여준다. " +
         "가족이 없으면 시작/참여 화면이 나온다.",
       inputSchema: z.object({ baby: babySchema.optional(), date: dateSchema.optional().describe("볼 날짜. 기본 오늘") }),
       annotations: { readOnlyHint: true },
@@ -132,6 +142,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
           ? [`챙길 예방접종: ${data.vaccines.map((v) => `${v.name} ${v.dose}차${v.status === "overdue" ? "(시기 지남)" : ""}`).join(", ")} (manage_vaccines)`]
           : []),
         describeSummary(data.summary),
+        ...(data.supplements.length ? [`등록된 영양제: ${data.supplements.map((s) => s.name).join(", ")}`] : []),
+        ...(data.nutrition ? [describeNutrition(data.nutrition)] : []),
       ];
       return ok(lines.join("\n"), data);
     }),
@@ -238,13 +250,13 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     {
       title: "기록 조회",
       description:
-        "수유·기저귀·몸무게 기록을 기간으로 조회하고 화면으로 보여준다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게 변화 같은 질문에 쓴다. " +
+        "수유·기저귀·몸무게·영양제 기록을 기간으로 조회하고 화면으로 보여준다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게 변화, 영양제를 먹였는지, 분유와 영양제로 먹은 열량과 영양소 균형 같은 질문에 쓴다. " +
         "type=feeding 이면 수유 화면(양·횟수·직수 시간, 기간이면 일별 차트), type=diaper 면 기저귀 화면(소변·대변 구분, 기간이면 일별 차트), " +
-        "type=weight 면 몸무게 화면(기간 중 변화와 그래프), 없으면 전부. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다.",
+        "type=weight 면 몸무게 화면(기간 중 변화와 그래프), type=supplement 면 영양제 화면(제품별 먹인 날), 없으면 전부. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다. 영양은 등록한 분유와 영양제의 제품 표시값으로 계산하며 모유는 빠진다(의학적 판단이 아님).",
       inputSchema: z.object({
         date: dateSchema.optional().describe("시작 날짜. 없으면 오늘로 끝나는 days일 (예: days=7 은 최근 7일)"),
         days: z.number().int().min(1).max(31).default(1).describe("date 부터 며칠"),
-        type: z.enum(repo.RECORD_TYPES).optional().describe("feeding=수유만, diaper=기저귀만, weight=몸무게만, 없으면 전부"),
+        type: z.enum(repo.RECORD_TYPES).optional().describe("feeding=수유만, diaper=기저귀만, weight=몸무게만, supplement=영양제만, 없으면 전부"),
         baby: babySchema.optional(),
       }),
       annotations: { readOnlyHint: true },
@@ -255,9 +267,17 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       const baby = a.baby || ctx.babies.length === 1 ? repo.resolveBaby(ctx, a.baby) : undefined;
       const today = await repo.today(ctx.timezone);
       const from = a.date ?? repo.shiftDate(today, 1 - a.days);
-      const records = await repo.listRecords(ctx, { babyId: baby?.id, from, days: a.days, type: a.type });
+      // Nutrition adds feedings and supplements up, so a feeding or supplement report reads both.
+      const withNutrition = !a.type || a.type === "feeding" || a.type === "supplement";
+      const all = await repo.listRecords(ctx, { babyId: baby?.id, from, days: a.days, type: withNutrition ? undefined : a.type, limit: 3000 });
+      const records = a.type ? all.filter((r) => r.type === a.type) : all;
       const summary = repo.summarize(records);
       const last = baby ? await repo.lastRecords(ctx, baby.id) : null;
+      const [foods, given, weights] =
+        baby && withNutrition
+          ? await Promise.all([formula.foods(ctx), supplements.supplementFoods(ctx), repo.listWeights(ctx, baby.id)])
+          : [{}, {}, []];
+      const nutrition = summary.flatMap((s) => dayNutrition(s.date, { records: all, foods, supplements: given, weights, birthDate: baby?.birth_date ?? null }) ?? []);
       const to = repo.shiftDate(from, a.days - 1);
       const lines = [
         `기간: ${a.days === 1 ? from : `${from} ~ ${to}`} (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
@@ -265,7 +285,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         ...(last?.diaper ? [`마지막 기저귀: ${ago(last.diaper.at)}`] : []),
         ...(last?.weight ? [`최근 몸무게: ${describeRecord(last.weight)}`] : []),
         "",
-        ...(summary.length ? summary.map((s) => describeSummary(s, a.type)) : ["기록 없음"]),
+        ...(summary.length ? summary.flatMap((s) => {
+              const n = nutrition.find((x) => x.date === s.date);
+              return [describeSummary(s, a.type), ...(n ? [`  ${describeNutrition(n)}`] : [])];
+            }) : ["기록 없음"]),
         ...(records.length ? ["", ...records.map(describeRecord)] : []),
       ];
       return ok(lines.join("\n"), {
@@ -278,6 +301,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         baby: baby ? { id: baby.id, name: baby.name } : null,
         babies: ctx.babies.map((b) => ({ id: b.id, name: b.name })),
         summary,
+        nutrition,
         records,
         last,
       });
@@ -294,8 +318,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         delete: z.boolean().optional(),
         at: atSchema.optional(),
         baby: z.string().optional(),
-        kind: z.string().optional().describe("수유면 breast/formula/pumped, 기저귀면 wet/dirty/both (몸무게 기록에는 없음)"),
+        kind: z.string().optional().describe("수유면 breast/formula/pumped, 기저귀면 wet/dirty/both (몸무게·영양제 기록에는 없음)"),
         weight_kg: weightSchema.optional().describe("몸무게 기록의 몸무게(kg)"),
+        supplement: z.string().optional().describe("영양제 기록의 제품 이름 또는 id"),
+        dose: doseSchema.optional(),
         amount_ml: z.number().int().min(0).max(1000).nullable().optional(),
         duration_min: z.number().int().min(0).max(300).nullable().optional(),
         side: z.enum(repo.SIDES).nullable().optional(),
@@ -317,9 +343,12 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         at: a.at, baby: a.baby, amount_ml: a.amount_ml, duration_min: a.duration_min, side: a.side,
         stool_color: a.stool_color, stool_texture: a.stool_texture, memo: a.memo,
         weight_g: a.weight_kg !== undefined ? Math.round(a.weight_kg * 1000) : undefined,
+        supplement_id: a.supplement !== undefined ? (await supplements.findSupplement(ctx, a.supplement)).id : undefined,
+        dose: a.dose,
       };
       if (a.kind !== undefined) {
         if (current.type === "weight") throw new repo.UserError("BAD_KIND", "몸무게 기록에는 kind 가 없습니다. weight_kg 로 고치세요.");
+        if (current.type === "supplement") throw new repo.UserError("BAD_KIND", "영양제 기록에는 kind 가 없습니다. supplement·dose 로 고치세요.");
         const allowed: readonly string[] = current.type === "feeding" ? repo.FEED_KINDS : repo.DIAPER_KINDS;
         if (!allowed.includes(a.kind)) throw new repo.UserError("BAD_KIND", `kind 는 ${allowed.join("/")} 중 하나여야 합니다.`);
         if (current.type === "feeding") patch.feed_kind = a.kind as repo.FeedingInput["feed_kind"];
@@ -407,7 +436,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
               hits.map((h) => `- ${catalog.describeCatalog(h)}`).join("\n")
             : `분유 목록에서 '${a.query ?? ""}'을(를) 찾지 못했습니다. 다른 이름으로 찾거나 name 으로 직접 등록하세요.`;
           const inv = await formula.inventory(ctx);
-          return ok(text, { view: "formula", message: null, ...inv, catalog: hits });
+          return ok(text, { view: "formula", message: null, ...inv, catalog: hits.map(({ nutrients: _, ...h }) => h) });
         }
         case "add_product": {
           if (!a.name && !a.catalog) throw new repo.UserError("MISSING_ARG", "catalog(분유 목록 code) 또는 name(분유 이름)이 필요합니다.");
@@ -476,6 +505,80 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       const inv = await formula.inventory(ctx);
       const text = formula.describeInventory(inv);
       return ok(message ? `${message}\n\n${text}` : text, { view: "formula", message, ...inv });
+    }),
+  );
+
+  // ------------------------------------------------------------ supplements
+  server.registerTool(
+    "manage_supplements",
+    {
+      title: "영양제",
+      description:
+        "아기에게 먹이는 영양제(비타민D, 유산균, 종합비타민, 철분제 등)를 등록하고 먹인 것을 기록한다. " +
+        "log=먹인 기록(supplement: 등록된 이름, 하나뿐이면 생략; dose 생략하면 1회분). 여러 개를 먹였으면 하나씩 호출한다. " +
+        "list=등록된 영양제와 성분(기본). add=등록: name, unit(방울·포·정·ml), serving(라벨의 1회 섭취량, 2방울이면 2), nutrients(그 1회 섭취량에 든 양). " +
+        "update=고치기(supplement 와 바꿀 항목; nutrients 는 통째로 바뀌고 지난 기록의 계산에도 적용된다. 제품이 바뀌었으면 새로 add). " +
+        "remove=목록에서 빼기(지난 기록은 남는다). " +
+        "성분은 사용자가 준 라벨 값이나 제조사 표시값만 넣는다. 모르면 비워 두고 라벨 사진이나 성분표를 부탁하며, 추측해서 채우지 않는다. " +
+        "등록한 성분은 분유와 합쳐 하루 영양과 상한 섭취량 비교에 쓰인다. 얼마나 먹일지는 정해 주지 말고 의사·약사에게 묻게 한다.",
+      inputSchema: z.object({
+        action: z.enum(["list", "log", "add", "update", "remove"]).default("list"),
+        supplement: z.string().max(60).optional().describe("영양제 이름 또는 id (log, update, remove)"),
+        dose: doseSchema.optional(),
+        at: atSchema.optional(),
+        baby: babySchema.optional(),
+        name: z.string().min(1).max(60).optional().describe("제품 이름 (add, update)"),
+        unit: z.string().min(1).max(10).optional().describe("먹이는 단위: 방울, 포, 정, ml. 기본 '회'"),
+        serving: z.number().positive().max(1000).optional().describe("라벨의 1회 섭취량, unit 단위로. 기본 1"),
+        nutrients: z.record(z.string(), z.number()).nullable().optional().describe(
+          "1회 섭취량에 든 성분 {이름: 양}. 라벨에 있는 것만. 비타민D 는 40IU = 1µg, 유산균은 억 CFU(보장균수). 이름: " +
+            SUPPLEMENT_NUTRIENTS.map((n) => `${n.key}(${n.name} ${n.unit})`).join(", "),
+        ),
+        memo: z.string().max(500).nullable().optional().describe("log 면 기록의 메모, add·update 면 제품의 메모"),
+      }),
+      annotations: { destructiveHint: true },
+    },
+    guard(async (a) => {
+      const ctx = await repo.requireFamily(user);
+      const product = { name: a.name, unit: a.unit, serving: a.serving, nutrients: a.nutrients, memo: a.memo };
+      let message: string | null = null;
+      switch (a.action) {
+        case "list":
+          break;
+        case "log": {
+          const baby = repo.resolveBaby(ctx, a.baby);
+          const s = await supplements.findSupplement(ctx, a.supplement);
+          const r = await repo.addRecord(
+            ctx, user, baby, { type: "supplement", supplement_id: s.id, dose: a.dose ?? s.serving }, a.at, a.memo ?? undefined,
+          );
+          const day = await repo.listRecords(ctx, { babyId: baby.id, from: r.local_date, days: 1, type: "supplement" });
+          const times = day.filter((x) => x.supplement_id === s.id).length;
+          const again = times > 1 ? ` 이 날 ${s.name}을(를) ${times}번 기록했습니다. 중복이면 edit_record 로 지우세요.` : "";
+          return ok(`기록했습니다: ${describeRecord(r)}${again}`, { record: r, times });
+        }
+        case "add": {
+          if (!a.name) throw new repo.UserError("MISSING_ARG", "name(영양제 이름)이 필요합니다.");
+          const s = await supplements.addSupplement(ctx, user, { ...product, name: a.name });
+          message = `영양제를 등록했습니다: ${s.name}`;
+          break;
+        }
+        case "update": {
+          const s = await supplements.findSupplement(ctx, a.supplement);
+          await supplements.updateSupplement(ctx, s.id, product);
+          message = `영양제를 수정했습니다: ${a.name?.trim() || s.name}`;
+          break;
+        }
+        case "remove": {
+          if (!a.supplement) throw new repo.UserError("MISSING_ARG", "supplement(영양제 이름 또는 id)가 필요합니다.");
+          const s = await supplements.findSupplement(ctx, a.supplement);
+          await supplements.archiveSupplement(ctx, s.id);
+          message = `영양제 '${s.name}'을(를) 목록에서 뺐습니다. 지난 기록은 그대로 남습니다.`;
+          break;
+        }
+      }
+      const list = await supplements.listSupplements(ctx);
+      const text = list.length ? list.map((s) => `- ${supplements.describeSupplement(s)}`).join("\n") : "등록된 영양제가 없습니다.";
+      return ok(message ? `${message}\n\n${text}` : text, { message, supplements: list });
     }),
   );
 

@@ -31,12 +31,17 @@ export interface RecordRow {
   formula_cost_won: number | null;
   /** Weight in grams (weight records only). */
   weight_g: number | null;
+  /** Supplement records: the product, and how much was given in its unit (방울, 포, ml). */
+  supplement_id: string | null;
+  supplement_name: string | null;
+  supplement_unit: string | null;
+  dose: number | null;
   created_by_name: string | null;
 }
 
-export const RECORD_TYPES = ["feeding", "diaper", "weight"] as const;
+export const RECORD_TYPES = ["feeding", "diaper", "weight", "supplement"] as const;
 export type RecordType = (typeof RECORD_TYPES)[number];
-export const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게" };
+export const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게", supplement: "영양제" };
 
 /** "YYYY-MM-DD" moved by whole days. */
 export function shiftDate(date: string, days: number): string {
@@ -58,10 +63,12 @@ export interface DaySummary {
   dirty: number;
   /** The day's last weighing (grams), if any. */
   weight_g: number | null;
+  /** Supplements given, by name, with how many times. */
+  supplements: Record<string, number>;
 }
 
 export const emptySummary = (date: string): DaySummary => ({
-  date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0, weight_g: null,
+  date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0, weight_g: null, supplements: {},
 });
 
 export function summarize(records: RecordRow[]): DaySummary[] {
@@ -88,6 +95,9 @@ export function summarize(records: RecordRow[]): DaySummary[] {
         weighedAt.set(r.local_date, t);
         s.weight_g = r.weight_g;
       }
+    } else if (r.type === "supplement") {
+      const name = r.supplement_name ?? TYPE_NAME.supplement;
+      s.supplements[name] = (s.supplements[name] ?? 0) + 1;
     } else {
       s.diapers++;
       if (r.diaper_kind === "wet" || r.diaper_kind === "both") s.wet++;

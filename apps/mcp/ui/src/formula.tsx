@@ -109,6 +109,7 @@ function pricingText(p: FormulaProduct): string | null {
   if (p.current_price != null) parts.push(`1통 ${won(p.current_price)}`);
   if (p.can_grams != null) parts.push(`${p.can_grams.toLocaleString("ko-KR")}g`);
   if (p.cost_per_100ml != null) parts.push(`100ml당 약 ${won(p.cost_per_100ml)}`);
+  if (p.kcal_per_100ml != null) parts.push(`100ml당 ${p.kcal_per_100ml}kcal`);
   return parts.length ? parts.join(" · ") : null;
 }
 
