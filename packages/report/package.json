@@ -1,0 +1,34 @@
+{
+  "name": "@babylog/report",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The pieces of a baby's report (now, calendar, day, weight, vaccinations), drawn alike by the web app, its service worker and the MCP App. No server code.",
+  "exports": {
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "development": "./src/*.tsx",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@babylog/core": "*",
+    "@babylog/ui": "*",
+    "@babylog/web-kit": "*",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@babylog/tsconfig": "*",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "typescript": "^7.1.2"
+  }
+}

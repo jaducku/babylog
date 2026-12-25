@@ -97,24 +97,6 @@ export function HourAxis({ className }: { className?: string }) {
 
 // ---------------------------------------------------------------- elapsed-time rings
 
-/** The usual gap between records of one type (median, minutes), or null when there are too few to say. */
-export function usualGap(records: RecordRow[], type: RecordRow["type"]): number | null {
-  const times = records
-    .filter((r) => r.type === type)
-    .map((r) => new Date(r.at).getTime())
-    .sort((a, b) => a - b);
-  const gaps: number[] = [];
-  for (let i = 1; i < times.length; i++) {
-    const min = (times[i]! - times[i - 1]!) / 60_000;
-    // Same-minute doubles and gaps across missing days say nothing about the rhythm.
-    if (min >= 10 && min <= 12 * 60) gaps.push(min);
-  }
-  if (gaps.length < 4) return null;
-  gaps.sort((a, b) => a - b);
-  const mid = gaps.length >> 1;
-  return Math.round(gaps.length % 2 ? gaps[mid]! : (gaps[mid - 1]! + gaps[mid]!) / 2);
-}
-
 export function gapText(min: number): string {
   const r = Math.max(10, Math.round(min / 10) * 10);
   const h = Math.floor(r / 60);

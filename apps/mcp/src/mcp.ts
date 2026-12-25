@@ -31,6 +31,7 @@ const doseSchema = z.number().positive().max(1000).describe("영양제를 먹인
 
 
 
+/** Everything the MCP App's one screen shows for a baby and a chosen day (the month around it for the calendar). */
 async function dashboard(user: User, babyRef?: string, date?: string) {
   const ctx = await repo.getFamilyContext(user);
   const now = new Date();
@@ -40,8 +41,12 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   const today = await repo.today(ctx.timezone);
   const day = date ?? today;
   const baby = ctx.babies.length ? repo.resolveBaby(ctx, babyRef ?? ctx.babies[0]!.id) : null;
-  const [records, last, members, inventory, shots, foods, weights, supplementList, supplementFoods] = await Promise.all([
-    baby ? repo.listRecords(ctx, { babyId: baby.id, from: day, days: 1 }) : Promise.resolve([]),
+  // The calendar's month, with the days of its first and last week.
+  const monthStart = repo.shiftDate(`${day.slice(0, 7)}-01`, -6);
+  const weekStart = repo.shiftDate(today, -6);
+  const [month, week, last, members, inventory, shots, foods, weights, supplementList, supplementFoods] = await Promise.all([
+    baby ? repo.listRecords(ctx, { babyId: baby.id, from: monthStart, days: 43, limit: 3000 }) : Promise.resolve([]),
+    baby ? repo.listRecords(ctx, { babyId: baby.id, from: weekStart, days: 7 }) : Promise.resolve([]),
     baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve({ feeding: null, diaper: null, weight: null }),
     repo.listMembers(ctx),
     formula.inventory(ctx),
@@ -52,7 +57,12 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     supplements.supplementFoods(ctx),
   ]);
   const plan = baby?.birth_date ? vaccines.vaccinePlan(baby.birth_date, today, shots) : null;
-  const summary = repo.summarize(records)[0] ?? repo.emptySummary(day);
+  const days = repo.summarize(month);
+  const records = month.filter((r) => r.local_date === day);
+  const summary = days.find((s) => s.date === day) ?? repo.emptySummary(day);
+  const facts = { foods, supplements: supplementFoods, weights, birthDate: baby?.birth_date ?? null };
+  // Beside an unfinished today: what the full days before it came to.
+  const past = [1, 2, 3, 4, 5, 6].flatMap((i) => dayNutrition(repo.shiftDate(today, -i), { records: week, ...facts })?.kcal ?? []);
   return {
     now: now.toISOString(),
     me: { name: user.name ?? user.email },
@@ -62,13 +72,20 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     today,
     date: day,
     last,
-    summary: { ...summary, date: day },
+    today_summary: repo.summarize(week).find((s) => s.date === today) ?? repo.emptySummary(today),
+    usual: { feeding: repo.usualGap(week, "feeding"), diaper: repo.usualGap(week, "diaper") },
+    days,
+    summary,
     records,
-    nutrition: dayNutrition(day, { records, foods, supplements: supplementFoods, weights, birthDate: baby?.birth_date ?? null }),
+    nutrition: dayNutrition(day, { records, ...facts }),
+    average_kcal: day === today && past.length ? Math.round(past.reduce((a, b) => a + b, 0) / past.length) : null,
+    weights: weights.slice(-100).map(({ id, at, local_date, local_time, weight_g }) => ({ id, at, local_date, local_time, weight_g })),
     formula: { products: inventory.products, alerts: inventory.alerts },
     supplements: supplementList.map(({ id, name, unit, serving }) => ({ id, name, unit, serving })),
     // shots to see to now: past their window or in it
     vaccines: plan ? plan.items.filter((i) => i.status === "overdue" || i.status === "due") : [],
+    vaccine_counts: plan?.counts ?? null,
+    web_url: config.webUrl ?? null,
   };
 }
 
@@ -723,7 +740,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
               (config.webUrl
                 ? `상대방에게 이 링크를 보내면 웹에서 가입하고 바로 참여합니다: ${config.webUrl}/join/${invite.code} . 베이비로그 커넥터에서 코드로 참여해도 됩니다.`
                 : "상대방이 베이비로그 커넥터에서 이 코드로 참여하면 됩니다."),
-            invite,
+            { ...invite, url: config.webUrl ? `${config.webUrl}/join/${invite.code}` : null },
           );
         }
         case "join": {

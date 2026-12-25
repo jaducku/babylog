@@ -4,21 +4,23 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@baby
 import { vaccinationLabel, type PlanItem, type VaccinePlan } from "@babylog/core/vaccine-plan";
 
 /**
- * Vaccinations, read-only: how far the national schedule is, what to get
+ * Vaccinations on the web, read-only: how far the national schedule is, what to get
  * now or soon, the whole schedule folded, and the other shots given.
- * Recording happens in Claude (manage_vaccines).
+ * Recording happens in Claude (manage_vaccines); the MCP App builds its forms on VaccineLine.
  */
 
 const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
 const full = (date: string) => `${date.slice(0, 4)}. ${Number(date.slice(5, 7))}. ${Number(date.slice(8))}.`;
+/** With the year when it is not this one: the schedule runs to the age of 12. */
+const dated = (date: string, todayStr: string) => (date.slice(0, 4) === todayStr.slice(0, 4) ? short(date) : full(date));
 const daysTo = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
-function Status({ item, todayStr }: { item: PlanItem; todayStr: string }) {
+export function VaccineStatus({ item, todayStr }: { item: PlanItem; todayStr: string }) {
   if (item.given)
     return (
       <span className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums">
         <Check aria-hidden="true" className="text-primary size-3.5" />
-        {short(item.given.given_on)}
+        {dated(item.given.given_on, todayStr)}
       </span>
     );
   if (item.status === "overdue")
@@ -34,12 +36,13 @@ function Status({ item, todayStr }: { item: PlanItem; todayStr: string }) {
         {item.from ? `${daysTo(todayStr, item.from)}일 뒤` : "곧"}
       </Badge>
     );
-  return <span className="text-muted-foreground text-xs tabular-nums">{item.from ? short(item.from) : "앞 차수 뒤"}</span>;
+  return <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{item.from ? dated(item.from, todayStr) : "앞 차수 뒤"}</span>;
 }
 
-function Row({ item, todayStr }: { item: PlanItem; todayStr: string }) {
+/** A dose: its name, when it is due, and its state. */
+export function VaccineLine({ item, todayStr }: { item: PlanItem; todayStr: string }) {
   return (
-    <li className="flex min-h-12 items-center gap-3 px-3 py-2">
+    <>
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="text-sm font-medium">
           {item.choice ? item.name.replace(/\s*\(.*\)$/, "") : item.name}{" "}
@@ -55,8 +58,45 @@ function Row({ item, todayStr }: { item: PlanItem; todayStr: string }) {
           )}
         </span>
       </span>
-      <Status item={item} todayStr={todayStr} />
+      <VaccineStatus item={item} todayStr={todayStr} />
+    </>
+  );
+}
+
+function Row(props: { item: PlanItem; todayStr: string }) {
+  return (
+    <li className="flex min-h-12 items-center gap-3 px-3 py-2">
+      <VaccineLine {...props} />
     </li>
+  );
+}
+
+/** How many of the national doses due by now were given, and what is waiting. */
+export function VaccineProgress({ counts }: { counts: VaccinePlan["counts"] }) {
+  const ratio = counts.total_to_date ? counts.done_to_date / counts.total_to_date : 1;
+  return (
+    <div data-rise className="grid grid-cols-1 gap-2">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-3xl font-semibold tracking-tight tabular-nums">
+          {counts.done_to_date}
+          <span className="text-muted-foreground text-lg font-normal"> / {counts.total_to_date}</span>
+        </span>
+        <span className="text-muted-foreground text-sm">지금까지 시기가 된 국가접종</span>
+      </div>
+      <svg role="img" aria-label={`국가접종 ${counts.done_to_date}/${counts.total_to_date} 완료`} className="block h-2 w-full">
+        <rect width="100%" height="100%" rx="4" className="fill-muted" />
+        {ratio > 0 && <rect width={`${Math.round(ratio * 1000) / 10}%`} height="100%" rx="4" className="fill-primary" />}
+      </svg>
+      <div className="flex flex-wrap gap-1.5">
+        {counts.overdue > 0 && (
+          <Badge variant="outline" className="border-destructive/40 text-destructive">
+            시기 지남 {counts.overdue}
+          </Badge>
+        )}
+        {counts.due > 0 && <Badge>지금 맞을 접종 {counts.due}</Badge>}
+        {counts.soon > 0 && <Badge variant="secondary">30일 안 {counts.soon}</Badge>}
+      </div>
+    </div>
   );
 }
 
@@ -64,7 +104,6 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
   const { counts } = plan;
   const todo = plan.items.filter((i) => i.status === "overdue" || i.status === "due" || i.status === "soon");
   const next = todo.length ? [] : plan.items.filter((i) => i.status === "later" && i.from).slice(0, 3);
-  const ratio = counts.total_to_date ? counts.done_to_date / counts.total_to_date : 1;
   const flu = plan.flu;
   return (
     <Card className="gap-4">
@@ -79,30 +118,7 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
         </CardDescription>
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-4">
-        {plan.birth_date && (
-          <div data-rise className="grid grid-cols-1 gap-2">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="text-3xl font-semibold tracking-tight tabular-nums">
-                {counts.done_to_date}
-                <span className="text-muted-foreground text-lg font-normal"> / {counts.total_to_date}</span>
-              </span>
-              <span className="text-muted-foreground text-sm">지금까지 시기가 된 국가접종</span>
-            </div>
-            <svg role="img" aria-label={`국가접종 ${counts.done_to_date}/${counts.total_to_date} 완료`} className="block h-2 w-full">
-              <rect width="100%" height="100%" rx="4" className="fill-muted" />
-              {ratio > 0 && <rect width={`${Math.round(ratio * 1000) / 10}%`} height="100%" rx="4" className="fill-primary" />}
-            </svg>
-            <div className="flex flex-wrap gap-1.5">
-              {counts.overdue > 0 && (
-                <Badge variant="outline" className="border-destructive/40 text-destructive">
-                  시기 지남 {counts.overdue}
-                </Badge>
-              )}
-              {counts.due > 0 && <Badge>지금 맞을 접종 {counts.due}</Badge>}
-              {counts.soon > 0 && <Badge variant="secondary">30일 안 {counts.soon}</Badge>}
-            </div>
-          </div>
-        )}
+        {plan.birth_date && <VaccineProgress counts={counts} />}
 
         {todo.length > 0 && (
           <ul className="divide-y rounded-lg border">

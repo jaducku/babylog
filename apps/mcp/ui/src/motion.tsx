@@ -6,8 +6,8 @@
  * things (a field opening, a row arriving or leaving). MotionConfig in main.tsx
  * turns animation off for people who ask for reduced motion.
  */
-import { AnimatePresence, animate, m, type Transition, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { AnimatePresence, m, type Transition } from "motion/react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { cn } from "@babylog/ui/utils";
 
 export const SPRING: Transition = { type: "spring", stiffness: 520, damping: 38, mass: 0.8 };
@@ -30,37 +30,6 @@ export function Collapse({ show, children, className }: { show: boolean; childre
         </m.div>
       )}
     </AnimatePresence>
-  );
-}
-
-/** A number that counts to its new value (tiles, totals). */
-export function AnimatedNumber({ value, format = (n) => n.toLocaleString("ko-KR") }: { value: number; format?: (n: number) => string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const from = useRef(0);
-  const reduce = useReducedMotion();
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (reduce) {
-      el.textContent = format(value);
-      from.current = value;
-      return;
-    }
-    const decimals = Number.isInteger(value) ? 0 : 1;
-    const controls = animate(from.current, value, {
-      duration: 0.6,
-      ease: EASE_OUT,
-      onUpdate: (v) => {
-        el.textContent = format(Number(v.toFixed(decimals)));
-      },
-    });
-    from.current = value;
-    return () => controls.stop();
-  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <span ref={ref} className="tabular-nums">
-      {format(reduce ? value : 0)}
-    </span>
   );
 }
 

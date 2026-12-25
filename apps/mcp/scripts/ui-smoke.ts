@@ -4,11 +4,9 @@
  *
  *   npx tsx scripts/ui-smoke.ts            (SHOTS=<dir> to save screenshots)
  *
- * New account → start a family → log feedings and a diaper → the next feeding form
- * starts from the last one (other breast) → edit, delete → invite code → Claude
- * receives what was done in the screen through updateModelContext → the feeding and
- * diaper report screens (from the home cards and from a get_records call), with charts →
- * formula products and cans (register with expiry, open, add cans, warnings, pick when logging).
+ * New account → start a family → log, correct and delete records in place → the calendar and an
+ * earlier day → the folded subjects (weight, trends, family, vaccinations, formula) → what each
+ * tool opens. Claude receives what was done in the screen through updateModelContext.
  */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -51,7 +49,9 @@ async function open(theme: "light" | "dark", extra = ""): Promise<{ page: Page; 
   return { page, app };
 }
 const shot = async (page: Page, name: string) => {
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ui-${name}.png`, fullPage: true });
+  if (!SHOTS) return;
+  await page.waitForTimeout(500); // forms unfold and marks move into place
+  await page.screenshot({ path: `${SHOTS}/ui-${name}.png`, fullPage: true });
 };
 /** No sideways scroll once the screen has slid in; a screen that stays too wide fails. */
 const fits = (app: Frame) =>
@@ -59,6 +59,18 @@ const fits = (app: Frame) =>
     .waitForFunction(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth, null, { timeout: 3000 })
     .then(() => true, () => false);
 const modelContext = (page: Page) => page.evaluate(() => (window as { modelContext?: string }).modelContext ?? "");
+
+/** Unfold one of the subjects at the end of the screen. */
+const unfold = (app: Frame, id: string) => app.click(`[data-section=${id}] > button`);
+const row = (text: string) => `button.row:has-text('${text}')`;
+/** Every control can be hit with a thumb. */
+async function tappable(app: Frame, what: string) {
+  const small = await app.$$eval("button, [role=tab], [role=radio], summary", (els) =>
+    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),
+  );
+  check(small.length === 0, `${what}: tap targets are at least 40px tall${small.length ? `: ${small.join(", ")}` : ""}`);
+  check(await fits(app), `${what}: no sideways scroll`);
+}
 
 try {
   const { page, app } = await open("light");
@@ -69,125 +81,153 @@ try {
   await app.waitForSelector("h1:has-text('하율')");
   check(true, "family created from the setup screen");
 
+  // the birth date is asked for where it is missing
+  const seoul = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(d);
+  const inDays = (n: number) => seoul(new Date(Date.now() + n * 86_400_000));
+  await app.click("button:has-text('생일 등록하기')");
+  await app.fill("header input[type=date]", inDays(-66));
+  await app.click("header button:has-text('저장')");
+  await app.waitForSelector("header:has-text('생후 67일째')");
+  check(true, "the birthday is set in the header");
+
   // formula 120 (defaults)
-  await app.click("button:has-text('수유 기록')");
+  await app.click("button[aria-label='수유 기록']");
   await app.click("[role=radio]:has-text('분유')");
-  await app.click("button:has-text('저장')");
-  await app.waitForSelector("button.row:has-text('분유 · 120ml')");
-  check(true, "formula feeding saved with default 120ml");
+  await app.click(".recorder button:has-text('저장')");
+  await app.waitForSelector(row("120ml"));
+  check(await app.locator("[role=status]:has-text('기록했어요'):has-text('120ml')").count(), "formula feeding saved with default 120ml, and the screen says so");
+  await app.waitForSelector(".recorder .record-form", { state: "detached" });
+  check(/방금|1분 전/.test((await app.textContent("section[aria-label='지금']"))!), "the top panel counts from the new feeding");
 
   // breast, left, 15 min
-  await app.click("button:has-text('수유 기록')");
+  await app.click("button[aria-label='수유 기록']");
   await app.click("[role=radio]:has-text('직수')");
   await app.click("[role=radio]:has-text('왼쪽')");
   await shot(page, "2-feed-form");
-  await app.click("button:has-text('저장')");
-  await app.waitForSelector("button.row:has-text('직수 · 왼쪽 · 15분')");
+  await app.click(".recorder button:has-text('저장')");
+  await app.waitForSelector(row("왼쪽"));
   check(true, "breast feeding saved");
 
-  // next feeding starts from the last one, other side
-  await app.click("button:has-text('수유 기록')");
+  // next feeding starts from the last one, other side; another button switches the form
+  await app.waitForSelector(".recorder .record-form", { state: "detached" });
+  await app.click("button[aria-label='수유 기록']");
   check(await app.locator("[role=radio][data-state=on]:has-text('직수')").count(), "new feeding form defaults to the last kind");
   check(await app.locator("[role=radio][data-state=on]:has-text('오른쪽')").count(), "new feeding form switches to the other breast");
-  await app.click("button[aria-label='닫기']");
-
-  // diaper with color
-  await app.click("button:has-text('기저귀 기록')");
+  await app.click("button[aria-label='기저귀 기록']");
   await app.click("[role=radio]:has-text('둘 다')");
+  check((await app.locator(".recorder .record-form").count()) === 1, "another button switches the form in place");
   await app.click(".swatches [aria-label='노랑']");
   check(await app.locator(".swatch-label:has-text('노랑')").count(), "selected stool color is named");
   await app.click("[role=radio]:has-text('보통')");
   await app.fill("input[placeholder='선택']", "양 많음");
   await shot(page, "3-diaper-form");
-  await app.click("button:has-text('저장')");
-  await app.waitForSelector("button.row:has-text('양 많음')");
+  await app.click(".recorder button:has-text('저장')");
+  await app.waitForSelector(row("양 많음"));
   check(true, "diaper with color, texture and memo saved");
-  await shot(page, "4-home");
-
   const ctx = await modelContext(page);
   check(ctx.includes("기록했습니다") && ctx.includes("다시 기록하지 말 것"), "Claude is told what was recorded in the screen");
 
-  // edit then delete the formula record
-  await app.click("button.row:has-text('분유 · 120ml')");
-  await app.click(".stepper button[aria-label='늘리기']");
-  await app.click("button:has-text('저장')");
-  await app.waitForSelector("button.row:has-text('분유 · 130ml')");
-  check(true, "record edited");
-  await app.click("button.row:has-text('분유 · 130ml')");
-  await app.click("button:has-text('삭제')");
-  await app.click("button:has-text('정말 삭제')");
-  await app.waitForSelector("button.row:has-text('분유')", { state: "detached" });
+  // edit in the record's own row, then delete
+  await app.click(row("120ml"));
+  await app.click(".day .stepper button[aria-label='늘리기']");
+  await shot(page, "4-edit");
+  await app.click(".day button:has-text('저장')");
+  await app.waitForSelector(row("130ml"));
+  await app.waitForSelector(".day .record-form", { state: "detached" });
+  check(true, "record edited in its row");
+  await app.click(row("130ml"));
+  await app.click(".day button:has-text('삭제')");
+  await app.click(".day button:has-text('정말 삭제')");
+  await app.waitForSelector(row("130ml"), { state: "detached" });
   check((await modelContext(page)).includes("삭제했습니다"), "record deleted and Claude told");
 
-  // family panel and invite
-  await app.click("button:has-text('가족')");
-  await app.click("button:has-text('초대 코드 만들기')");
-  await app.waitForSelector(".invite strong");
-  check(/^[A-Z0-9]{8}$/.test((await app.textContent(".invite strong"))!.trim()), "invite code shown");
-  await shot(page, "5-family");
-
-  // a week of past records over MCP, so the report charts have days to draw
+  // a week of past records over MCP
   const mcp = new Client({ name: "ui-smoke", version: "0" });
   await mcp.connect(new StreamableHTTPClientTransport(new URL(MCP_URL), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
-  const seoul = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(d);
-  for (let i = 1; i <= 6; i++) {
-    const day = seoul(new Date(Date.now() - i * 86_400_000));
+  for (let i = 1; i <= 8; i++) {
+    const day = inDays(-i);
     for (const [h, ml] of [["03:00", 90 + i * 10], ["09:00", 120], ["15:00", 110 + (i % 3) * 20]] as const)
       await mcp.callTool({ name: "log_feeding", arguments: { kind: "formula", amount_ml: ml, at: `${day}T${h}` } });
     for (let k = 0; k < 3 + (i % 3); k++)
       await mcp.callTool({ name: "log_diaper", arguments: { kind: (["wet", "dirty", "both"] as const)[(k + i) % 3], at: `${day}T${String(8 + k * 3).padStart(2, "0")}:30` } });
     if (i % 2 === 0) await mcp.callTool({ name: "log_weight", arguments: { weight_kg: 4.3 - i * 0.03, at: `${day}T10:00` } });
   }
-  await mcp.close();
 
-  // report screens: feeding (7 days) from the home card, then diaper, then one day
-  await app.click("button:has-text('가족')");
-  await app.click(".last:has-text('마지막 수유')");
-  await app.waitForSelector("h1:has-text('수유 기록')");
-  check(await app.locator("svg[role=img]").count(), "feeding report draws a 7-day chart");
-  check(await app.locator("[role=tab][data-state=active]:has-text('양')").count(), "feeding chart starts on amount (ml)");
-  await app.click("svg[role=img] >> nth=0", { position: { x: 300, y: 100 } });
-  check(/ml/.test((await app.textContent("[aria-live=polite]")) ?? ""), "tapping a day reads its value");
-  await shot(page, "6-feeding-report");
-  await app.click("[role=tab]:has-text('기저귀')");
-  await app.waitForSelector("h1:has-text('기저귀 기록')");
-  check(await app.locator("text=소변만").count() && (await app.locator("text=대변만").count()), "diaper chart separates pee and poop");
-  await shot(page, "7-diaper-report");
-  await app.click("[role=tab]:has-text('몸무게')");
-  await app.waitForSelector("h1:has-text('몸무게 기록')");
-  await app.waitForSelector("svg[aria-label='몸무게 변화 그래프']"); // drawn once the card's width is known
-  check(true, "weight report draws the weighings as a line");
-  await shot(page, "7b-weight-report");
-  await app.click("[role=tab]:has-text('기저귀')");
-  await app.waitForSelector("h1:has-text('기저귀 기록')");
-  await app.click("button[aria-pressed]:has-text('오늘')");
-  await app.waitForSelector("text=양 많음");
-  check(true, "one-day diaper report lists the records");
-  await app.click("button[aria-label='기록 화면으로']");
-  await app.waitForSelector("h1:has-text('하율')");
-  check(true, "back to the record screen");
+  // calendar: a week, the week before, the month; a day shows its records and takes new ones
+  await app.click("button[aria-label='이전 주']");
+  await app.waitForSelector(`[aria-current=date][data-cal-date='${inDays(-7)}']`);
+  check((await app.locator("[data-cal-grid] tbody tr").count()) === 1, "the calendar shows a week, and goes back by one");
+  await app.waitForSelector(row("160ml"));
+  check((await app.locator(".day [aria-label='이 날 기록 추가']").count()) === 1, "an earlier day has its own buttons to record");
+  await app.click(".day button[aria-label='기저귀 기록']");
+  check(await app.locator(`.day label:has-text('${inDays(-7).slice(5).replace("-", "/")} 시각')`).count(), "a record for an earlier day asks for its time");
+  await app.click(".day button:has-text('취소')");
+  await app.click("button:has-text('한 달 보기')");
+  await app.waitForFunction(() => document.querySelectorAll("[data-cal-grid] tbody tr").length >= 4);
+  check(true, "the calendar unfolds to the month");
+  await shot(page, "5-month");
+  await app.click("button:has-text('한 주만 보기')");
+  await app.click("[data-cal-title] + a, [data-cal-title] + button");
+  await app.waitForSelector(`[aria-current=date][data-cal-date='${inDays(0)}']`);
+  await app.waitForSelector(row("양 많음"));
+  check((await app.locator("circle[data-ring]").count()) === 2, "the rings fill toward the usual gap");
 
-  // weight: the form starts from the last weighing and tells the change
-  await app.click("button:has-text('몸무게 기록')");
-  await app.waitForSelector("input[aria-label='몸무게 (kg)']");
+  // weight: the form starts from the last weighing and tells the change; the section draws the line
+  await app.click("button[aria-label='몸무게 기록']");
   check((await app.inputValue("input[aria-label='몸무게 (kg)']")) === "4.24", "weight form starts from the last weighing");
   await app.click("button[aria-label='50g 늘리기']");
   check(await app.locator("text=지난번 4.24kg보다 +50g").count(), "weight form shows the change");
-  await app.click("button:has-text('저장')");
-  await app.waitForSelector("button:has-text('몸무게 기록'):has-text('4.29kg')");
-  check(true, "a weighing logged from the screen");
+  await app.click(".recorder button:has-text('저장')");
+  await app.waitForSelector("[data-section=weight]:has-text('4.29kg')");
+  await unfold(app, "weight");
+  await app.waitForSelector("[data-section=weight] svg[aria-label^='몸무게 변화']");
+  check(true, "a weighing logged, and the weight section draws the line");
+  await unfold(app, "weight");
 
-  // formula: register a product with cans, open one, add more, then pick it when logging
-  const inDays = (n: number) => seoul(new Date(Date.now() + n * 86_400_000));
-  await app.click("header button:has-text('분유')");
-  await app.waitForSelector("h1:has-text('분유')");
-  // the catalog: search, pick (fills can size and mixing ratio), go back, then type one in by hand
+  // trends
+  await unfold(app, "period");
+  await app.waitForSelector("[data-section=period] svg[aria-label='일별 수유']");
+  await app.click("[data-section=period] svg[aria-label='일별 수유']", { position: { x: 80, y: 60 } });
+  check(/\d+회 · \d+ml/.test((await app.textContent("[data-section=period] [aria-live=polite]")) ?? ""), "tapping a day of the trend reads its values");
+  await app.click("[data-section=period] [role=radio]:has-text('14일')");
+  await app.waitForFunction(() => document.querySelector("[data-section=period]")?.textContent?.includes("하루 평균") && document.querySelector("[data-section=period] [data-state=on]")?.textContent === "14일");
+  check(true, "the trend covers a longer period");
+  await shot(page, "6-trend");
+  await unfold(app, "period");
+
+  // family: invite
+  await unfold(app, "family");
+  await app.click("[data-section=family] button:has-text('가족 초대')");
+  await app.waitForSelector(".invite code");
+  check(/(\/join\/)?[A-Z0-9]{8}$/.test((await app.textContent(".invite code"))!.trim()), "an invite to send is shown");
+  await tappable(app, "family");
+  await shot(page, "7-family");
+  await unfold(app, "family");
+
+  // vaccinations: due at two months, recorded in place
+  await unfold(app, "vaccines");
+  await app.waitForSelector(".todo .shot");
+  const before = await app.locator(".todo .shot").count();
+  await app.click(".todo .shot button >> nth=0");
+  await app.click(".todo button:has-text('맞았어요')");
+  await app.waitForFunction((n) => document.querySelectorAll(".todo .shot").length < n, before);
+  check(true, "a due vaccination is recorded in its row");
+  await app.click("[data-section=vaccines] button:has-text('국가예방접종 전체')");
+  await tappable(app, "vaccinations");
+  await shot(page, "8-vaccines");
+  await unfold(app, "vaccines");
+
+  // formula: register from the catalog list or by hand, open a can, add more
+  await unfold(app, "formula");
   await app.fill(".catalog-picker input[type=search]", "1단계");
   await app.waitForSelector(".catalog-hits button");
   check(true, "catalog search lists products");
-  await shot(page, "14-formula-catalog");
+  await shot(page, "9-formula-catalog");
   await app.click(".catalog-hits button >> nth=0");
-  check((await app.inputValue(".add-product input[placeholder='예: 800']")) !== "", "picking a catalog product fills the can size");
+  check((await app.locator(".add-product input[placeholder='예: 800']").count()) === 0, "a catalog product asks only for cans, expiry and price");
+  await shot(page, "9-formula-picked");
+  await app.click(".add-product button:has-text('조유 기준 고치기')");
+  check((await app.inputValue(".add-product input[placeholder='예: 800']")) !== "", "what the catalog filled in can be corrected");
   await app.click(".add-product button[aria-label='다시 찾기']");
   await app.click(".catalog-picker button:has-text('직접 입력')");
   await app.fill("input[placeholder='예: 앱솔루트 명작 2단계']", "앱솔루트 명작 2단계");
@@ -199,8 +239,7 @@ try {
   await app.fill(".add-product input[placeholder='예: 30']", "30");
   await app.click(".add-product button:has-text('등록')");
   await app.waitForSelector(".product:has-text('새 통 2개')");
-  check(true, "product registered with two cans and their expiry");
-  check(await app.locator(".product .price:has-text('100ml당 약 573원')").count(), "product shows price and cost per 100ml");
+  check(await app.locator(".product .price:has-text('100ml당 약 573원')").count(), "product registered with two cans, its price and cost per 100ml");
   await app.click(".cans button:has-text('개봉') >> nth=0");
   await app.waitForSelector(".product:has-text('새 통 1개') .opened:has-text('사용 중')");
   check(true, "a can opened from the list");
@@ -209,114 +248,151 @@ try {
   await app.click(".add-cans button:has-text('추가')");
   await app.waitForSelector(".product:has-text('새 통 2개')");
   check(await app.locator(".formula-alerts:has-text('미개봉')").count(), "can expiring within 30 days is flagged");
-  await shot(page, "10-formula");
-  await app.click(".product button[aria-label$='수정']");
-  check((await app.inputValue(".edit-product input[placeholder='예: 32000']")) === "32000", "edit form shows the saved price");
-  await shot(page, "13-formula-edit");
-  await app.click(".product button[aria-label$='수정']");
   await app.click("button[aria-label='사용 중인 통 가격 고치기']");
   await app.fill(".can-price input", "25000");
   await app.click(".can-price button:has-text('저장')");
   await app.waitForSelector(".opened .can-price-text:has-text('25,000원')");
   check(await app.locator(".product .price:has-text('100ml당 약 448원')").count(), "pricing the open can changes the cost per 100ml");
-  check(await app.locator(".cans .can-price-text:has-text('32,000원')").count() === 2, "new cans keep their own price");
-  await app.click("button[aria-label='기록 화면으로']");
-  await app.waitForSelector(".formula-warning");
-  check(true, "home shows the formula warning");
-  await app.click("button:has-text('수유 기록')");
+  check((await app.locator(".cans .can-price-text:has-text('32,000원')").count()) === 2, "new cans keep their own price");
+  await app.click(".cans button[aria-label$='통 고치기'] >> nth=1");
+  await app.click(".cans button:has-text('통 삭제')");
+  await app.click(".cans button:has-text('정말 삭제')");
+  await app.waitForSelector(".product:has-text('새 통 1개')");
+  check(true, "a can is removed from inside its row");
+  await tappable(app, "formula");
+  await shot(page, "10-formula");
+  await unfold(app, "formula");
+
+  // a notice leads to its subject alone, and one button back
+  await app.click(".notices button:has-text('유통기한')");
+  await app.waitForSelector("button:has-text('전체 기록 보기')");
+  await app.waitForSelector(".product");
+  check((await app.locator("section[aria-label='지금']").count()) === 0, "a notice opens its subject alone");
+  await app.click("button:has-text('전체 기록 보기')");
+  await app.waitForSelector("section[aria-label='지금']");
+  check(true, "one button leads back to the whole screen");
+
+  await app.click("button[aria-label='수유 기록']");
   await app.click("[role=radio]:has-text('분유')");
   check(await app.locator(".products [role=radio][data-state=on]:has-text('앱솔루트')").count(), "feeding form preselects the formula product");
   await shot(page, "11-feed-formula");
-  await app.click("button:has-text('저장')");
-  await app.waitForSelector("button.row:has-text('분유 · 앱솔루트 명작 2단계')");
-  check(true, "formula feeding saved with its product");
-  check(await app.locator("button.row:has-text('120ml · 538원')").count(), "formula feeding shows its cost");
+  await app.click(".recorder button:has-text('저장')");
+  await app.waitForSelector(row("앱솔루트 명작 2단계 · 538원"));
+  check(true, "formula feeding saved with its product and cost");
 
-  const viaFormula = await open("light", `&tool=manage_formula&args=${encodeURIComponent(JSON.stringify({ action: "list" }))}`);
-  await viaFormula.app.waitForSelector(".product:has-text('앱솔루트')");
-  const small3 = await viaFormula.app.$$eval("button", (els) =>
-    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),
-  );
-  check(small3.length === 0, `formula tap targets are at least 40px tall${small3.length ? `: ${small3.join(", ")}` : ""}`);
-  check(await fits(viaFormula.app), "formula screen has no horizontal overflow");
-  await viaFormula.page.close();
+  // what each tool opens
+  const tool = (name: string, args: object, theme: "light" | "dark" = "light") => open(theme, `&tool=${name}&args=${encodeURIComponent(JSON.stringify(args))}`);
+  await mcp.callTool({ name: "manage_supplements", arguments: { action: "add", name: "비타민D", unit: "방울", serving: 2, nutrients: { vitamin_d_ug: 10 } } });
+  await mcp.callTool({ name: "manage_supplements", arguments: { action: "add", name: "유산균", unit: "포", nutrients: { probiotics_cfu: 10 } } });
+  await mcp.callTool({ name: "manage_formula", arguments: { action: "add_product", catalog: "aptamil-de-pronutra-1-powder-800" } });
+  await mcp.callTool({ name: "log_feeding", arguments: { kind: "formula", amount_ml: 200, formula: "압타밀" } });
 
-  const viaTool = await open("light", `&tool=get_records&args=${encodeURIComponent(JSON.stringify({ type: "feeding", days: 7 }))}`);
-  await viaTool.app.waitForSelector("h1:has-text('수유 기록')");
-  check(await viaTool.app.locator("svg[role=img]").count(), "get_records opens the feeding report with a chart");
-  const small2 = await viaTool.app.$$eval("button, [role=tab]", (els) =>
-    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent),
-  );
-  check(small2.length === 0, `report tap targets are at least 40px tall${small2.length ? `: ${small2.join(", ")}` : ""}`);
-  check(await fits(viaTool.app), "report has no horizontal overflow");
-  await viaTool.page.close();
+  await Promise.all([
+    (async () => {
+      const t = await tool("manage_formula", { action: "list" });
+      await t.app.waitForSelector(".product:has-text('100ml당 68kcal')");
+      check((await t.app.locator("section[aria-label='지금']").count()) === 0, "manage_formula opens the formula alone, with its energy");
+      await tappable(t.app, "formula alone");
+      await t.page.close();
+    })(),
+    (async () => {
+      const t = await tool("manage_vaccines", { action: "schedule" });
+      await t.app.waitForSelector("[data-section=vaccines] .todo .shot");
+      await tappable(t.app, "vaccinations alone");
+      await t.app.click("button:has-text('전체 기록 보기')");
+      await t.app.waitForSelector("section[aria-label='지금']");
+      check(true, "manage_vaccines opens the schedule alone, then the whole screen");
+      await t.page.close();
+    })(),
+    (async () => {
+      const t = await tool("get_records", { type: "feeding", days: 7 });
+      await t.app.waitForSelector("h2:has-text('수유 추이')");
+      await t.app.waitForSelector("svg[aria-label='일별 수유']");
+      check((await t.app.locator("svg[aria-label='일별 기저귀']").count()) === 0 && /136kcal/.test((await t.app.textContent(".period")) ?? ""), "get_records over days opens the trend of that type, with average energy");
+      await tappable(t.app, "trend");
+      await shot(t.page, "12-trend-feeding");
+      await t.page.close();
+    })(),
+    (async () => {
+      const t = await tool("get_records", { type: "weight", days: 30 });
+      await t.app.waitForSelector("svg[aria-label^='몸무게 변화']");
+      check(true, "get_records for weight opens the weight line");
+      await t.page.close();
+    })(),
+    (async () => {
+      const t = await tool("get_records", { date: inDays(-2), days: 1 });
+      await t.app.waitForSelector(".day h2:has-text('일 (')");
+      await t.app.waitForSelector(row("110ml"));
+      check(true, "get_records for one day opens that day's card");
+      await t.page.close();
+    })(),
+  ]);
 
-  // nutrition: a catalog product with label values, one feeding, then the day's report
-  const tool = (name: string, args: object) => {
-    return open("light", `&tool=${name}&args=${encodeURIComponent(JSON.stringify(args))}`);
-  };
-  const added = await tool("manage_formula", { action: "add_product", catalog: "aptamil-de-pronutra-1-powder-800" });
-  await added.app.waitForSelector(".product:has-text('100ml당 68kcal')");
-  check(true, "a catalog product shows its energy");
-  await added.page.close();
-  await (await tool("log_feeding", { kind: "formula", amount_ml: 200, formula: "압타밀" })).page.close();
   const nutrition = await tool("get_records", { type: "feeding", days: 1 });
-  await nutrition.app.waitForSelector(".nutrition:has-text('136kcal')");
-  check(/단백질/.test((await nutrition.app.textContent(".nutrition")) ?? ""), "the day's report shows nutrition from the formula");
-  check(await fits(nutrition.app), "nutrition has no horizontal overflow");
-  await shot(nutrition.page, "15-nutrition");
-  await nutrition.app.click("button[aria-pressed]:has-text('7일')");
-  await nutrition.app.waitForSelector(".nutrition:has-text('하루 평균 136kcal'):has-text('15g')");
-  check((await nutrition.app.locator(".nutrition svg[role=img]").count()) === 0, "a period shows daily averages in numbers, no chart");
-  await shot(nutrition.page, "15-nutrition-week");
+  await nutrition.app.waitForSelector("section[aria-label='영양']:has-text('136kcal')");
+  check(/단백질/.test((await nutrition.app.textContent("section[aria-label='영양']")) ?? ""), "the day shows nutrition from the formula");
+  check(await fits(nutrition.app), "the day has no sideways scroll");
+  await shot(nutrition.page, "13-day");
   await nutrition.page.close();
 
-  // supplements: one tap logs the usual dose, the time opens the record, the report counts days
-  await (await tool("manage_supplements", { action: "add", name: "비타민D", unit: "방울", serving: 2, nutrients: { vitamin_d_ug: 10 } })).page.close();
-  await (await tool("manage_supplements", { action: "add", name: "유산균", unit: "포", nutrients: { probiotics_cfu: 10 } })).page.close();
+  // supplements: one tap logs the usual dose; again, or on an earlier day, the form asks
   const sup = await open("light");
-  await sup.app.click(".supplements button:has-text('먹임') >> nth=0");
-  await sup.app.waitForSelector(".supplements button[aria-label^='비타민D'][aria-label$='기록 수정']");
-  await sup.app.waitForSelector("button.row:has-text('비타민D · 2방울')");
-  check(true, "one tap logs a supplement");
-  await shot(sup.page, "16-supplements");
-  await sup.app.click(".supplements button[aria-label$='기록 수정']");
-  await sup.app.waitForSelector("input[aria-label='먹인 양']");
-  await sup.app.click("button[aria-label='줄이기']");
-  await sup.app.click("button:has-text('저장')");
-  await sup.app.waitForSelector("button.row:has-text('비타민D · 1방울')");
+  await sup.app.click(".supplements button:has-text('비타민D')");
+  await sup.app.waitForSelector(row("비타민D"));
+  await sup.app.waitForSelector(".supplements button[aria-label*='비타민D'][aria-label*='더 먹임']");
+  check(true, "one tap logs a supplement, and its button shows when");
+  await shot(sup.page, "14-home");
+  await sup.app.click(".supplements button:has-text('비타민D')");
+  await sup.app.waitForSelector(".recorder input[aria-label='먹인 양']");
+  check(true, "a second dose is asked about first");
+  await sup.app.click(".recorder button:has-text('취소')");
+  await sup.app.click(row("비타민D"));
+  await sup.app.click(".day button[aria-label='줄이기']");
+  await sup.app.click(".day button:has-text('저장')");
+  await sup.app.waitForSelector(row("1방울"));
   check(true, "a supplement's dose can be fixed");
-  await sup.app.click("button[aria-label='이전 날']");
-  await sup.app.click(".supplements:has-text('이 날 영양제') button:has-text('먹임') >> nth=0");
-  await sup.app.waitForSelector("input[aria-label='먹인 양']");
-  check((await sup.app.locator("input[type=time]").count()) === 1, "an earlier day asks for the time");
-  await sup.app.click("button:has-text('저장')");
-  await sup.app.waitForSelector("button.row:has-text('비타민D · 2방울')");
+  await sup.app.click("button[aria-label='이전 주']");
+  await sup.app.click(".day .supplements button:has-text('비타민D')");
+  await sup.app.waitForSelector(".day input[aria-label='먹인 양']");
+  check(await sup.app.locator(".recorder button[aria-label*='비타민D'][aria-label*='오늘 먹임']").count(), "with another day chosen, today's buttons still say what was given today");
+  check((await sup.app.locator(".day .recorder input[type=time]").count()) === 1, "an earlier day asks for the time");
+  await sup.app.click(".day .recorder button:has-text('저장')");
+  await sup.app.waitForSelector(row("2방울"));
+  await tappable(sup.app, "the whole screen");
   await sup.page.close();
-  const supReport = await tool("get_records", { type: "supplement", days: 7 });
-  await supReport.app.waitForSelector(".supplement-report:has-text('7일 중 2일')");
-  check(await fits(supReport.app), "the supplement report has no horizontal overflow");
-  await shot(supReport.page, "17-supplement-report");
+  const supReport = await tool("get_records", { type: "supplement", days: 14 });
+  await supReport.app.waitForSelector(".supplement-days:has-text('14일 중 2일')");
+  check(await fits(supReport.app), "the supplement trend counts the days");
   await supReport.page.close();
+  await mcp.close();
 
-  await app.click("button:has-text('가족')");
-  const small = await app.$$eval("button", (els) =>
-    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),
-  );
-  check(small.length === 0, `tap targets are at least 40px tall${small.length ? `: ${small.join(", ")}` : ""}`);
-  const overflow = await app.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-  check(!overflow, "no horizontal overflow at 390px");
+  // a second baby: tabs on top switch between them, and an open trend follows
+  const two = await open("light");
+  await two.app.waitForSelector("button.row");
+  await unfold(two.app, "period");
+  await two.app.waitForSelector("svg[aria-label='일별 수유']");
+  await unfold(two.app, "family");
+  await two.app.click("[data-section=family] button:has-text('아기 추가')");
+  await two.app.fill("[data-section=family] input[aria-label='아기 이름']", "하준");
+  await two.app.click("[data-section=family] button:text-is('추가')");
+  await two.app.click("[role=tab]:has-text('하준')");
+  await two.app.waitForSelector("h1:has-text('하준')");
+  await two.app.waitForSelector("text=기록이 없어요");
+  await two.app.click("button[aria-label='기저귀 기록']");
+  await two.app.click(".recorder button:has-text('저장')");
+  await two.app.waitForSelector(row("소변"));
+  await two.app.click("[role=tab]:has-text('하율')");
+  await two.app.waitForSelector(row("비타민D"));
+  check(await fits(two.app), "tabs switch between two babies");
+  await shot(two.page, "16-two-babies");
+  await two.page.close();
 
   if (SHOTS) {
     const dark = await open("dark");
     await dark.app.waitForSelector("button.row");
-    await shot(dark.page, "8-home-dark");
-    const darkReport = await open("dark", `&tool=get_records&args=${encodeURIComponent(JSON.stringify({ type: "diaper", days: 7 }))}`);
-    await darkReport.app.waitForSelector("svg[role=img]");
-    await shot(darkReport.page, "9-diaper-report-dark");
-    const darkFormula = await open("dark", `&tool=manage_formula&args=${encodeURIComponent(JSON.stringify({ action: "list" }))}`);
-    await darkFormula.app.waitForSelector(".product");
-    await shot(darkFormula.page, "12-formula-dark");
+    await unfold(dark.app, "weight");
+    await dark.page.waitForTimeout(600);
+    await shot(dark.page, "15-home-dark");
   }
   console.log("\nui smoke passed");
 } finally {
