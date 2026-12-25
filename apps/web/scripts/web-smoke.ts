@@ -192,6 +192,79 @@ check(csvText.includes("비타민D,2방울"), "CSV export has the supplements");
 const anon = await (await fetch(`${BASE}/app/export.csv`, { redirect: "manual" })).status;
 check(anon === 302, "CSV export needs a session");
 
+// family: an invite link from the web, joined by a new account and by one with an unused family
+{
+  const makeInvite = async () => {
+    await page.goto(`${BASE}/app`);
+    await page.click("a:has-text('가족 초대')");
+    const before = await page.locator("[data-invite]").count();
+    await page.click("form[action='/app/family/invites'] button");
+    await page.waitForFunction((n) => document.querySelectorAll("[data-invite]").length === n + 1, before);
+    return (await page.locator("[data-invite] [data-copy]").first().getAttribute("data-copy"))!;
+  };
+  const guest = async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "ko-KR" });
+    return { c, p: await c.newPage(), email: `guest-${Date.now()}@example.com` };
+  };
+  const signUp = async (p: Page, mail: string) => {
+    await p.fill("#email", mail);
+    await p.fill("#password", password);
+    await p.fill("#password-confirm", password);
+    if (await p.locator("#firstName").count()) await p.fill("#firstName", "배우자");
+    if (await p.locator("#lastName").count()) await p.fill("#lastName", "테스트");
+    await p.click("[type=submit]");
+  };
+  const SHOTS = process.env.SHOTS;
+  const shot = async (p: Page, name: string) => void (SHOTS && (await p.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true })));
+  const fits = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+  const link = await makeInvite();
+  check(link.startsWith(`${BASE}/join/`), "the web makes an invite link");
+  const a = await guest();
+  await a.p.goto(link);
+  check(!(await text(a.p)).includes("하율"), "an invite says nothing about the family before a login");
+  await shot(a.p, "join-anon");
+  await a.p.click("a:has-text('회원가입') >> nth=-1");
+  await signUp(a.p, a.email);
+  await a.p.waitForURL(link);
+  check((await text(a.p)).includes("하율") && (await fits(a.p)), "signing up from the link comes back to the invite");
+  check((await page.request.get(`${BASE}/app/family`).then((r) => r.text())).includes(link), "opening the link does not use it up");
+  await shot(a.p, "join");
+  await a.p.click("button:has-text('참여하기')");
+  await a.p.waitForSelector("[data-report]");
+  check((await text(a.p)).includes("양 많음"), "the new member sees the family's records");
+  await a.p.goto(`${BASE}/app/family`);
+  check((await text(a.p)).includes("구성원 2명") && (await fits(a.p)), "both are listed as members");
+  const small = await a.p.$$eval("main a, main button", (els) => els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.textContent));
+  check(small.length === 0, `family tap targets are at least 44px tall${small.length ? `: ${small.join(", ")}` : ""}`);
+
+  // signed up before being invited, with a code typed on the empty report
+  const b = await guest();
+  await b.p.goto(`${BASE}/signup`);
+  await signUp(b.p, b.email);
+  await b.p.waitForURL(`${BASE}/app**`);
+  await b.p.goto(link);
+  check((await text(b.p)).includes("쓸 수 없는 초대"), "a used link is refused");
+  const second = await makeInvite();
+  await shot(page, "family");
+  const posted = await fetch(`${BASE}/join/${second.split("/").pop()}`, { method: "POST", redirect: "manual" });
+  check(posted.status === 303 && (await page.request.get(second).then((r) => r.text())).includes("이미"), "joining needs a login, and members are told they already belong");
+  await b.p.goto(`${BASE}/app`);
+  await shot(b.p, "empty");
+  await b.p.fill("#code", second.split("/").pop()!.toLowerCase());
+  await b.p.click("button:has-text('참여')");
+  await b.p.click("button:has-text('참여하기')");
+  await b.p.waitForSelector("[data-report]");
+  check((await text(b.p)).includes("양 많음"), "an account that already signed up joins by a typed code");
+
+  const third = await makeInvite();
+  await page.click("[data-invite] button:has-text('취소')");
+  await page.waitForFunction((l) => !document.querySelector(`[data-copy="${l}"]`), third);
+  check((await page.request.get(third)).status() === 404, "a cancelled link no longer works");
+  await a.c.close();
+  await b.c.close();
+}
+
 // 4. admin
 const tok = await (
   await fetch(`${KC}/realms/master/protocol/openid-connect/token`, {

@@ -1,4 +1,4 @@
-import { Download, Droplets, KeyRound, Milk, RefreshCw, Smartphone, Users, Weight } from "lucide-react";
+import { Download, Droplets, KeyRound, Milk, RefreshCw, Smartphone, UserPlus, Users, Weight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -319,7 +319,13 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
                   </Badge>
                 ))}
               </div>
-              <p className="text-muted-foreground text-xs">기록 입력·수정, 초대 코드, 아기 추가·생일, 가족 나가기는 Claude에서 합니다.</p>
+              <Button asChild variant="outline" className="h-11">
+                <a href="/app/family">
+                  <UserPlus />
+                  가족 초대
+                </a>
+              </Button>
+              <p className="text-muted-foreground text-xs">기록 입력·수정, 아기 추가·생일, 가족 나가기는 Claude에서 합니다.</p>
             </CardContent>
           </Card>
           <Card>

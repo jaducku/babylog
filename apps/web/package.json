@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "dev": "tsx watch --conditions=development --env-file=.env src/index.ts",
     "smoke": "tsx scripts/web-smoke.ts",
-    "build:client": "esbuild client/report.ts client/motion-on.ts client/theme.ts --bundle --minify --format=iife --target=es2020 --outdir=dist/client && esbuild sw/sw.tsx --bundle --minify --format=iife --target=es2020 --jsx=automatic --outfile=dist/sw.js"
+    "build:client": "esbuild client/report.ts client/motion-on.ts client/theme.ts client/share.ts --bundle --minify --format=iife --target=es2020 --outdir=dist/client && esbuild sw/sw.tsx --bundle --minify --format=iife --target=es2020 --jsx=automatic --outfile=dist/sw.js"
   },
   "dependencies": {
     "@babylog/core": "*",

@@ -6,6 +6,7 @@ import { createWebAuth } from "@babylog/web-kit/auth";
 import { authRoutes, siteRoutes } from "@babylog/web-kit/routes";
 import { CSS_FILE } from "./build.js";
 import { config } from "./config.js";
+import { family } from "./family.js";
 import { portal } from "./portal.js";
 import { pwa } from "./pwa.js";
 import { syncUrl } from "./snapshot.js";
@@ -56,6 +57,7 @@ app.use(async (req, _res, next) => {
   }
   next();
 });
+app.use(family);
 app.use(portal);
 app.use((err: unknown, _req: Request, res: Response, _next: () => void) => {
   logError("web request", err);
