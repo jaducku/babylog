@@ -175,8 +175,9 @@ async function syncRegistrationPolicies() {
     if (!c) return log(`policy '${name}' not found, skipped`);
     await api("PUT", `/components/${c.id}`, { ...c, config: { ...c.config, ...config } });
   };
+  // Programs that may register themselves, by the host of their redirect address: Claude, Muse (Meta), local ones.
   await set("Trusted Hosts", {
-    "trusted-hosts": ["claude.ai", "claude.com", "localhost", "127.0.0.1"],
+    "trusted-hosts": ["claude.ai", "claude.com", "agent.meta.ai", "localhost", "127.0.0.1"],
     "host-sending-registration-request-must-match": ["false"],
     "client-uris-must-match": ["true"],
   });
