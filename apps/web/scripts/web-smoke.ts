@@ -10,7 +10,7 @@
  *    Installed app: new records only on a pull, the calendar and reopening work offline, logout deletes them.
  * 4. Grant the realm role `admin` (Keycloak admin API), log in to the admin portal → every
  *    observation page renders and none contains the baby's name, the memo or the user's email;
- *    account management lists the account by email.
+ *    account management lists the account by email; a program added in the portal can register with Keycloak at once.
  *    Access tokens: made and revoked on the web, used over MCP, refused for a suspended account.
  *
  * Env: BASE (http://localhost:3002), ADMIN (http://localhost:3003), MCP_URL (http://localhost:3000/mcp), ADMIN_MCP_URL (http://localhost:3001/mcp),
@@ -360,13 +360,47 @@ check(body.includes(email) && body.includes("운영자"), "account management fi
 check(!/하율|양 많음/.test(await page.content()), "account management shows no records");
 check((await page.locator(`form[action^='/accounts/${kcUser.id}/']`).count()) === 0, "no actions on one's own account");
 
+// programs that may register themselves: added and removed in the portal, applied by Keycloak at once
+{
+  const host = `app-${Date.now()}.example.com`;
+  const register = async () =>
+    (
+      await fetch(`${KC}/realms/baby-log/clients-registrations/openid-connect`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_name: "smoke", redirect_uris: [`https://${host}/oauth/callback`], token_endpoint_auth_method: "none" }),
+      })
+    ).status;
+  const add = async (value: string) => {
+    await page.goto(`${ADMIN}/programs`);
+    await page.fill("input[name=host]:not([type=hidden])", value);
+    await page.getByRole("button", { name: "추가", exact: true }).click();
+    await page.waitForURL(/done=/);
+    return new URL(page.url()).searchParams.get("done");
+  };
+  check((await register()) === 403, "a program that is not on the list cannot register");
+  check((await add(`https://${host}/oauth/callback?x=1`)) === "added", "portal adds a program from its callback address");
+  check((await text(page)).includes(host), "added program is listed");
+  check((await register()) === 201, "the program can register right away");
+  check((await add(host.toUpperCase())) === "exists", "the same program is not added twice");
+  for (const bad of ["*.example.com", "http://example.com/cb", "10.0.0.1", "example.com:8443", "intranet"]) check((await add(bad)) === "invalid", `portal refuses ${bad}`);
+  check((await page.locator("form[action='/programs/remove'] input[value='claude.ai']").count()) === 0, "built-in programs have no remove button");
+  const forged = await page.request.post(`${ADMIN}/programs/add`, { form: { host: "evil.example.com" }, headers: { origin: "https://evil.example.com" } });
+  check(forged.status() === 403, "a form posted from another site is refused");
+  await page.locator(`form[action='/programs/remove']:has(input[value='${host}']) button`).click();
+  await page.waitForURL(/done=removed/);
+  check((await register()) === 403, "a removed program cannot register");
+  const left = (await (await kc("/clients?max=10000")).json()).filter((c: { redirectUris?: string[] }) => c.redirectUris?.some((u) => u.includes(host)));
+  for (const c of left) await kc(`/clients/${c.id}`, { method: "DELETE" });
+}
+
 await page.setViewportSize({ width: 390, height: 844 });
-const pages = [...["/", "/connect", "/app"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts"].map((p) => ADMIN + p)];
+const pages = [...["/", "/connect", "/app"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
 for (const path of pages) {
   await page.goto(path);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
-  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/`) || path === `${BASE}/app`) {
+  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app`) {
     const shown = await page.evaluate(() => ({
       tables: [...document.querySelectorAll("[data-slot=table-container]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
       lists: [...document.querySelectorAll("[data-slot=stack-list]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
@@ -388,7 +422,7 @@ check((await page.getAttribute("html", "data-theme")) === "light", "light mode t
 await page.context().clearCookies({ name: "theme" });
 await page.setViewportSize({ width: 1280, height: 720 });
 
-for (const [name, path] of [["landing", `${BASE}/`], ["report", `${BASE}/app`], ["admin", `${ADMIN}/`], ["calls", `${ADMIN}/calls`], ["accounts", `${ADMIN}/accounts`]] as const) {
+for (const [name, path] of [["landing", `${BASE}/`], ["report", `${BASE}/app`], ["admin", `${ADMIN}/`], ["calls", `${ADMIN}/calls`], ["accounts", `${ADMIN}/accounts`], ["programs", `${ADMIN}/programs`]] as const) {
   if (!process.env.SHOTS) break;
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });

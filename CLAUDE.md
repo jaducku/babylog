@@ -50,7 +50,8 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 - 도구는 적게 유지한다. 새 기능은 기존 도구의 인자/액션으로 먼저 넣을 수 있는지 본다.
 - 인증은 Keycloak(렐름 `baby-log`)이 맡고, MCP 서버는 JWT의 `iss`와 `aud`(= `PUBLIC_URL/mcp`)만 검증한다.
   예외는 사용자가 웹에서 만든 개인 액세스 토큰(`blp_…`, `packages/core/src/tokens.ts`)이다. 서비스 MCP(`apps/mcp`)만 받고 어드민 MCP는 받지 않는다. 해시만 저장하고, 쓸 때 계정이 정지되지 않았는지 Keycloak에 확인한다. 토큰을 로그에 남기지 않는다.
-- Keycloak 렐름 변경은 `apps/keycloak/src/sync.ts`에 넣는다(매 시작 시 적용). `baby-log-realm.json`은 첫 부팅 시드일 뿐이다.
+- Keycloak 렐름 변경은 `apps/keycloak/src/sync.ts`에 넣는다(매 시작 시 적용). 예외는 스스로 등록할 수 있는 MCP 프로그램의 주소 목록으로, 어드민 포탈 `/programs`에서 바꾼다.
+  포탈 서비스 계정의 `manage-realm`은 이 목록에만 쓴다. `baby-log-realm.json`은 첫 부팅 시드일 뿐이다.
 - 분유 영양성분과 섭취기준은 출처(제조사 표시값, 보건복지부·한국영양학회 표)에서 확인한 값만 넣고 추정하지 않는다. 영양제 성분은 사용자가 준 라벨 값이나 제조사 표시값만 받는다. 모유의 영양은 계산하지 않는다. 계산은 `packages/core/src/nutrition.ts` 한 곳에서 한다.
 - DB 스키마 변경은 `packages/core/src/db.ts`의 `migrations` 배열 끝에 새 항목을 추가한다. 기존 항목은 고치지 않는다.
 - 화면은 shadcn/ui(브랜드 코랄 + 무채색 테마, 라이트/다크)로 만든다. 색은 하드코딩하지 말고 테마 토큰을 쓴다. 컴포넌트는 `packages/ui/src/components`, 테마 토큰은 `packages/ui/src/theme.css` 하나를

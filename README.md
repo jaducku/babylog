@@ -50,7 +50,7 @@ Turborepo + npm workspaces 모노리포이고, 코드는 모두 TypeScript다.
 |---|---|
 | `apps/mcp` | 서비스 MCP 서버(`@babylog/mcp`). `src/` 서버, `ui/` MCP App 화면(React, 단일 HTML로 번들) |
 | `apps/web` | 유저 웹앱(`@babylog/web`) |
-| `apps/admin` | 어드민 포탈(`@babylog/admin`). `console.tsx` 관측, `accounts.tsx`·`keycloak.ts` 계정 관리 |
+| `apps/admin` | 어드민 포탈(`@babylog/admin`). `console.tsx` 관측, `accounts.tsx` 계정 관리, `programs.tsx` 연결 프로그램, `keycloak.ts` Keycloak 관리 API |
 | `apps/admin-mcp` | 어드민 MCP 서버(`@babylog/admin-mcp`). 도구 `manage_formula_catalog` |
 | `apps/keycloak` | Keycloak 이미지. `baby-log-realm.json`은 첫 부팅 시드, `src/start.ts`가 Keycloak을 띄운 뒤 `src/sync.ts`(kc-sync)로 매 시작 시 렐름 설정을 맞춘다(Bun으로 단일 실행 파일 `kc-start`). `theme/baby-log`은 로그인 화면 테마 |
 | `packages/core` | 도메인: DB 연결·마이그레이션(`db.ts`), 토큰 검증, 호출 이력, 기록·분유 로직, 분유 목록(`catalog.ts`, 시드 `data/formula_catalog.csv`) |
@@ -235,8 +235,10 @@ Keycloak은 한 인스턴스라 로컬 캐시(`KC_CACHE=local`)와 작은 힙(`J
   이 역할은 `tool_calls`와 집계 뷰(`operator_users`, `operator_daily`, `operator_totals`)만 읽을 수 있고, 기록·아기·가족·사용자 테이블은
   DB가 거부한다. 관측 화면에서 사용자 id는 앞 8자리만 보이고, 이름·이메일은 표시하지 않는다.
 - 계정 관리(`/accounts`)는 우리 DB가 아니라 Keycloak 관리 API로 한다: 이메일·가입일·상태 조회, 정지/해제, 운영자 지정/해제.
-  포탈 클라이언트의 서비스 계정에는 `view-users`·`query-users`·`manage-users`만 준다. 누가 어떤 계정에 무엇을 했는지는 id만 서버 로그에 남긴다.
+  포탈 클라이언트의 서비스 계정에는 `view-users`·`query-users`·`manage-users`와, 연결 프로그램 목록을 바꾸는 데 필요한 `manage-realm`만 준다. 누가 어떤 계정에 무엇을 했는지는 id만 서버 로그에 남긴다.
   계정을 지우는 기능은 없다(정지만 한다). 운영자도 아기·가족·기록은 볼 수 없다.
+- 연결 프로그램(`/programs`)은 Keycloak에 스스로 등록할 수 있는 MCP 프로그램의 주소 목록(동적 등록의 `Trusted Hosts` 정책)이다.
+  kc-sync는 기본 주소만 채워 넣고 포탈에서 추가한 주소는 그대로 둔다. `manage-realm`은 이 목록에만 쓴다.
 
 ## Claude에 연결
 
@@ -244,6 +246,6 @@ Claude → 설정 → 커넥터 → **커스텀 커넥터 추가** → URL에 `h
 연결하면 Keycloak 로그인/회원가입 화면이 뜨고, 동의 후 바로 쓸 수 있다.
 
 다른 MCP 프로그램도 같은 주소로 연결한다. Keycloak에 스스로 등록할 수 있는 것은 허용한 주소로 돌아오는 프로그램뿐이다
-(`apps/keycloak/src/sync.ts`의 `trusted-hosts`: Claude, Muse(`agent.meta.ai`), 로컬). 새 프로그램은 여기에 추가한다.
+(기본: Claude, 로컬). 새 프로그램(예: Muse `agent.meta.ai`)은 어드민 포탈 → 연결 프로그램에서 추가하며, 배포 없이 바로 적용된다.
 
 운영자는 같은 방법으로 `https://<admin-mcp 도메인>/mcp`를 커넥터로 하나 더 추가하고 `admin` 역할 계정으로 로그인한다.
