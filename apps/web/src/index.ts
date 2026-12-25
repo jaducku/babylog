@@ -10,6 +10,7 @@ import { family } from "./family.js";
 import { portal } from "./portal.js";
 import { pwa } from "./pwa.js";
 import { syncUrl } from "./snapshot.js";
+import { tokens } from "./tokens.js";
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -58,6 +59,7 @@ app.use(async (req, _res, next) => {
   next();
 });
 app.use(family);
+app.use(tokens);
 app.use(portal);
 app.use((err: unknown, _req: Request, res: Response, _next: () => void) => {
   logError("web request", err);

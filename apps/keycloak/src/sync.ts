@@ -244,6 +244,48 @@ async function syncPortalClient() {
   log(`portal client (${url})`);
 }
 
+/** Give a client's service account these realm-management roles. */
+async function grantServiceAccount(clientId: string, names: string[]) {
+  const [client] = await api<any[]>("GET", `/clients?clientId=${clientId}`);
+  const account = await api<any>("GET", `/clients/${client.id}/service-account-user`);
+  const [realmManagement] = await api<any[]>("GET", "/clients?clientId=realm-management");
+  const roles = [];
+  for (const name of names) roles.push(await api<any>("GET", `/clients/${realmManagement.id}/roles/${name}`));
+  await api("POST", `/users/${account.id}/role-mappings/clients/${realmManagement.id}`, roles);
+}
+
+/**
+ * The service MCP server's own client. Nobody logs in through it: its service account only looks up
+ * whether the account behind a personal access token is still active.
+ */
+async function syncMcpClient() {
+  const secret = env("MCP_CLIENT_SECRET");
+  if (!secret) return log("mcp client skipped (MCP_CLIENT_SECRET not set)");
+  const rep = {
+    clientId: "baby-log-mcp",
+    name: "베이비로그 MCP",
+    enabled: true,
+    protocol: "openid-connect",
+    publicClient: false,
+    clientAuthenticatorType: "client-secret",
+    secret,
+    standardFlowEnabled: false,
+    directAccessGrantsEnabled: false,
+    implicitFlowEnabled: false,
+    serviceAccountsEnabled: true,
+    fullScopeAllowed: true,
+    redirectUris: [],
+    webOrigins: [],
+    defaultClientScopes: ["basic", "roles"],
+    optionalClientScopes: [],
+  };
+  const [existing] = await api<any[]>("GET", `/clients?clientId=${rep.clientId}`);
+  if (existing) await api("PUT", `/clients/${existing.id}`, { ...existing, ...rep });
+  else await api("POST", "/clients", rep);
+  await grantServiceAccount(rep.clientId, ["view-users"]);
+  log("mcp client");
+}
+
 /**
  * The admin portal's own client: operators log in through it (the portal checks the realm role admin),
  * and its service account manages accounts (list, suspend, admin role) through the admin API.
@@ -277,15 +319,8 @@ async function syncAdminClient() {
   const [existing] = await api<any[]>("GET", `/clients?clientId=${rep.clientId}`);
   if (existing) await api("PUT", `/clients/${existing.id}`, { ...existing, ...rep });
   else await api("POST", "/clients", rep);
-  const [client] = await api<any[]>("GET", `/clients?clientId=${rep.clientId}`);
   // Only what account management needs: no realm, client or role administration.
-  const account = await api<any>("GET", `/clients/${client.id}/service-account-user`);
-  const [realmManagement] = await api<any[]>("GET", "/clients?clientId=realm-management");
-  const roles = [];
-  for (const name of ["view-users", "query-users", "manage-users"]) {
-    roles.push(await api<any>("GET", `/clients/${realmManagement.id}/roles/${name}`));
-  }
-  await api("POST", `/users/${account.id}/role-mappings/clients/${realmManagement.id}`, roles);
+  await grantServiceAccount(rep.clientId, ["view-users", "query-users", "manage-users"]);
   log(`admin portal client (${url})`);
 }
 
@@ -302,5 +337,6 @@ export async function sync(): Promise<void> {
   await syncRoles();
   await syncPortalClient();
   await syncAdminClient();
+  await syncMcpClient();
   log("done");
 }

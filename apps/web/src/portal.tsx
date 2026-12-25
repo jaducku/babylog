@@ -189,6 +189,19 @@ portal.get("/connect", (req, res) => {
             </CardDescription>
           </CardHeader>
         </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Claude Code나 다른 프로그램에서 쓰기</CardTitle>
+            <CardDescription className="leading-relaxed break-keep">
+              로그인 창을 쓰기 어려운 프로그램은 액세스 토큰으로 연결합니다. 토큰을 만들면 Claude Code에 붙여 넣을 명령도 함께 보여 드립니다.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="outline" className="h-11">
+              <a href="/app/tokens">액세스 토큰 만들기</a>
+            </Button>
+          </CardContent>
+        </Card>
         <p className="text-muted-foreground text-sm">조직(Team·Enterprise) 계정은 조직 관리자가 커넥터를 먼저 추가해야 할 수 있습니다.</p>
       </div>
     </Page>,
@@ -218,6 +231,7 @@ portal.get("/privacy", (req, res) => {
       <ul>
         <li>계정: 이메일, 이름(선택), 비밀번호(인증 서버에 해시로 저장)</li>
         <li>기록: 아기 이름·생일, 수유·기저귀 기록과 메모, 가족 구성원</li>
+        <li>액세스 토큰(만든 경우): 이름, 만료일, 마지막 사용 시각. 토큰은 해시로만 저장하고, 폐기하면 바로 삭제합니다.</li>
         <li>내 기기에 저장: 웹 리포트를 열면 마지막으로 불러온 기록이 그 기기의 브라우저(앱)에 저장되고, 로그아웃하면 지워집니다.</li>
         <li>이용 기록: 도구 호출 시각, 도구 이름, 성공·실패 여부와 오류 코드, 처리 시간, 클라이언트 종류. 요청 내용과 결과는 남기지 않습니다.</li>
       </ul>
