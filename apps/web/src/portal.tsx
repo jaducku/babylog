@@ -29,6 +29,7 @@ import { listVaccinations } from "@babylog/core/vaccines";
 import { brandUrl } from "@babylog/web-kit/assets";
 import { CopyField, PageHeader, send } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
+import { JoinByCode } from "./family.js";
 import { Page } from "./page.js";
 import { foods as formulaFoods } from "@babylog/core/formula";
 import { supplementFoods } from "@babylog/core/supplements";
@@ -108,7 +109,7 @@ portal.get("/", (req, res) => {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Feature icon={<Milk />} title="수유" text="분유·유축 양(ml), 직수 좌우와 시간. 다음 수유는 직전 기록을 기본값으로." />
           <Feature icon={<Droplets />} title="기저귀" text="소변·대변, 변 색과 상태를 함께." />
-          <Feature icon={<Users />} title="가족 공유" text="초대 코드 하나로 배우자·조부모와 같은 기록을." />
+          <Feature icon={<Users />} title="가족 공유" text="초대 링크 하나로 배우자·조부모와 같은 기록을." />
           <Feature icon={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
           <Feature icon={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력과 몸무게 변화, CSV 내려받기 (보기 전용)." />
           <Feature icon={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
@@ -183,8 +184,8 @@ portal.get("/connect", (req, res) => {
           <CardHeader>
             <CardTitle>가족과 함께 쓰기</CardTitle>
             <CardDescription className="leading-relaxed">
-              먼저 쓰는 사람이 Claude에게 “초대 코드 만들어줘”라고 하면 8자리 코드가 나옵니다. 가족은 각자 가입·연결한 뒤 “초대 코드
-              ABCD2345로 참여”라고 말하면 됩니다. 코드는 7일 동안 한 번 쓸 수 있습니다.
+              내 기록 → 가족 초대에서 링크를 만들어 보내세요. 받은 사람은 가입하고 “참여하기”를 누르면 웹에서 같은 기록을 봅니다. 기록도
+              남기려면 그 사람의 Claude에도 커넥터를 연결합니다. Claude에게 “초대 코드 만들어줘”라고 해도 됩니다.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -278,9 +279,10 @@ portal.get("/app", async (req, res) => {
           <div className="grid grid-cols-1 gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">아직 기록이 없어요</h1>
             <p className="text-muted-foreground text-sm leading-relaxed">
-              기록은 Claude에서 시작합니다. 커넥터를 연결한 뒤 “베이비로그 시작해줘”라고 말하거나, 가족에게 받은 초대 코드로 참여하세요.
+              기록은 Claude에서 시작합니다. 커넥터를 연결한 뒤 “베이비로그 시작해줘”라고 말하세요. 가족이 이미 쓰고 있다면 초대 링크를 열거나 코드를 넣어 참여하세요.
             </p>
           </div>
+          <JoinByCode />
           <Button asChild size="xl" className="mx-auto">
             <a href="/connect">Claude 연결 방법</a>
           </Button>

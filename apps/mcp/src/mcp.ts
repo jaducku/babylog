@@ -719,7 +719,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
           const ctx = await repo.requireFamily(user);
           const invite = await repo.createInvite(ctx, user);
           return ok(
-            `초대 코드: ${invite.code} (${invite.expires_at}까지, 1회용). 상대방이 베이비로그 커넥터에서 이 코드로 참여하면 됩니다.`,
+            `초대 코드: ${invite.code} (${invite.expires_at}까지, 1회용). ` +
+              (config.webUrl
+                ? `상대방에게 이 링크를 보내면 웹에서 가입하고 바로 참여합니다: ${config.webUrl}/join/${invite.code} . 베이비로그 커넥터에서 코드로 참여해도 됩니다.`
+                : "상대방이 베이비로그 커넥터에서 이 코드로 참여하면 됩니다."),
             invite,
           );
         }
