@@ -1,6 +1,6 @@
 /**
  * Smoke test of the user web app and the admin portal against a running local stack
- * (apps/mcp, apps/web and apps/admin running, plus docker compose).
+ * (all four apps running, plus docker compose).
  *
  *   npm run smoke            (in apps/web)
  *
@@ -11,8 +11,9 @@
  * 4. Grant the realm role `admin` (Keycloak admin API), log in to the admin portal → every
  *    observation page renders and none contains the baby's name, the memo or the user's email;
  *    account management lists the account by email.
+ *    Access tokens: made and revoked on the web, used over MCP, refused for a suspended account.
  *
- * Env: BASE (http://localhost:3002), ADMIN (http://localhost:3003), MCP_URL (http://localhost:3000/mcp),
+ * Env: BASE (http://localhost:3002), ADMIN (http://localhost:3003), MCP_URL (http://localhost:3000/mcp), ADMIN_MCP_URL (http://localhost:3001/mcp),
  *      KC_URL (http://localhost:8180), KC_ADMIN / KC_ADMIN_PASSWORD (admin/admin).
  */
 import { execFileSync } from "node:child_process";
@@ -21,6 +22,7 @@ import { chromium, type Page } from "playwright";
 const BASE = process.env.BASE ?? "http://localhost:3002";
 const ADMIN = process.env.ADMIN ?? "http://localhost:3003";
 const MCP_URL = process.env.MCP_URL ?? "http://localhost:3000/mcp";
+const ADMIN_MCP_URL = process.env.ADMIN_MCP_URL ?? "http://localhost:3001/mcp";
 const KC = process.env.KC_URL ?? "http://localhost:8180";
 const email = `web-${Date.now()}@example.com`;
 const password = "Smoke-test-123!";
@@ -285,6 +287,54 @@ const kc = (path: string, init: RequestInit = {}) =>
 const [kcUser] = await (await kc(`/users?email=${encodeURIComponent(email)}&exact=true`)).json();
 const role = await (await kc("/roles/admin")).json();
 check((await kc(`/users/${kcUser.id}/role-mappings/realm`, { method: "POST", body: JSON.stringify([role]) })).ok, "granted admin role");
+
+// personal access tokens: made on the web, used on the service MCP server only, cut off by a suspension or a revoke
+{
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "ko-KR", storageState: await page.context().storageState() });
+  const p = await phone.newPage();
+  const shot = async (name: string) => void (process.env.SHOTS && (await p.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true })));
+  const mcp = async (token: string, url = MCP_URL) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_records", arguments: {} } }),
+    });
+    return { status: res.status, body: await res.text() };
+  };
+  await p.goto(`${BASE}/app`);
+  await p.click("a:has-text('액세스 토큰')");
+  await p.fill("#name", "스모크 노트북");
+  await p.click("button:has-text('토큰 만들기')");
+  const token = (await p.locator("[data-new-token] [data-copy]").first().getAttribute("data-copy"))!;
+  check(/^blp_[\w-]{43}$/.test(token), "the web makes an access token");
+  check((await p.locator("[data-new-token] [data-copy]").nth(1).getAttribute("data-copy"))!.includes(`${MCP_URL} --header "Authorization: Bearer ${token}"`), "with a command to paste");
+  check((await p.evaluate(() => document.documentElement.scrollWidth)) <= 390, "the token fits a phone");
+  const small = await p.$$eval("main a:not(p a), main button, main summary, main label:has(input)", (els) => els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.textContent));
+  check(small.length === 0, `token tap targets are at least 44px tall${small.length ? `: ${small.join(", ")}` : ""}`);
+  await shot("token-new");
+  await p.reload();
+  check(!(await p.content()).includes(token) && (await p.locator("[data-token]").count()) === 1, "reloading neither shows it again nor makes another");
+
+  // before its first use, as an active account is remembered for a minute
+  const enable = (enabled: boolean) => kc(`/users/${kcUser.id}`, { method: "PUT", body: JSON.stringify({ enabled }) });
+  await enable(false);
+  check((await mcp(token)).status === 401, "a suspended account's token is refused");
+  await enable(true);
+  const used = await mcp(token);
+  check(used.status === 200 && used.body.includes("하율"), "the token opens the person's records over MCP");
+  check((await mcp(`${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`)).status === 401, "a changed token is refused");
+  check((await mcp(token, ADMIN_MCP_URL)).status === 401, "the operator MCP server takes no access tokens, even an operator's");
+  await p.reload();
+  check((await text(p)).includes("마지막 사용"), "the list shows its last use");
+  await p.click("[data-token] summary");
+  await shot("token-list");
+  await p.click("button:has-text('토큰 폐기')");
+  await p.waitForFunction(() => !document.querySelector("[data-token]"));
+  check((await mcp(token)).status === 401, "a revoked token stops working at once");
+  const anonymous = await fetch(`${BASE}/app/tokens`, { method: "POST", redirect: "manual", body: new URLSearchParams({ name: "x", days: "30" }) });
+  check(anonymous.status === 303, "making a token needs a login");
+  await phone.close();
+}
 
 await page.click("button:has-text('로그아웃')");
 await page.waitForURL(`${BASE}/`);

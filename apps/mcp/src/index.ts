@@ -2,8 +2,10 @@ import express, { type Request, type Response } from "express";
 import { logError, startRetention } from "@babylog/core/audit";
 import { seedCatalog } from "@babylog/core/catalog";
 import { migrate, sql } from "@babylog/core/db";
+import { userFromPersonalToken } from "@babylog/core/tokens";
 import { mcpRouter } from "@babylog/mcp-kit";
 import { BRAND_DIR } from "@babylog/web-kit/assets";
+import { accountActive } from "./account.js";
 import { config } from "./config.js";
 import { createMcpServer } from "./mcp.js";
 
@@ -21,13 +23,14 @@ app.get("/health", async (_req, res) => {
   }
 });
 
-// MCP: /mcp and its OAuth protected resource metadata. Any signed-in user of the realm.
+// MCP: /mcp and its OAuth protected resource metadata. Any signed-in user of the realm, or a personal access token.
 app.use(
   mcpRouter({
     publicUrl: config.publicUrl,
     issuer: config.issuer,
     resourceName: "베이비로그",
     scopes: ["baby-log", "profile", "email"],
+    personalToken: config.accountClient.secret ? (token) => userFromPersonalToken(token, accountActive) : undefined,
     createServer: createMcpServer,
   }),
 );

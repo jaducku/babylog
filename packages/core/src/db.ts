@@ -315,6 +315,21 @@ const migrations: string[] = [
   alter table records add column dose numeric(7,2) check (dose > 0);
   alter table records add constraint records_supplement_has_dose check (type <> 'supplement' or dose is not null);
   `,
+  // 14: personal access tokens (tokens.ts), kept only as a SHA-256 hash; hint is the last few
+  // characters, to tell them apart. No operator grants.
+  `
+  create table personal_tokens (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references users(id) on delete cascade,
+    name text not null,
+    token_hash bytea not null unique,
+    hint text not null,
+    created_at timestamptz not null default now(),
+    expires_at timestamptz not null,
+    last_used_at timestamptz
+  );
+  create index personal_tokens_user on personal_tokens (user_id, created_at);
+  `,
 ];
 
 /**

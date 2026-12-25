@@ -24,8 +24,8 @@ import { Page } from "./page.js";
 import { syncUrl } from "./snapshot.js";
 
 /**
- * Family sharing on the web: make an invite link, and join a family by one. The only thing the
- * web app changes; records stay with Claude. The session cookie is SameSite=Lax, so no other site
+ * Family sharing on the web: make an invite link, and join a family by one. Besides access tokens
+ * (tokens.tsx) the only thing the web app changes; records stay with Claude. The session cookie is SameSite=Lax, so no other site
  * can send these forms, and opening a link (or a messenger previewing it) never joins by itself.
  */
 export const family = Router();
@@ -38,7 +38,7 @@ family.use(["/app/family", "/join"], (_req, res, next) => {
   next();
 });
 
-function signedIn(req: Request, res: Response): boolean {
+export function signedIn(req: Request, res: Response): boolean {
   if (req.session && req.user) return true;
   res.redirect(303, `/login?next=${encodeURIComponent(req.method === "GET" ? req.originalUrl : "/app")}`);
   return false;

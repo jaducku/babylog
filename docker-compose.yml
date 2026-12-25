@@ -31,6 +31,8 @@ services:
       # Admin portal client: login + account management (kc-sync creates it). Must match apps/admin/.env.
       ADMIN_URL: http://localhost:3003
       ADMIN_CLIENT_SECRET: local-admin-secret-change-me
+      # Service MCP client: checks the accounts of personal access tokens (kc-sync creates it). Must match apps/mcp/.env.
+      MCP_CLIENT_SECRET: local-mcp-secret-change-me
     ports: ["8180:8180"]
     depends_on: [postgres]
 

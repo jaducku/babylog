@@ -11,4 +11,9 @@ export const config = {
   resourceUrl: `${publicUrl}/mcp`,
   /** Optional: the user web app (intro, sign-up, reports). Tools point people there, and browsers that open this server are sent there. */
   webUrl: process.env.WEB_URL?.replace(/\/+$/, ""),
+  /**
+   * This service's Keycloak client, to check that the account of a personal access token is still
+   * active. Personal access tokens are refused without its secret.
+   */
+  accountClient: { id: "baby-log-mcp", secret: process.env.MCP_CLIENT_SECRET },
 };

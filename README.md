@@ -39,6 +39,7 @@ Claude (커스텀 커넥터) ── OAuth 2.1 (PKCE, 동적 클라이언트 등�
 | `/` | 서비스 소개, 회원가입·로그인, 커넥터 주소 |
 | `/connect`, `/privacy`, `/terms` | 연결 방법, 개인정보 처리방침, 이용약관 |
 | `/app/family`, `/join/<코드>` | 가족 초대 링크 만들기·보내기·취소, 구성원 / 초대받아 참여 |
+| `/app/tokens` | 개인 액세스 토큰 만들기·목록·폐기 |
 | `/app` | 내 가족 리포트(보기 전용): 마지막 수유·기저귀 경과 시간 링, 몸무게 변화 그래프, 예방접종 현황, 달력(날짜를 누르면 그날 24시간 띠와 기록), CSV 내보내기. 휴대폰에서는 맨 위에서 아래로 당기면 최신 기록으로 갱신 |
 
 어드민 포탈 경로: `/` 대시보드, `/tools` 도구별 통계·오류 코드, `/calls` 호출 이력, `/users` 사용자 활동(id 앞 8자리만), `/accounts` 계정 관리.
@@ -101,6 +102,10 @@ MCP 도구 (모델이 쓰는 것):
 - 계정 1개는 가족 1개에 속한다. 초대 코드(8자, 7일, 1회용)로 배우자·조부모가 합류해 같은 기록을 본다.
   웹의 `/app/family`나 `manage_family(invite)`로 만들고, 링크 `/join/<코드>`를 열어 로그인한 뒤 "참여하기"를 누르면 합류한다(여는 것만으로는 참여하지 않는다).
   웹에서 참여할 때 자기 가족이 혼자이고 기록·접종·분유·영양제가 하나도 없으면 그 가족을 지우고 옮긴다. 하나라도 있으면 먼저 나가야 한다.
+- 개인 액세스 토큰(PAT): 로그인 창을 쓰기 어려운 프로그램(Claude Code, 스크립트)용. 웹의 `/app/tokens`에서 이름과 기간(30일·90일·1년)을 정해 만들고,
+  `Authorization: Bearer blp_…`로 서비스 MCP에 보낸다. 만든 사람과 같은 권한이고, 한 사람이 10개까지 쓴다. 토큰은 만들 때 한 번만 보이며 DB에는 SHA-256 해시만 둔다.
+  서비스 MCP는 토큰을 받을 때 계정이 정지되지 않았는지 Keycloak에 묻고(정상이면 1분 기억, Keycloak이 안 되면 마지막 확인부터 1시간까지 허용), 정지된 계정이면 401을 준다.
+  어드민 MCP는 이 토큰을 받지 않는다.
 - 시각은 가족 시간대(기본 `Asia/Seoul`) 기준. `at`은 `HH:MM` 또는 ISO 8601.
 - 분유는 가족 단위 기준정보다. 재고 = 아직 안 뜯은 통 수. 수유량으로 재고를 깎지는 않는다.
 - 분유 목록(글로벌 기준정보): 국내 판매 분유를 운영자가 모아 둔 `formula_catalog` 테이블(판매 단위 1행: 제품라인×단계×형태×용량).
@@ -200,8 +205,8 @@ Railway 서비스 6개(앱 DB는 Supabase). 네 앱은 리포 루트를 빌드 �
 | 서비스 | 소스 | 필수 변수 |
 |---|---|---|
 | `Postgres-Keycloak` | Railway Postgres(Keycloak 전용) | – |
-| `keycloak` | Root Directory `apps/keycloak` | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`(공개 URL), `KC_HTTP_PORT=8080`, `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`, `MCP_RESOURCE_URL`(= 서비스 MCP URL + `/mcp`), `OPERATOR_MCP_RESOURCE_URL`(= 어드민 MCP URL + `/mcp`), `PORTAL_URL`(= 유저 웹앱 URL)·`PORTAL_CLIENT_SECRET`, `ADMIN_URL`(= 어드민 포탈 URL)·`ADMIN_CLIENT_SECRET` |
-| `mcp` | `apps/mcp/Dockerfile` | `DATABASE_URL`, `PUBLIC_URL`, `OIDC_ISSUER`(= Keycloak 공개 URL + `/realms/baby-log`), `WEB_URL`(유저 웹앱 URL) |
+| `keycloak` | Root Directory `apps/keycloak` | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_HOSTNAME`(공개 URL), `KC_HTTP_PORT=8080`, `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`, `MCP_RESOURCE_URL`(= 서비스 MCP URL + `/mcp`), `OPERATOR_MCP_RESOURCE_URL`(= 어드민 MCP URL + `/mcp`), `PORTAL_URL`(= 유저 웹앱 URL)·`PORTAL_CLIENT_SECRET`, `ADMIN_URL`(= 어드민 포탈 URL)·`ADMIN_CLIENT_SECRET`, `MCP_CLIENT_SECRET` |
+| `mcp` | `apps/mcp/Dockerfile` | `DATABASE_URL`, `PUBLIC_URL`, `OIDC_ISSUER`(= Keycloak 공개 URL + `/realms/baby-log`), `WEB_URL`(유저 웹앱 URL), `MCP_CLIENT_SECRET`(keycloak과 같은 값. 없으면 개인 액세스 토큰을 받지 않는다) |
 | `web` | `apps/web/Dockerfile` | `DATABASE_URL`, `PUBLIC_URL`, `OIDC_ISSUER`, `MCP_URL`(= 서비스 MCP URL + `/mcp`), `PORTAL_CLIENT_SECRET`(keycloak과 같은 값), `SESSION_SECRET`(32자 이상) |
 | `admin` | `apps/admin/Dockerfile` | `DATABASE_URL`, `DATABASE_ROLE=babylog_operator`, `PUBLIC_URL`, `OIDC_ISSUER`, `ADMIN_CLIENT_SECRET`(keycloak과 같은 값), `SESSION_SECRET`(32자 이상, web과 다른 값) |
 | `admin-mcp` | `apps/admin-mcp/Dockerfile` | `DATABASE_URL`, `PUBLIC_URL`, `OIDC_ISSUER` |
@@ -220,7 +225,7 @@ Keycloak은 한 인스턴스라 로컬 캐시(`KC_CACHE=local`)와 작은 힙(`J
 렐름 JSON은 **처음 부팅할 때만** 임포트된다. 그 뒤의 렐름 변경(설정·로그인 테마, 사용자 프로필, 클라이언트 스코프, 동적 등록 정책,
 `admin` 역할과 토큰의 역할 클레임, MCP 서버별 audience, 유저 웹앱·어드민 포탈 클라이언트)은 `apps/keycloak/src/sync.ts`에 적고, Keycloak이 뜰 때마다 kc-sync가 적용한다. kc-sync는
 `KC_SYNC_CLIENT_ID`/`KC_SYNC_CLIENT_SECRET`(master 렐름 서비스 계정)이 있으면 그것으로, 없으면 부트스트랩 관리자 계정으로
-로그인한다. 유저 웹앱 클라이언트는 `PORTAL_URL`·`PORTAL_CLIENT_SECRET`, 어드민 포탈 클라이언트는 `ADMIN_URL`·`ADMIN_CLIENT_SECRET`이 있을 때만 만든다.
+로그인한다. 유저 웹앱 클라이언트는 `PORTAL_URL`·`PORTAL_CLIENT_SECRET`, 어드민 포탈 클라이언트는 `ADMIN_URL`·`ADMIN_CLIENT_SECRET`, 서비스 MCP 클라이언트(`baby-log-mcp`, 서비스 계정에 `view-users`만)는 `MCP_CLIENT_SECRET`이 있을 때만 만든다.
 
 ## 운영 관측과 데이터 접근
 
