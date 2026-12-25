@@ -119,15 +119,62 @@ export async function createInvite(ctx: FamilyContext, user: User): Promise<{ co
   return row!;
 }
 
-export async function joinFamily(user: User, rawCode: string): Promise<FamilyContext> {
-  if (await getFamilyContext(user)) {
+/** An invite code as typed or pasted: "abcd-2345" → "ABCD2345". */
+export function normalizeInvite(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/** The family's invites that can still be used, newest first. */
+export async function listInvites(ctx: FamilyContext) {
+  return sql<{ code: string; expires_at: string }[]>`
+    select code, to_char(expires_at at time zone ${ctx.timezone}, 'YYYY-MM-DD HH24:MI') as expires_at
+    from invites where family_id = ${ctx.familyId} and expires_at > now() order by created_at desc`;
+}
+
+export async function cancelInvite(ctx: FamilyContext, code: string) {
+  await sql`delete from invites where code = ${normalizeInvite(code)} and family_id = ${ctx.familyId}`;
+}
+
+/** What an invite is for, to show the person before they join. Null when it is used, expired or unknown. */
+export async function findInvite(code: string) {
+  const [row] = await sql<{ family_id: string; family: string; invited_by: string | null; babies: string[] }[]>`
+    select i.family_id, f.name as family, u.name as invited_by,
+      array(select b.name from babies b where b.family_id = f.id order by b.created_at) as babies
+    from invites i join families f on f.id = i.family_id join users u on u.id = i.created_by
+    where i.code = ${normalizeInvite(code)} and i.expires_at > now()`;
+  return row ?? null;
+}
+
+/** One member and nothing entered but babies: made while signing up, so nothing is lost when it goes. */
+const unusedFamily = (familyId: string) => sql`
+  (select count(*) from family_members where family_id = ${familyId}) = 1
+  and not exists (select from records where family_id = ${familyId})
+  and not exists (select from vaccinations where family_id = ${familyId})
+  and not exists (select from formula_products where family_id = ${familyId})
+  and not exists (select from supplements where family_id = ${familyId})`;
+
+export async function isUnusedFamily(ctx: FamilyContext): Promise<boolean> {
+  const [row] = await sql<{ unused: boolean }[]>`select (${unusedFamily(ctx.familyId)}) as unused`;
+  return row!.unused;
+}
+
+/** Join by an invite. With `replaceUnused`, a family of one's own with nothing in it is deleted first. */
+export async function joinFamily(user: User, rawCode: string, opts: { replaceUnused?: boolean } = {}): Promise<FamilyContext> {
+  const own = await getFamilyContext(user);
+  if (own && !(opts.replaceUnused && (await isUnusedFamily(own)))) {
     throw new UserError("ALREADY_IN_FAMILY", "이미 가족에 속해 있습니다. 다른 가족에 참여하려면 먼저 leave 하세요.");
   }
-  const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const code = normalizeInvite(rawCode);
   await sql.begin(async (tx) => {
     const [invite] = await tx<{ family_id: string }[]>`
       delete from invites where code = ${code} and expires_at > now() returning family_id`;
+    // Thrown inside the transaction, so a refused join leaves the invite usable.
     if (!invite) throw new UserError("INVITE_INVALID", "초대 코드가 없거나 만료되었습니다.");
+    if (own?.familyId === invite.family_id) throw new UserError("ALREADY_IN_FAMILY", "이미 이 가족에 속해 있습니다.");
+    if (own) {
+      const gone = await tx`delete from families where id = ${own.familyId} and ${unusedFamily(own.familyId)}`;
+      if (gone.count === 0) throw new UserError("ALREADY_IN_FAMILY", "이미 가족에 속해 있습니다.");
+    }
     await tx`insert into family_members (family_id, user_id, role) values (${invite.family_id}, ${user.id}, 'member')`;
   });
   return (await getFamilyContext(user))!;
