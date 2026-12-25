@@ -51,8 +51,9 @@ export function view(req: Request, res: Response, title: string, active: string,
     { href: "/", label: "대시보드" },
     { href: "/tools", label: "도구" },
     { href: "/calls", label: "호출 이력" },
-    { href: "/users", label: "사용자 활동" },
-    { href: "/accounts", label: "계정 관리" },
+    { href: "/users", label: "활동" },
+    { href: "/accounts", label: "계정" },
+    { href: "/programs", label: "프로그램" },
   ].map((i) => ({ ...i, active: i.href === active }));
   if (config.logsUrl) items.push({ href: config.logsUrl, label: "서버 로그", active: false, external: true } as never);
   send(
