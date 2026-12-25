@@ -255,9 +255,12 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
               </CardTitle>
               <CardDescription>{email}</CardDescription>
             </CardHeader>
-            <CardContent>
-              <Button asChild variant="outline">
+            <CardContent className="grid grid-cols-2 gap-2">
+              <Button asChild variant="outline" className="h-11">
                 <a href="/account/password">비밀번호 변경</a>
+              </Button>
+              <Button asChild variant="outline" className="h-11">
+                <a href="/app/tokens">액세스 토큰</a>
               </Button>
             </CardContent>
           </Card>

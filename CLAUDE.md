@@ -38,7 +38,7 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 ## 개발 메모
 
 - 기록 입력·수정은 MCP(도구와 MCP App `apps/mcp/ui`)로만 한다. 웹은 유저 웹앱(보기 전용 리포트)과 어드민 포탈만 제공한다.
-  유저 웹앱이 DB를 바꾸는 것은 가족 초대·참여(`apps/web/src/family.tsx`)뿐이다.
+  유저 웹앱이 DB를 바꾸는 것은 가족 초대·참여(`apps/web/src/family.tsx`)와 액세스 토큰(`apps/web/src/tokens.tsx`)뿐이다.
 - **운영자는 사용자 데이터(아기·가족·기록)를 볼 수 없다.** 어드민 포탈은 DB에 `babylog_operator` 역할로 접속하고 `asOperator()`로만 조회하며,
   이 역할에는 `tool_calls`와 `operator_*` 뷰 외의 권한을 주지 않는다. 계정 관리는 Keycloak 관리 API로만 하고(이메일·가입일·상태, 정지, 운영자 지정),
   우리 DB의 사용자 데이터와 잇지 않는다. 호출 이력·서버 로그에는 도구 인자, 결과,
@@ -49,6 +49,7 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 - MCP App은 웹 리포트와 같은 순서의 한 화면이다. 지금·달력·하루·몸무게·접종은 `packages/report` 컴포넌트를 웹과 같이 쓰고, 화면을 새로 나누지 말고 제자리에서 펼친다.
 - 도구는 적게 유지한다. 새 기능은 기존 도구의 인자/액션으로 먼저 넣을 수 있는지 본다.
 - 인증은 Keycloak(렐름 `baby-log`)이 맡고, MCP 서버는 JWT의 `iss`와 `aud`(= `PUBLIC_URL/mcp`)만 검증한다.
+  예외는 사용자가 웹에서 만든 개인 액세스 토큰(`blp_…`, `packages/core/src/tokens.ts`)이다. 서비스 MCP(`apps/mcp`)만 받고 어드민 MCP는 받지 않는다. 해시만 저장하고, 쓸 때 계정이 정지되지 않았는지 Keycloak에 확인한다. 토큰을 로그에 남기지 않는다.
 - Keycloak 렐름 변경은 `apps/keycloak/src/sync.ts`에 넣는다(매 시작 시 적용). `baby-log-realm.json`은 첫 부팅 시드일 뿐이다.
 - 분유 영양성분과 섭취기준은 출처(제조사 표시값, 보건복지부·한국영양학회 표)에서 확인한 값만 넣고 추정하지 않는다. 영양제 성분은 사용자가 준 라벨 값이나 제조사 표시값만 받는다. 모유의 영양은 계산하지 않는다. 계산은 `packages/core/src/nutrition.ts` 한 곳에서 한다.
 - DB 스키마 변경은 `packages/core/src/db.ts`의 `migrations` 배열 끝에 새 항목을 추가한다. 기존 항목은 고치지 않는다.

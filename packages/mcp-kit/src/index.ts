@@ -3,6 +3,7 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { CallAudit, clientName, logError } from "@babylog/core/audit";
 import { AuthError, userFromToken, verifyToken, type User } from "@babylog/core/auth";
 import { UserError } from "@babylog/core/repo";
+import { TOKEN_PREFIX } from "@babylog/core/tokens";
 import { Router, type Request, type Response } from "express";
 import { decodeJwt, type JWTPayload } from "jose";
 
@@ -20,6 +21,11 @@ export interface McpEndpoint {
   scopes: string[];
   /** Extra check on a verified token; throw Forbidden to refuse. */
   authorize?: (payload: JWTPayload) => void;
+  /**
+   * Accept personal access tokens besides Keycloak's: the user a token stands for, or AuthError.
+   * Without it they are refused like any other unknown token.
+   */
+  personalToken?: (token: string) => Promise<User>;
   /** A fresh MCP server bound to this user for every request (stateless). */
   createServer: (user: User, audit: CallAudit | null) => McpServer;
 }
@@ -98,13 +104,18 @@ export function mcpRouter(ep: McpEndpoint): Router {
     const header = req.headers.authorization;
     if (!header?.startsWith("Bearer ")) return challenge(res);
 
+    const token = header.slice(7).trim();
     let user: User;
     try {
-      const payload = await verifyToken(header.slice(7), resourceUrl);
-      ep.authorize?.(payload);
-      user = await userFromToken(payload);
+      if (ep.personalToken && token.startsWith(TOKEN_PREFIX)) {
+        user = await ep.personalToken(token);
+      } else {
+        const payload = await verifyToken(token, resourceUrl);
+        ep.authorize?.(payload);
+        user = await userFromToken(payload);
+      }
     } catch (err) {
-      if (err instanceof AuthError || err instanceof Forbidden) logRejected(header.slice(7), err);
+      if (err instanceof AuthError || err instanceof Forbidden) logRejected(token, err);
       if (err instanceof AuthError) return challenge(res, "invalid_token");
       if (err instanceof Forbidden) {
         return void res
