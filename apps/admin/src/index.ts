@@ -8,6 +8,7 @@ import { authRoutes, siteRoutes } from "@babylog/web-kit/routes";
 import { accounts } from "./accounts.js";
 import { config } from "./config.js";
 import { admin } from "./console.js";
+import { programs } from "./programs.js";
 
 /** Tailwind build of site.css (npm run build:css): <app>/dist/site.css, from dist/ and from src/ (tsx). */
 const cssFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "site.css");
@@ -40,9 +41,10 @@ app.get("/health", async (_req, res) => {
 
 app.use(siteRoutes({ publicUrl: config.publicUrl, issuer: config.issuer, cssFile }));
 app.use(authRoutes(auth));
-// `admin` starts with the gate (login + realm role admin); `accounts` comes after it on purpose.
+// `admin` starts with the gate (login + realm role admin); `accounts` and `programs` come after it on purpose.
 app.use(admin);
 app.use(accounts);
+app.use(programs);
 app.use((err: unknown, _req: Request, res: Response, _next: () => void) => {
   logError("admin request", err);
   if (!res.headersSent) res.status(500).type("text/plain").send("일시적인 오류가 발생했습니다. 잠시 뒤 다시 시도하세요.");

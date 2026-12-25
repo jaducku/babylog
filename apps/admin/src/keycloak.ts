@@ -1,8 +1,9 @@
 import { config } from "./config.js";
 
 /**
- * Keycloak admin API for account management, called as the portal client's service account
- * (kc-sync gives it view-users / manage-users / query-users on the realm, nothing else).
+ * Keycloak admin API for account management and the list of programs that may register themselves, called
+ * as the portal client's service account. kc-sync gives it view-users / manage-users / query-users, and
+ * manage-realm: Keycloak has no narrower role for registration policies. Use manage-realm for that list only.
  */
 
 export interface Account {
@@ -32,12 +33,17 @@ async function accessToken(): Promise<string> {
   return token.value;
 }
 
-async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function api<T>(method: string, path: string, body?: unknown, retry = true): Promise<T> {
   const res = await fetch(`${adminBase}${path}`, {
     method,
     headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  // A cached token keeps the roles it was issued with: after kc-sync grants a new one, ask again once.
+  if ((res.status === 401 || res.status === 403) && retry) {
+    token = null;
+    return api(method, path, body, false);
+  }
   // Never put the response text in the error: it can name a person.
   if (!res.ok) throw new Error(`keycloak admin ${method} ${path.split("?")[0]!.replace(/[0-9a-f-]{36}/g, ":id")} -> ${res.status}`);
   const text = await res.text();
@@ -81,4 +87,23 @@ export async function setEnabled(id: string, enabled: boolean): Promise<void> {
 export async function setAdmin(id: string, admin: boolean): Promise<void> {
   const role = await api<{ id: string; name: string }>("GET", "/roles/admin");
   await api(admin ? "POST" : "DELETE", `/users/${id}/role-mappings/realm`, [{ id: role.id, name: role.name }]);
+}
+
+type Component = { id: string; name: string; subType?: string; config: Record<string, string[]> };
+
+/** The policy that decides which programs may register themselves (anonymous dynamic client registration). */
+async function trustedHostsPolicy(): Promise<Component> {
+  const type = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy";
+  const policy = (await api<Component[]>("GET", `/components?type=${type}`)).find((c) => c.name === "Trusted Hosts" && c.subType === "anonymous");
+  if (!policy) throw new Error("keycloak has no Trusted Hosts registration policy");
+  return policy;
+}
+
+export async function trustedHosts(): Promise<string[]> {
+  return (await trustedHostsPolicy()).config["trusted-hosts"] ?? [];
+}
+
+export async function setTrustedHosts(hosts: string[]): Promise<void> {
+  const policy = await trustedHostsPolicy();
+  await api("PUT", `/components/${policy.id}`, { ...policy, config: { ...policy.config, "trusted-hosts": hosts } });
 }

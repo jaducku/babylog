@@ -167,6 +167,9 @@ async function syncMcpScope() {
   log(`client scope baby-log (audiences ${audiences.map((a) => a.resource ?? "-").join(", ")})`);
 }
 
+/** Programs that may always register themselves, by the host of their redirect address: Claude and local ones. */
+const BUILT_IN_HOSTS = ["claude.ai", "claude.com", "localhost", "127.0.0.1"];
+
 async function syncRegistrationPolicies() {
   const type = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy";
   const comps = await api<any[]>("GET", `/components?type=${type}`);
@@ -175,9 +178,10 @@ async function syncRegistrationPolicies() {
     if (!c) return log(`policy '${name}' not found, skipped`);
     await api("PUT", `/components/${c.id}`, { ...c, config: { ...c.config, ...config } });
   };
-  // Programs that may register themselves, by the host of their redirect address: Claude, Muse (Meta), local ones.
+  // Operators add more hosts in the admin portal (/programs), so keep what is there.
+  const current = comps.find((x) => x.name === "Trusted Hosts" && x.subType === "anonymous")?.config?.["trusted-hosts"] ?? [];
   await set("Trusted Hosts", {
-    "trusted-hosts": ["claude.ai", "claude.com", "agent.meta.ai", "localhost", "127.0.0.1"],
+    "trusted-hosts": [...new Set<string>([...BUILT_IN_HOSTS, ...current])],
     "host-sending-registration-request-must-match": ["false"],
     "client-uris-must-match": ["true"],
   });
@@ -289,7 +293,8 @@ async function syncMcpClient() {
 
 /**
  * The admin portal's own client: operators log in through it (the portal checks the realm role admin),
- * and its service account manages accounts (list, suspend, admin role) through the admin API.
+ * and its service account manages accounts (list, suspend, admin role) and the programs that may register
+ * themselves through the admin API.
  */
 async function syncAdminClient() {
   const url = env("ADMIN_URL")?.replace(/\/+$/, "");
@@ -320,8 +325,9 @@ async function syncAdminClient() {
   const [existing] = await api<any[]>("GET", `/clients?clientId=${rep.clientId}`);
   if (existing) await api("PUT", `/clients/${existing.id}`, { ...existing, ...rep });
   else await api("POST", "/clients", rep);
-  // Only what account management needs: no realm, client or role administration.
-  await grantServiceAccount(rep.clientId, ["view-users", "query-users", "manage-users"]);
+  // Account management, and manage-realm for the list of programs that may register themselves: Keycloak
+  // guards registration policies with that role only. No client or identity provider administration.
+  await grantServiceAccount(rep.clientId, ["view-users", "query-users", "manage-users", "manage-realm"]);
   log(`admin portal client (${url})`);
 }
 
