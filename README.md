@@ -243,4 +243,7 @@ Keycloak은 한 인스턴스라 로컬 캐시(`KC_CACHE=local`)와 작은 힙(`J
 Claude → 설정 → 커넥터 → **커스텀 커넥터 추가** → URL에 `https://<mcp 도메인>/mcp`.
 연결하면 Keycloak 로그인/회원가입 화면이 뜨고, 동의 후 바로 쓸 수 있다.
 
+다른 MCP 프로그램도 같은 주소로 연결한다. Keycloak에 스스로 등록할 수 있는 것은 허용한 주소로 돌아오는 프로그램뿐이다
+(`apps/keycloak/src/sync.ts`의 `trusted-hosts`: Claude, Muse(`agent.meta.ai`), 로컬). 새 프로그램은 여기에 추가한다.
+
 운영자는 같은 방법으로 `https://<admin-mcp 도메인>/mcp`를 커넥터로 하나 더 추가하고 `admin` 역할 계정으로 로그인한다.
