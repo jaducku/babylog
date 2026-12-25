@@ -1,7 +1,7 @@
 import type { Food, SupplementFood } from "@babylog/core/nutrition";
 import type { Baby, RecordRow } from "@babylog/core/records";
 import { vaccinePlan, type VaccinationRow } from "@babylog/core/vaccine-plan";
-import { daysInMonth } from "./calendar.js";
+import { daysInMonth } from "@babylog/report/calendar";
 import { ReportView, reportQuery } from "./report-view.js";
 
 /**

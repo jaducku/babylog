@@ -10,7 +10,7 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
   운영자용: `apps/admin`(어드민 포탈: 관측·계정 관리), `apps/admin-mcp`(어드민 MCP).
   한 앱이 다른 앱의 코드를 import 하지 않는다. 같이 쓰는 것은 `packages/*`에 둔다.
 - `apps/keycloak`(Keycloak 이미지·kc-sync), `packages/core`(DB·도메인 로직), `packages/mcp-kit`(MCP HTTP 배선),
-  `packages/web-kit`(웹 로그인·페이지 틀·브랜드 이미지), `packages/ui`(shadcn 컴포넌트·테마), `packages/tsconfig`, `tools/brand`.
+  `packages/web-kit`(웹 로그인·페이지 틀·브랜드 이미지), `packages/report`(리포트 화면 조각: 유저 웹앱·MCP App 공용), `packages/ui`(shadcn 컴포넌트·테마), `packages/tsconfig`, `tools/brand`.
 - 의존성은 루트에서 `npm install`(lockfile은 루트 `package-lock.json` 하나). 워크스페이스 패키지는 `"@babylog/<이름>": "*"`로 참조한다.
 - 운영자 전용 기능은 `apps/admin`·`apps/admin-mcp`에 둔다. 사용자용 서비스에 운영자 기능을 넣지 않는다.
 - DB 스키마는 `apps/mcp`만 바꾼다(마이그레이션·시드 실행). 다른 서비스는 `migrate()`를 부르지 않는다.
@@ -44,8 +44,9 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
   우리 DB의 사용자 데이터와 잇지 않는다. 호출 이력·서버 로그에는 도구 인자, 결과,
   오류 메시지를 남기지 않는다(오류는 `UserError`의 `code`만). 로그는 `logError()`로 남긴다.
 - 유저 웹앱은 PWA다. 기록 동기화는 사용자가 당겨서 새로고침할 때만 한다(예외: 로그인 직후, 기기에 저장된 기록이 없을 때). 자동 동기화·폴링을 넣지 않는다.
-  리포트 화면(`apps/web/src/snapshot.tsx`와 거기서 쓰는 컴포넌트)은 서비스 워커에서도 그리므로 DB·Node 코드를 import 하지 않는다(`@babylog/core/records`·`vaccine-plan`·`format`, `@babylog/web-kit/lists`를 쓴다).
+  리포트 화면(`apps/web/src/snapshot.tsx`와 거기서 쓰는 `packages/report` 컴포넌트)은 서비스 워커에서도 그리므로 DB·Node 코드를 import 하지 않는다(`@babylog/core/records`·`vaccine-plan`·`format`, `@babylog/web-kit/lists`를 쓴다).
   `Snapshot` 구조를 바꾸면 `SNAPSHOT_SCHEMA`를 올린다.
+- MCP App은 웹 리포트와 같은 순서의 한 화면이다. 지금·달력·하루·몸무게·접종은 `packages/report` 컴포넌트를 웹과 같이 쓰고, 화면을 새로 나누지 말고 제자리에서 펼친다.
 - 도구는 적게 유지한다. 새 기능은 기존 도구의 인자/액션으로 먼저 넣을 수 있는지 본다.
 - 인증은 Keycloak(렐름 `baby-log`)이 맡고, MCP 서버는 JWT의 `iss`와 `aud`(= `PUBLIC_URL/mcp`)만 검증한다.
 - Keycloak 렐름 변경은 `apps/keycloak/src/sync.ts`에 넣는다(매 시작 시 적용). `baby-log-realm.json`은 첫 부팅 시드일 뿐이다.

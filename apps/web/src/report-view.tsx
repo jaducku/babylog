@@ -1,18 +1,17 @@
 import { Download, Droplets, KeyRound, Milk, RefreshCw, Smartphone, UserPlus, Users, Weight } from "lucide-react";
-import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
-import { ago, babyAge, recordDetail as detail, won } from "@babylog/core/format";
+import { babyAge } from "@babylog/core/format";
 import { dayNutrition, type Food, type SupplementFood } from "@babylog/core/nutrition";
-import { shiftDate, summarize, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
+import { shiftDate, summarize, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
 import { LinkTabs } from "@babylog/web-kit/lists";
-import { DayRecords, DayTotals, daysInMonth, emptyDay, isMonth, MonthCalendar } from "./calendar.js";
-import { WeightCard } from "./growth.js";
-import { NutritionPanel } from "./nutrition.js";
-import { VaccineCard } from "./vaccines.js";
+import { DayRecords, daysInMonth, emptyDay, isMonth, MonthCalendar } from "@babylog/report/calendar";
+import { DayFigures, dayLabel } from "@babylog/report/day";
+import { WeightCard } from "@babylog/report/growth";
+import { Ago, NowPanel } from "@babylog/report/now";
+import { VaccineCard } from "@babylog/report/vaccines";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
-import { DayTrack, ElapsedRing, gapText, HourAxis, usualGap } from "./rhythm.js";
 
 /**
  * The report page as a pure view: portal.tsx reads the query and loads the
@@ -20,56 +19,6 @@ import { DayTrack, ElapsedRing, gapText, HourAxis, usualGap } from "./rhythm.js"
  */
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
-
-function dayLabel(date: string, todayStr: string): string {
-  const [, m, d] = date.split("-").map(Number);
-  const wd = "일월화수목금토"[new Date(`${date}T12:00:00Z`).getUTCDay()];
-  const rel = date === todayStr ? " · 오늘" : date === shiftDate(todayStr, -1) ? " · 어제" : "";
-  return `${m}월 ${d}일 (${wd})${rel}`;
-}
-
-/** Half of the "now" panel: a ring filling toward the usual gap, the time since the last record, and what it was. */
-function Since({ label, tone, icon, rec, usual }: { label: string; tone: "feeding" | "diaper"; icon: ReactNode; rec: RecordRow | null; usual: number | null }) {
-  return (
-    <div className="flex min-w-0 flex-col items-center gap-3 px-3 py-5 text-center sm:flex-row sm:gap-5 sm:p-6 sm:text-left">
-      <ElapsedRing at={rec?.at ?? null} usual={usual} tone={tone}>
-        {icon}
-      </ElapsedRing>
-      <div data-rise className="grid min-w-0 grid-cols-1 justify-items-center gap-1 sm:justify-items-start sm:gap-0.5">
-        <div className="text-muted-foreground text-xs font-medium sm:text-sm">{label}</div>
-        <div className="text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">{rec ? <Ago at={rec.at} /> : "기록 없음"}</div>
-        {rec && (
-          <div className="text-muted-foreground text-xs leading-snug break-keep text-balance sm:text-sm">
-            {rec.local_time} {detail(rec)}
-          </div>
-        )}
-        {usual && (
-          <div className="bg-muted text-muted-foreground mt-1 rounded-full px-2.5 py-0.5 text-[11px] sm:mt-0 sm:bg-transparent sm:p-0 sm:text-xs">
-            보통 {gapText(usual)} 간격
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Time since a record; the report script keeps it counting in the browser. */
-function Ago({ at }: { at: string | Date }) {
-  const iso = new Date(at).toISOString();
-  return (
-    <time data-ago dateTime={iso}>
-      {ago(iso)}
-    </time>
-  );
-}
-
-function feedAmounts(s: DaySummary): string {
-  const p: string[] = [];
-  if (s.formula_ml) p.push(`분유 ${s.formula_ml}ml${s.formula_cost ? ` (${won(s.formula_cost)})` : ""}`);
-  if (s.pumped_ml) p.push(`유축 ${s.pumped_ml}ml`);
-  if (s.breast_min) p.push(`직수 ${s.breast_min}분`);
-  return p.join(" · ");
-}
 
 /** "2026-11-02" → "2026년 11월 2일" */
 function birthText(date: string): string {
@@ -193,38 +142,7 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
 
         <script src={`/static/client/motion-on.js?v=${version}`} />
 
-        <section aria-label="지금" className="bg-card text-card-foreground grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm">
-          <div className="grid grid-cols-2 divide-x">
-            <Since
-              label="마지막 수유"
-              tone="feeding"
-              icon={<Milk />}
-              rec={last.feeding}
-              usual={usual.feeding}
-            />
-            <Since
-              label="마지막 기저귀"
-              tone="diaper"
-              icon={<Droplets />}
-              rec={last.diaper}
-              usual={usual.diaper}
-            />
-          </div>
-          <dl data-rise className="bg-muted/40 grid grid-cols-2 divide-x border-t text-sm">
-            <div className="flex flex-wrap items-baseline justify-center gap-x-2 px-3 py-3 text-center sm:justify-start sm:px-6 sm:text-left">
-              <dt className="text-muted-foreground">오늘 수유</dt>
-              <dd className="font-semibold tabular-nums">{todaySum.feedings}회</dd>
-              {feedAmounts(todaySum) && <dd className="text-muted-foreground w-full text-xs tabular-nums">{feedAmounts(todaySum)}</dd>}
-            </div>
-            <div className="flex flex-wrap items-baseline justify-center gap-x-2 px-3 py-3 text-center sm:justify-start sm:px-6 sm:text-left">
-              <dt className="text-muted-foreground">오늘 기저귀</dt>
-              <dd className="font-semibold tabular-nums">{todaySum.diapers}회</dd>
-              <dd className="text-muted-foreground w-full text-xs tabular-nums">
-                소변 {todaySum.wet}, 대변 {todaySum.dirty}
-              </dd>
-            </div>
-          </dl>
-        </section>
+        <NowPanel last={last} usual={usual} today={todaySum} />
 
         <div data-cal-root className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
           <Card className="gap-4 pb-4" id="calendar">
@@ -254,8 +172,8 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
                 todayStr={todayStr}
                 selected={selected}
                 byDate={monthByDate}
-                dayHref={(date) => `${link({ baby: babyQ, date: date === todayStr ? undefined : date })}#calendar`}
-                monthHref={(m) => `${link({ baby: babyQ, month: m === thisMonth ? undefined : m })}#calendar`}
+                toDay={(date) => `${link({ baby: babyQ, date: date === todayStr ? undefined : date })}#calendar`}
+                toMonth={(m) => `${link({ baby: babyQ, month: m === thisMonth ? undefined : m })}#calendar`}
               />
             </CardContent>
           </Card>
@@ -268,13 +186,15 @@ export function ReportView({ family, q, todayStr, nowMin, records, monthRecords,
             </CardHeader>
             <div data-cal-body className="grid grid-cols-1 gap-3">
               {dayRecords.length > 0 && (
-                <div className="grid grid-cols-1 gap-3 px-4 sm:px-6">
-                  <div className="grid grid-cols-1 gap-1">
-                    <DayTrack records={dayRecords} size="lg" nowMin={selected === todayStr ? nowMin : undefined} />
-                    <HourAxis />
-                  </div>
-                  <DayTotals sum={monthByDate.get(selected) ?? emptyDay(selected)} />
-                  {nutrition && <NutritionPanel n={nutrition} soFar={selected === todayStr} average={averageKcal} />}
+                <div className="px-4 sm:px-6">
+                  <DayFigures
+                    records={dayRecords}
+                    sum={monthByDate.get(selected) ?? emptyDay(selected)}
+                    nutrition={nutrition}
+                    isToday={selected === todayStr}
+                    nowMin={nowMin}
+                    averageKcal={averageKcal}
+                  />
                 </div>
               )}
               <CardContent className="px-2 sm:px-6">
