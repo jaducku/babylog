@@ -1,13 +1,12 @@
 import { AlertTriangle, ChevronLeft, Minus, PackageOpen, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@babylog/ui/components/alert";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { Input } from "@babylog/ui/components/input";
-import { Label } from "@babylog/ui/components/label";
 import { cn } from "@babylog/ui/utils";
+import { Field } from "./controls";
 import { dday, shortDate, won } from "./labels";
 import { Collapse, EASE_OUT, listItem } from "./motion";
 import type { CatalogItem, FormulaCan, FormulaProduct, FormulaView } from "./types";
@@ -19,15 +18,6 @@ const NO_HITS: CatalogItem[] = [];
 
 /** Unopened cans this close to expiry, and opened cans this close to their use-by date, are highlighted. */
 const SOON = { unopened: 30, opened: 3 };
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid min-w-0 gap-2">
-      <Label>{label}</Label>
-      {children}
-    </div>
-  );
-}
 
 /** Form state for a product's price, can size and mixing ratio (strings as typed). */
 interface PricingForm {
@@ -113,29 +103,33 @@ function pricingText(p: FormulaProduct): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** Inline editor for one can's price (null clears it, so the product's default applies). */
-function CanPrice({ can, act, onDone }: { can: FormulaCan; act: Act; onDone: () => void }) {
+/** What can be changed about one can: its price (empty: the product's applies), and, before it is opened, taking it off. */
+function CanPrice({ can, act, onDone, removable = false }: { can: FormulaCan; act: Act; onDone: () => void; removable?: boolean }) {
   const [v, setV] = useState(can.price_won == null ? "" : String(can.price_won));
+  const [confirm, setConfirm] = useState(false);
   const n = parse(v, 0, 10_000_000);
   return (
-    <div className="can-price flex items-end gap-2 px-3 pt-1 pb-3">
-      <div className="min-w-0 flex-1">
-        <Field label="이 통 가격(원)">
-          <Input className="h-11" type="number" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} placeholder="비우면 기본 가격" autoFocus />
-        </Field>
+    <div className="can-price grid gap-3 px-3 pt-1 pb-3">
+      <Field label="이 통 가격(원)">
+        <Input className="h-11" type="number" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} placeholder="비우면 기본 가격" />
+      </Field>
+      <div className="flex gap-2">
+        {removable && (
+          <Button variant={confirm ? "destructive" : "outline"} className="h-11 flex-1" onClick={() => (confirm ? act({ action: "remove_can", can_id: can.id }) : setConfirm(true))}>
+            <Trash2 />
+            {confirm ? "정말 삭제" : "통 삭제"}
+          </Button>
+        )}
+        <Button
+          className="h-11 flex-1"
+          disabled={n === undefined}
+          onClick={async () => {
+            if (await act({ action: "update_can", can_id: can.id, price: n })) onDone();
+          }}
+        >
+          저장
+        </Button>
       </div>
-      <Button variant="ghost" className="h-11" onClick={onDone}>
-        취소
-      </Button>
-      <Button
-        className="h-11"
-        disabled={n === undefined}
-        onClick={async () => {
-          if (await act({ action: "update_can", can_id: can.id, price: n })) onDone();
-        }}
-      >
-        저장
-      </Button>
     </div>
   );
 }
@@ -167,17 +161,11 @@ function DueBadge({ can }: { can: FormulaCan }) {
   );
 }
 
-export function FormulaScreen({ v, act, search, onBack }: { v: FormulaView; act: Act; search: Search; onBack: () => void }) {
+/** The formula products with their cans, and registering one. */
+export function FormulaSection({ v, act, search }: { v: FormulaView; act: Act; search: Search }) {
   const warnings = v.alerts.filter((a) => a.kind !== "out_of_stock");
   return (
     <>
-      <header className="flex min-h-11 items-center gap-1">
-        <Button variant="ghost" size="icon-lg" className="-ml-3" onClick={onBack} aria-label="기록 화면으로">
-          <ChevronLeft className="size-5" />
-        </Button>
-        <h1 className="text-2xl font-semibold tracking-tight">분유</h1>
-      </header>
-
       {warnings.length > 0 && (
         <Alert className="formula-alerts">
           <AlertTriangle />
@@ -190,17 +178,15 @@ export function FormulaScreen({ v, act, search, onBack }: { v: FormulaView; act:
           </AlertDescription>
         </Alert>
       )}
-
       <AnimatePresence initial={false}>
         {v.products.map((p, i) => (
-          <m.div key={p.id} layout="position" {...listItem(i)} exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15 } }}>
-            <ProductCard p={p} act={act} />
+          <m.div key={p.id} {...listItem(i)} exit={{ opacity: 0, transition: { duration: 0.15 } }} className={cn(i > 0 && "border-t pt-4")}>
+            <Product p={p} act={act} />
           </m.div>
         ))}
       </AnimatePresence>
-
       <AddProduct
-        key={v.catalog ? `catalog-${v.catalog.length}` : "add"}
+        key={v.catalog ? `catalog-${v.catalog.length}` : `add-${v.products.length === 0}`}
         act={act}
         search={search}
         first={v.products.length === 0}
@@ -210,41 +196,32 @@ export function FormulaScreen({ v, act, search, onBack }: { v: FormulaView; act:
   );
 }
 
-function ProductCard({ p, act }: { p: FormulaProduct; act: Act }) {
+function Product({ p, act }: { p: FormulaProduct; act: Act }) {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [confirm, setConfirm] = useState<string | null>(null);
   const [pricing, setPricing] = useState<string | null>(null);
   const o = p.opened;
   const priceOf = (c: FormulaCan) => (c.price_won != null ? won(c.price_won) : p.price_won != null ? `${won(p.price_won)}(기본)` : "가격 입력");
 
   return (
-    <Card className="product gap-4">
-      <CardHeader>
-        <CardTitle className="text-lg">{p.name}</CardTitle>
-        <CardDescription>
-          새 통 <strong className={cn("text-foreground", p.stock === 0 && "text-destructive")}>{p.stock}개</strong> · 개봉 후{" "}
-          {p.use_within_days}일{p.memo ? ` · ${p.memo}` : ""}
-          <span className="price block">
-            {pricingText(p) ?? "가격·용량·조유 기준을 넣으면 수유 비용이 계산돼요"}
-            {pricingText(p) && p.cost_per_100ml == null && " · 비용 계산에 정보가 더 필요해요"}
-          </span>
-        </CardDescription>
-        <CardAction>
-          <Button
-            variant={editing ? "secondary" : "ghost"}
-            size="icon-lg"
-            className="-mt-2 -mr-3"
-            onClick={() => setEditing(!editing)}
-            aria-label={`${p.name} 수정`}
-            aria-expanded={editing}
-          >
-            {editing ? <X className="size-5" /> : <Pencil />}
-          </Button>
-        </CardAction>
-      </CardHeader>
+    <div className="product grid grid-cols-1 gap-3">
+      <div className="flex items-start gap-2">
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <h3 className="font-medium">{p.name}</h3>
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            새 통 <strong className={cn("text-foreground", p.stock === 0 && "text-destructive")}>{p.stock}개</strong> · 개봉 후 {p.use_within_days}일
+            {p.memo ? ` · ${p.memo}` : ""}
+            <span className="price block">
+              {pricingText(p) ?? "가격·용량·조유 기준을 넣으면 수유 비용이 계산돼요"}
+              {pricingText(p) && p.cost_per_100ml == null && " · 비용 계산에 정보가 더 필요해요"}
+            </span>
+          </p>
+        </div>
+        <Button variant={editing ? "secondary" : "ghost"} size="icon-lg" className="-mt-2 -mr-2" onClick={() => setEditing(!editing)} aria-label={`${p.name} 수정`} aria-expanded={editing}>
+          {editing ? <X className="size-5" /> : <Pencil />}
+        </Button>
+      </div>
 
-      <CardContent className="grid gap-4">
         <Collapse show={editing}>
           <EditProduct p={p} act={act} onDone={() => setEditing(false)} />
         </Collapse>
@@ -296,7 +273,8 @@ function ProductCard({ p, act }: { p: FormulaProduct; act: Act }) {
                   type="button"
                   className="min-h-11 min-w-0 flex-1 text-left text-[15px] leading-snug"
                   onClick={() => setPricing(pricing === c.id ? null : c.id)}
-                  aria-label={`유통기한 ${c.expires_on ?? "미입력"} 통 가격 고치기`}
+                  aria-label={`유통기한 ${c.expires_on ?? "미입력"} 통 고치기`}
+                  aria-expanded={pricing === c.id}
                 >
                   <span className="text-muted-foreground text-xs">유통기한 </span>
                   {c.expires_on ? shortDate(c.expires_on) : "미입력"}
@@ -311,22 +289,9 @@ function ProductCard({ p, act }: { p: FormulaProduct; act: Act }) {
                 >
                   개봉
                 </Button>
-                <Button
-                  variant={confirm === c.id ? "destructive" : "ghost"}
-                  size={confirm === c.id ? "default" : "icon-lg"}
-                  className={cn(confirm === c.id && "h-11")}
-                  onClick={async () => {
-                    if (confirm !== c.id) return setConfirm(c.id);
-                    setConfirm(null);
-                    await act({ action: "remove_can", can_id: c.id });
-                  }}
-                  aria-label={confirm === c.id ? "정말 삭제" : "통 삭제"}
-                >
-                  {confirm === c.id ? "삭제" : <Trash2 />}
-                </Button>
                 </div>
                 <Collapse show={pricing === c.id}>
-                  <CanPrice can={c} act={act} onDone={() => setPricing(null)} />
+                  <CanPrice can={c} act={act} onDone={() => setPricing(null)} removable />
                 </Collapse>
               </m.li>
             ))}
@@ -341,15 +306,14 @@ function ProductCard({ p, act }: { p: FormulaProduct; act: Act }) {
             </m.div>
           ) : (
             <m.div key="btn" className="grid" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} whileTap={{ scale: 0.97 }}>
-              <Button variant="secondary" size="xl" onClick={() => setAdding(true)}>
+              <Button variant="ghost" className="h-11" onClick={() => setAdding(true)}>
                 <Plus />
                 통 추가
               </Button>
             </m.div>
           )}
         </AnimatePresence>
-      </CardContent>
-    </Card>
+    </div>
   );
 }
 
@@ -511,7 +475,6 @@ function CatalogPicker({ search, initial, onPick, onManual }: { search: Search; 
             onChange={(e) => setQuery(e.target.value)}
             placeholder="예: 명작 2단계, 독일 압타밀 1"
             aria-label="분유 찾기"
-            autoFocus
           />
         </div>
       </Field>
@@ -545,10 +508,13 @@ function AddProduct({ act, search, first, initial }: { act: Act; search: Search;
   const [count, setCount] = useState(1);
   const [expires, setExpires] = useState("");
   const [pricing, setPricing] = useState(() => pricingForm());
+  /** Whether what the catalog filled in is open for correction. */
+  const [details, setDetails] = useState(false);
   const daysN = Number(days);
   const valid = name.trim() && Number.isInteger(daysN) && daysN >= 1 && daysN <= 365 && pricingValid(pricing);
 
   function reset() {
+    setDetails(false);
     setStep("pick");
     setPicked(null);
     setName("");
@@ -568,50 +534,46 @@ function AddProduct({ act, search, first, initial }: { act: Act; search: Search;
 
   if (!open) {
     return (
-      <Button variant="outline" size="xl" onClick={() => setOpen(true)}>
+      <Button variant="outline" className="h-11" onClick={() => setOpen(true)}>
         <Plus />
         분유 등록
       </Button>
     );
   }
   return (
-    <Card className="add-product gap-5">
-      <CardHeader>
-        <CardTitle className="text-lg">분유 등록</CardTitle>
-        <CardDescription>
-          {step === "pick"
-            ? first
-              ? "먹이는 분유를 찾아 고르면 용량과 조유 기준이 채워져요. 수유 기록에서 고르고, 통별 유통기한과 재고를 볼 수 있어요."
-              : "먹이는 분유를 찾아 골라요."
-            : picked
-              ? catalogLine(picked)
-              : "분유 정보를 직접 입력해요."}
-        </CardDescription>
+    <div className={cn("add-product grid grid-cols-1 gap-4", !first && "border-t pt-4")}>
+      <div className="flex items-start gap-2">
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <h3 className="font-medium">{picked ? picked.name : "분유 등록"}</h3>
+          <p className="text-muted-foreground text-xs leading-relaxed break-keep">
+            {step === "pick"
+              ? "먹이는 분유를 고르면 용량과 조유 기준이 채워져요. 수유 비용과 영양, 통별 유통기한을 볼 수 있어요."
+              : picked
+                ? catalogLine(picked)
+                : "분유 정보를 직접 입력해요."}
+          </p>
+        </div>
         {(!first || step === "form") && (
-          <CardAction>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              className="-mt-2 -mr-3"
-              onClick={() => (step === "form" ? reset() : setOpen(false))}
-              aria-label={step === "form" ? "다시 찾기" : "닫기"}
-            >
-              {step === "form" ? <ChevronLeft className="size-5" /> : <X className="size-5" />}
-            </Button>
-          </CardAction>
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            className="-mt-2 -mr-2"
+            onClick={() => (step === "form" ? reset() : setOpen(false))}
+            aria-label={step === "form" ? "다시 찾기" : "닫기"}
+          >
+            {step === "form" ? <ChevronLeft className="size-5" /> : <X className="size-5" />}
+          </Button>
         )}
-      </CardHeader>
-      <CardContent className="grid gap-4">
+      </div>
         {step === "pick" ? (
           <CatalogPicker search={search} initial={initial} onPick={pick} onManual={() => pick(null)} />
         ) : (
           <>
-            <Field label="제품 이름">
-              <Input className="h-11" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 앱솔루트 명작 2단계" />
-            </Field>
-            <Field label="개봉 후 사용 일수">
-              <Input className="h-11" type="number" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
-            </Field>
+            {!picked && (
+              <Field label="제품 이름">
+                <Input className="h-11" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 앱솔루트 명작 2단계" />
+              </Field>
+            )}
             <div className="flex items-end justify-between gap-3">
               <Field label="새 통">
                 <Count value={count} onChange={setCount} />
@@ -622,12 +584,31 @@ function AddProduct({ act, search, first, initial }: { act: Act; search: Search;
                 </Field>
               </div>
             </div>
-            <PricingFields f={pricing} set={setPricing} priceLabel="1통 가격(원)" basis={picked?.serving_basis} />
+            {picked && !details ? (
+              <>
+                <Field label="1통 가격(원)">
+                  <Input className="h-11" type="number" inputMode="numeric" value={pricing.price} onChange={(e) => setPricing({ ...pricing, price: e.target.value })} placeholder="선택" />
+                </Field>
+                <Button variant="link" className="h-11 justify-self-start px-0" onClick={() => setDetails(true)}>
+                  이름·용량·조유 기준 고치기
+                </Button>
+              </>
+            ) : (
+              <>
+                {picked && (
+                  <Field label="제품 이름">
+                    <Input className="h-11" value={name} onChange={(e) => setName(e.target.value)} />
+                  </Field>
+                )}
+                <Field label="개봉 후 사용 일수">
+                  <Input className="h-11" type="number" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+                </Field>
+                <PricingFields f={pricing} set={setPricing} priceLabel="1통 가격(원)" basis={picked?.serving_basis} />
+              </>
+            )}
           </>
         )}
-      </CardContent>
       {step === "form" && (
-        <CardFooter>
           <Button
             size="xl"
             className="w-full"
@@ -650,8 +631,7 @@ function AddProduct({ act, search, first, initial }: { act: Act; search: Search;
           >
             등록
           </Button>
-        </CardFooter>
       )}
-    </Card>
+    </div>
   );
 }

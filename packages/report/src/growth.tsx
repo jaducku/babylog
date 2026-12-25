@@ -12,24 +12,26 @@ import type { RecordRow } from "@babylog/core/records";
  */
 
 const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
-const time = (r: RecordRow) => Date.parse(`${r.local_date}T${r.local_time}:00Z`);
+const time = (r: Weighing) => Date.parse(`${r.local_date}T${r.local_time}:00Z`);
 const pct = (v: number) => `${Math.round(v * 10000) / 100}%`;
 
-function daysBetween(a: RecordRow, b: RecordRow): number {
+function daysBetween(a: Weighing, b: Weighing): number {
   return Math.round((Date.parse(b.local_date) - Date.parse(a.local_date)) / 86_400_000);
 }
 
 /** "5일 만에 +140g" / "같은 날 -20g" */
-function change(prev: RecordRow, r: RecordRow): string {
+function change(prev: Weighing, r: Weighing): string {
   const d = daysBetween(prev, r);
   return `${d === 0 ? "같은 날" : `${d}일 만에`} ${gramsDelta(r.weight_g! - prev.weight_g!)}`;
 }
+
+/** What WeightBody reads of a record. */
+export type Weighing = Pick<RecordRow, "id" | "at" | "local_date" | "local_time" | "weight_g">;
 
 /** Weighings oldest first. */
 export function WeightCard({ weights, todayStr }: { weights: RecordRow[]; todayStr: string }) {
   const points = weights.filter((w) => w.weight_g != null);
   const latest = points[points.length - 1];
-  const prev = points[points.length - 2];
   return (
     <Card className="gap-4">
       <CardHeader>
@@ -43,7 +45,22 @@ export function WeightCard({ weights, todayStr }: { weights: RecordRow[]; todayS
         </CardDescription>
       </CardHeader>
       {latest && (
-        <CardContent className="grid grid-cols-1 gap-4">
+        <CardContent>
+          <WeightBody weights={points} />
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+/** The latest weighing and its change, the line, and the last few folded. */
+export function WeightBody({ weights }: { weights: Weighing[] }) {
+  const points = weights.filter((w) => w.weight_g != null);
+  const latest = points[points.length - 1];
+  const prev = points[points.length - 2];
+  if (!latest) return null;
+  return (
+        <div className="grid grid-cols-1 gap-4">
           <div data-rise className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="text-3xl font-semibold tracking-tight tabular-nums">{kg(latest.weight_g!)}</span>
             {prev && <span className="text-muted-foreground text-sm tabular-nums">지난번 {kg(prev.weight_g!)}보다 {change(prev, latest)}</span>}
@@ -75,13 +92,11 @@ export function WeightCard({ weights, todayStr }: { weights: RecordRow[]; todayS
               </ul>
             </details>
           )}
-        </CardContent>
-      )}
-    </Card>
+        </div>
   );
 }
 
-function WeightLine({ points }: { points: RecordRow[] }) {
+function WeightLine({ points }: { points: Weighing[] }) {
   const grams = points.map((p) => p.weight_g!);
   const lo = Math.min(...grams);
   const hi = Math.max(...grams);
@@ -92,7 +107,7 @@ function WeightLine({ points }: { points: RecordRow[] }) {
   const t0 = time(points[0]!);
   const t1 = time(points[points.length - 1]!);
   // 4% inset on both ends so the end points are not cut by the edge
-  const x = (r: RecordRow) => 0.04 + (t1 > t0 ? (time(r) - t0) / (t1 - t0) : 0.5) * 0.92;
+  const x = (r: Weighing) => 0.04 + (t1 > t0 ? (time(r) - t0) / (t1 - t0) : 0.5) * 0.92;
   const y = (g: number) => 1 - (g - yMin) / (yMax - yMin);
   const label = (g: number) => (g / 1000).toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
   return (

@@ -41,6 +41,35 @@ export interface StackItem {
   muted?: boolean;
 }
 
+/** The inside of a row, for a list that wraps it in its own link or button. */
+export function StackRow({ item: it }: { item: StackItem }) {
+  return (
+    <>
+      {it.leading}
+      <div className="grid min-w-0 flex-1 gap-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className={cn("min-w-0 font-medium break-words", it.muted && "text-muted-foreground font-normal")}>{it.title}</span>
+          {it.aside != null && <span className="shrink-0 text-sm tabular-nums">{it.aside}</span>}
+        </div>
+        {it.lines
+          ?.filter((l) => l.length > 0)
+          .map((line, i) => (
+            <div key={i} className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm tabular-nums">
+              {line.map((part, j) => (
+                <span key={j} className="inline-flex items-center gap-1.5">
+                  {j > 0 && <span aria-hidden="true">·</span>}
+                  {part}
+                </span>
+              ))}
+            </div>
+          ))}
+        {it.footer && <div className="pt-1.5">{it.footer}</div>}
+      </div>
+      {it.href && <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
+    </>
+  );
+}
+
 /**
  * The phone form of a table: one row per item with a title, a figure on the
  * right and wrapped facts below, so nothing scrolls sideways. Shown below `sm`;
@@ -53,31 +82,7 @@ export function StackList({ items, empty, className }: { items: StackItem[]; emp
   return (
     <ul data-slot="stack-list" className={cn("divide-y sm:hidden", className)}>
       {items.map((it) => {
-        const body = (
-          <>
-            {it.leading}
-            <div className="grid min-w-0 flex-1 gap-1">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className={cn("min-w-0 font-medium break-words", it.muted && "text-muted-foreground font-normal")}>{it.title}</span>
-                {it.aside != null && <span className="shrink-0 text-sm tabular-nums">{it.aside}</span>}
-              </div>
-              {it.lines
-                ?.filter((l) => l.length > 0)
-                .map((line, i) => (
-                  <div key={i} className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm tabular-nums">
-                    {line.map((part, j) => (
-                      <span key={j} className="inline-flex items-center gap-1.5">
-                        {j > 0 && <span aria-hidden="true">·</span>}
-                        {part}
-                      </span>
-                    ))}
-                  </div>
-                ))}
-              {it.footer && <div className="pt-1.5">{it.footer}</div>}
-            </div>
-            {it.href && <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
-          </>
-        );
+        const body = <StackRow item={it} />;
         const cls = cn("flex min-h-12 items-center gap-3 rounded-md px-2 py-3", it.active && "bg-muted");
         return (
           <li key={it.key}>

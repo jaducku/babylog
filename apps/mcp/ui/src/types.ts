@@ -1,71 +1,18 @@
-export type FeedKind = "breast" | "formula" | "pumped";
-export type Side = "left" | "right" | "both";
-export type DiaperKind = "wet" | "dirty" | "both";
-export type RecordType = "feeding" | "diaper" | "weight" | "supplement";
+import type { DayNutrition } from "@babylog/core/nutrition";
+import type { Baby, DaySummary, RecordRow, RecordType } from "@babylog/core/records";
+import type { PlanItem, VaccinationRow, VaccinePlan } from "@babylog/core/vaccine-plan";
+import type { Weighing } from "@babylog/report/growth";
+
+export type { Baby, DayNutrition, DaySummary, PlanItem, RecordRow, RecordType, VaccinationRow };
+export type FeedKind = NonNullable<RecordRow["feed_kind"]>;
+export type Side = NonNullable<RecordRow["side"]>;
+export type DiaperKind = NonNullable<RecordRow["diaper_kind"]>;
 
 /** Last record of each type. */
 export interface LastRecords {
   feeding: RecordRow | null;
   diaper: RecordRow | null;
   weight: RecordRow | null;
-}
-
-export interface Baby { id: string; name: string; birth_date: string | null }
-
-export interface RecordRow {
-  id: string;
-  baby_id: string;
-  baby_name: string;
-  type: RecordType;
-  at: string;
-  local_time: string;
-  local_date: string;
-  feed_kind: FeedKind | null;
-  side: Side | null;
-  amount_ml: number | null;
-  duration_min: number | null;
-  diaper_kind: DiaperKind | null;
-  stool_color: string | null;
-  stool_texture: string | null;
-  memo: string | null;
-  formula_product_id: string | null;
-  formula_name: string | null;
-  formula_cost_won: number | null;
-  weight_g: number | null;
-  supplement_id: string | null;
-  supplement_name: string | null;
-  supplement_unit: string | null;
-  dose: number | null;
-  created_by_name: string | null;
-}
-
-export interface Summary {
-  date: string;
-  feedings: number;
-  formula_ml: number;
-  formula_cost: number;
-  pumped_ml: number;
-  breast_min: number;
-  diapers: number;
-  wet: number;
-  dirty: number;
-  weight_g: number | null;
-}
-
-/** A day's intake from formula and supplements (packages/core/src/nutrition.ts). */
-export interface DayNutrition {
-  date: string;
-  ml: number;
-  kcal: number | null;
-  supplements: string[];
-  kcal_per_kg: number | null;
-  macros: { key: string; name: string; amount: string; grams: number }[];
-  main: { key: string; name: string; amount: string; over: string | null }[];
-  energy: { carb: number; protein: number; fat: number } | null;
-  reference: string | null;
-  checks: { key: string; name: string; amount: string; source: string | null; reference: string; percent: number; over: string | null }[];
-  others: { key: string; name: string; amount: string; source: string | null }[];
-  left_out: string[];
 }
 
 export interface Member { name: string | null; email: string | null; role: string }
@@ -81,13 +28,24 @@ export type Dashboard =
       today: string;
       date: string;
       last: LastRecords;
-      summary: Summary;
+      today_summary: DaySummary;
+      /** Minutes usually between two feedings / diapers. */
+      usual: { feeding: number | null; diaper: number | null };
+      /** Totals of the days around the chosen one: its month, and the weeks at its ends. */
+      days: DaySummary[];
+      /** The chosen day. */
+      summary: DaySummary;
       records: RecordRow[];
-      nutrition?: DayNutrition | null;
+      nutrition: DayNutrition | null;
+      average_kcal: number | null;
+      /** Weighings, oldest first. */
+      weights: Weighing[];
       formula: { products: FormulaProduct[]; alerts: FormulaAlert[] };
-      supplements?: Supplement[];
+      supplements: Supplement[];
       /** National doses to see to now (past their window or in it). */
-      vaccines?: PlanItem[];
+      vaccines: PlanItem[];
+      vaccine_counts: VaccinePlan["counts"] | null;
+      web_url: string | null;
     };
 
 export type Ready = Extract<Dashboard, { family: object }>;
@@ -100,7 +58,7 @@ export interface Supplement {
   serving: number;
 }
 
-/** get_records result: the feeding / diaper / weight / supplement report screen. */
+/** get_records result. */
 export interface RecordsView {
   view: "records";
   type: RecordType | null;
@@ -110,9 +68,9 @@ export interface RecordsView {
   timezone: string;
   baby: { id: string; name: string } | null;
   babies: { id: string; name: string }[];
-  summary: Summary[];
+  summary: DaySummary[];
   /** Days with formula or supplements that have label values. */
-  nutrition?: DayNutrition[];
+  nutrition: DayNutrition[];
   records: RecordRow[];
   last: LastRecords | null;
 }
@@ -188,51 +146,12 @@ export interface CatalogItem {
   discontinued: boolean;
 }
 
-// ------------------------------------------------------------------ vaccines
-
-export type DoseStatus = "done" | "overdue" | "due" | "soon" | "later";
-
-export interface VaccinationRow {
-  id: string;
-  baby_id: string;
-  vaccine: string;
-  dose: number | null;
-  name: string | null;
-  given_on: string;
-  product: string | null;
-  place: string | null;
-  memo: string | null;
-  created_by_name: string | null;
-}
-
-export interface PlanItem {
-  key: string;
-  vaccine: string;
-  name: string;
-  disease: string;
-  dose: number;
-  doses: number;
-  when: string;
-  status: DoseStatus;
-  from: string | null;
-  until: string | null;
-  given: VaccinationRow | null;
-  choice: string | null;
-  note: string | null;
-}
-
-/** manage_vaccines result: the vaccination screen. */
-export interface VaccinesView {
+/** manage_vaccines result: the vaccination schedule. */
+export interface VaccinesView extends VaccinePlan {
   view: "vaccines";
   message: string | null;
-  baby: { id: string; name: string; birth_date: string | null };
+  baby: Baby;
   babies: { id: string; name: string }[];
-  birth_date: string | null;
-  today: string;
-  items: PlanItem[];
-  flu: { season: string; needed: number; given: VaccinationRow[]; status: "done" | "due" | "later" | "none"; from: string | null } | null;
-  others: VaccinationRow[];
-  counts: { done: number; overdue: number; due: number; soon: number; total_to_date: number; done_to_date: number };
   records: VaccinationRow[];
   optional: { code: string; name: string; disease: string; note: string | null }[];
 }
