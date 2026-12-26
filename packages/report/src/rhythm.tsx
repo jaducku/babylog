@@ -41,7 +41,7 @@ export function DayTrack({
   return (
     <svg
       aria-hidden="true"
-      className={cn("bg-muted/40 block w-full rounded-md", size === "lg" ? "h-14" : size === "sm" ? "h-3.5" : "h-8", className)}
+      className={cn("bg-muted/40 block w-full rounded-lg", size === "lg" ? "h-14" : size === "sm" ? "h-3.5" : "h-8", className)}
     >
       {NIGHT.map(([a, b]) => (
         <rect key={a} x={pct(a * 60)} width={pct((b - a) * 60)} height="100%" className="fill-foreground/[0.06]" />
@@ -87,7 +87,7 @@ export function DayTrack({
 /** Hour labels under a track: the ends sit on the track's edges. */
 export function HourAxis({ className }: { className?: string }) {
   return (
-    <div aria-hidden="true" className={cn("text-muted-foreground flex justify-between text-[11px] tabular-nums", className)}>
+    <div aria-hidden="true" className={cn("text-muted-foreground flex justify-between text-[13px] tabular-nums", className)}>
       {["0시", "6", "12", "18", "24"].map((h) => (
         <span key={h}>{h}</span>
       ))}
@@ -108,11 +108,11 @@ export function gapText(min: number): string {
  * A ring that fills as time passes since the last record, up to the usual gap.
  * Past the usual gap it stays full: it describes the rhythm, it does not raise an alarm.
  */
-export function ElapsedRing({ at, usual, tone, children }: { at: string | Date | null; usual: number | null; tone: "feeding" | "diaper"; children: ReactNode }) {
+export function ElapsedRing({ at, usual, tone, size = "lg", children }: { at: string | Date | null; usual: number | null; tone: "feeding" | "diaper"; size?: "lg" | "sm"; children: ReactNode }) {
   const iso = at ? new Date(at).toISOString() : undefined;
   const frac = iso && usual ? Math.min(1, Math.max(0, (Date.now() - new Date(iso).getTime()) / 60_000 / usual)) : 0;
   return (
-    <span className="relative inline-flex size-24 shrink-0 items-center justify-center sm:size-20">
+    <span className={cn("relative inline-flex shrink-0 items-center justify-center", size === "lg" ? "size-16" : "size-12")}>
       <svg viewBox="0 0 72 72" aria-hidden="true" className="absolute inset-0 size-full">
         <circle cx="36" cy="36" r="31" fill="none" strokeWidth="6" className="stroke-muted" />
         {iso && usual && (
@@ -134,7 +134,7 @@ export function ElapsedRing({ at, usual, tone, children }: { at: string | Date |
           />
         )}
       </svg>
-      <span className={cn("relative [&_svg]:size-7 sm:[&_svg]:size-6", tone === "feeding" ? "text-chart-1" : "text-chart-2")}>{children}</span>
+      <span className={cn("relative", size === "lg" ? "[&_svg]:size-6" : "[&_svg]:size-5", tone === "feeding" ? "text-chart-1" : "text-chart-2")}>{children}</span>
     </span>
   );
 }

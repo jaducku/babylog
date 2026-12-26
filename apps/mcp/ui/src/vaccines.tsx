@@ -38,12 +38,12 @@ function ShotForm({
   return (
     <div className="grid gap-3 px-4 pt-1 pb-4">
       <div className="grid grid-cols-2 gap-3">
-        <div className="grid gap-1.5">
-          <Label className="text-xs">접종일</Label>
+        <div className="grid gap-2">
+          <Label>접종일</Label>
           <Input className="h-11" type="date" value={date} min={birth ?? undefined} max={today} onChange={(e) => setDate(e.target.value)} />
         </div>
-        <div className="grid gap-1.5">
-          <Label className="text-xs">기관 (선택)</Label>
+        <div className="grid gap-2">
+          <Label>기관 (선택)</Label>
           <Input className="h-11" value={place} onChange={(e) => setPlace(e.target.value)} placeholder="예: 튼튼소아과" />
         </div>
       </div>
@@ -74,15 +74,15 @@ function ShotRow({ item, v, index, open, onToggle, act }: { item: PlanItem; v: V
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="hover:bg-muted/50 flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition-colors"
+        className="hover:bg-muted/50 flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors"
       >
         <VaccineLine item={item} todayStr={v.today} />
       </button>
       <Collapse show={open}>
-        {item.choice && <p className="text-muted-foreground px-4 pb-1 text-xs">{item.choice}</p>}
-        {item.note && <p className="text-muted-foreground px-4 pb-2 text-xs leading-relaxed">{item.note}</p>}
+        {item.choice && <p className="text-muted-foreground px-4 pb-1 text-[13px]">{item.choice}</p>}
+        {item.note && <p className="text-muted-foreground px-4 pb-2 text-[13px] leading-relaxed">{item.note}</p>}
         {item.status === "later" && !item.given && !item.from ? (
-          <p className="text-muted-foreground px-4 pb-4 text-xs">앞 차수를 맞은 날짜로 시기가 정해져요.</p>
+          <p className="text-muted-foreground px-4 pb-4 text-[13px]">앞 차수를 맞은 날짜로 시기가 정해져요.</p>
         ) : (
           <>
             <ShotForm
@@ -125,8 +125,8 @@ function OtherShots({ v, act }: { v: VaccinesView; act: VaccineAct }) {
   return (
     <div className="overflow-hidden rounded-lg border">
       <div className="px-4 py-3">
-        <h3 className="text-sm font-medium">인플루엔자·선택 접종</h3>
-        <p className="text-muted-foreground text-xs">
+        <h3 className="text-[15px] font-medium">인플루엔자·선택 접종</h3>
+        <p className="text-muted-foreground text-[13px]">
           {flu
             ? `인플루엔자 ${flu.season}절기: ${
                 flu.status === "later" ? `${day(flu.from!, v.today)}(생후 6개월)부터` : flu.status === "done" ? "완료" : `${flu.given.length}/${flu.needed}회`
@@ -142,13 +142,13 @@ function OtherShots({ v, act }: { v: VaccinesView; act: VaccineAct }) {
                 type="button"
                 onClick={() => setOpen(open === r.id ? null : r.id)}
                 aria-expanded={open === r.id}
-                className="hover:bg-muted/50 flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left"
+                className="hover:bg-muted/50 flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left"
               >
                 <span className="min-w-0 flex-1 text-[15px]">
                   {vaccinationLabel(r)}
-                  {r.product && <span className="text-muted-foreground text-xs"> · {r.product}</span>}
+                  {r.product && <span className="text-muted-foreground text-[13px]"> · {r.product}</span>}
                 </span>
-                <span className="text-muted-foreground text-xs tabular-nums">{day(r.given_on, v.today)}</span>
+                <span className="text-muted-foreground text-[13px] tabular-nums">{day(r.given_on, v.today)}</span>
               </button>
               <Collapse show={open === r.id}>
                 <ShotForm
@@ -177,7 +177,7 @@ function OtherShots({ v, act }: { v: VaccinesView; act: VaccineAct }) {
                   key={o.code}
                   type="button"
                   variant={code === o.code ? "default" : "outline"}
-                  className="h-11 rounded-full px-4"
+                  className="h-11"
                   aria-pressed={code === o.code}
                   onClick={() => setCode(o.code)}
                 >
@@ -186,7 +186,7 @@ function OtherShots({ v, act }: { v: VaccinesView; act: VaccineAct }) {
               ))}
             </div>
             {code && v.optional.find((o) => o.code === code)?.note && (
-              <p className="text-muted-foreground px-4 text-xs">{v.optional.find((o) => o.code === code)!.note}</p>
+              <p className="text-muted-foreground px-4 text-[13px]">{v.optional.find((o) => o.code === code)!.note}</p>
             )}
             <Collapse show={code === "other"}>
               <div className="px-4">
@@ -226,7 +226,7 @@ export function VaccinesSection({ v, act, run }: { v: VaccinesView; act: Vaccine
         <VaccineProgress counts={v.counts} />
       ) : (
         <div className="grid gap-2">
-          <p className="text-muted-foreground text-sm">국가예방접종 시기를 생일로 계산해요. 맞은 접종은 생일 없이도 기록할 수 있어요.</p>
+          <p className="text-muted-foreground text-[13px]">국가예방접종 시기를 생일로 계산해요. 맞은 접종은 생일 없이도 기록할 수 있어요.</p>
           <div className="flex gap-2">
             <Input className="h-11 flex-1" type="date" max={v.today} value={birth} onChange={(e) => setBirth(e.target.value)} aria-label="생일" />
             <Button className="h-11" disabled={!birth} onClick={() => run(() => call("manage_family", { action: "update_baby", baby: v.baby.id, birth_date: birth }), { baby: v.baby.id })}>
@@ -238,7 +238,7 @@ export function VaccinesSection({ v, act, run }: { v: VaccinesView; act: Vaccine
 
       {todo.length > 0 && (
         <div className="todo grid gap-2">
-          <p className="text-muted-foreground text-xs">누르면 맞은 날을 기록할 수 있어요.</p>
+          <p className="text-muted-foreground text-[13px]">누르면 맞은 날을 기록할 수 있어요.</p>
           <ShotList items={todo} v={v} act={act} />
         </div>
       )}
@@ -248,7 +248,7 @@ export function VaccinesSection({ v, act, run }: { v: VaccinesView; act: Vaccine
           type="button"
           onClick={() => setShowAll(!showAll)}
           aria-expanded={showAll}
-          className="hover:bg-muted/40 flex min-h-12 w-full items-center justify-between gap-2 px-4 text-left text-sm font-medium"
+          className="hover:bg-muted/40 flex min-h-12 w-full items-center justify-between gap-2 px-4 text-left text-[15px] font-medium"
         >
           <span>
             국가예방접종 전체{" "}
@@ -265,7 +265,7 @@ export function VaccinesSection({ v, act, run }: { v: VaccinesView; act: Vaccine
 
       <OtherShots v={v} act={act} />
 
-      <p className="text-muted-foreground text-xs leading-relaxed">
+      <p className="text-muted-foreground text-[13px] leading-relaxed">
         질병관리청 표준예방접종일정 기준의 권장 시기예요. 아기 상황에 따라 달라질 수 있으니 소아청소년과와 예방접종도우미(nip.kdca.go.kr)에서 확인하세요.
       </p>
     </>

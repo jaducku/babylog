@@ -155,6 +155,8 @@ MCP 도구 (모델이 쓰는 것):
 
 ## 화면 디자인
 
+간격·모서리·글자 크기·위계·반응형 기준과 시각 검사 절차는 [DESIGN.md](DESIGN.md)에 있다. 여기에는 구현 방식만 적는다.
+
 모든 화면이 shadcn/ui 컴포넌트를 쓰고, 브랜드 색은 코랄(Rausch `#ff385c`, 채운 버튼은 흰 글자 대비 4.5:1을 위해 한 단계 짙은
 `#de1d4b` / 다크 `#e61e4d`)과 따뜻한 무채색(`#222`·`#6a6a6a`·`#f7f7f7`)이다. 테마 토큰(라이트/다크)은
 `packages/ui/src/theme.css` 하나에 있다. 차트 계열은 코랄·파랑·청록 순서.
@@ -188,7 +190,7 @@ npm run smoke:ui -w @babylog/mcp     # 390px 화면에서 MCP App 흐름(시작�
 npm run smoke -w @babylog/web        # 웹 가입 → 리포트·CSV → admin 역할 부여 → 어드민 포탈에 사용자 데이터가 없는지, 계정 관리 점검
 ```
 
-`smoke:ui`는 `apps/mcp/scripts/ui-harness/`의 최소 MCP Apps 호스트로 화면을 띄운다. `SHOTS=<폴더>`를 주면 화면을 저장한다.
+`smoke:ui`는 `apps/mcp/scripts/ui-harness/`의 최소 MCP Apps 호스트로 화면을 띄운다. `SHOTS=<절대 경로>`를 주면 화면을 저장한다(웹 스모크도 같다. `DESIGN.md`의 시각 검사에 쓴다).
 GitHub Actions(`.github/workflows/ci.yml`)는 `dev`·`main` 푸시와 PR마다 `turbo run typecheck build check:catalog`를 돌리고, 커밋된 로그인 테마 CSS가 소스와 같은지 확인한다. 스모크 테스트는 로컬 스택이 필요해 CI에 넣지 않았다.
 
 유저 웹앱은 http://localhost:3002, 어드민 포탈은 http://localhost:3003 에서 열린다.

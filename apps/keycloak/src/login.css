@@ -1,4 +1,4 @@
-/* Keycloak login theme "baby-log": the shared shadcn zinc theme, as component classes for the FreeMarker templates.
+/* Keycloak login theme "baby-log": the shared shadcn theme, as component classes for the FreeMarker templates.
    Build: npm run build:css in apps/keycloak (writes theme/baby-log/login/resources/css/login.<hash>.css, which is committed). */
 @import "tailwindcss" source(none);
 @source "../theme/baby-log/login";
@@ -7,7 +7,7 @@
 @layer components {
   /* shadcn Button */
   .kc-btn {
-    @apply inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md px-4 text-base font-medium whitespace-nowrap transition-all outline-none sm:h-10 sm:text-sm;
+    @apply inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-base font-medium whitespace-nowrap transition-all outline-none;
     @apply focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50;
   }
   .kc-btn-primary {
@@ -25,27 +25,27 @@
 
   /* shadcn Input + Label */
   .kc-input {
-    @apply border-input dark:bg-input/30 placeholder:text-muted-foreground h-11 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none sm:h-10;
+    @apply border-input dark:bg-input/30 placeholder:text-muted-foreground h-11 w-full min-w-0 rounded-lg border bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none;
     @apply focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:opacity-50;
     @apply aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40;
   }
   .kc-label {
-    @apply text-foreground text-sm leading-none font-medium select-none;
+    @apply text-foreground text-[15px] leading-none font-medium select-none;
   }
   .kc-label-row {
-    @apply text-muted-foreground flex items-baseline gap-1 text-sm;
+    @apply text-muted-foreground flex items-baseline gap-1 text-[13px];
   }
   .kc-field {
     @apply grid gap-2;
   }
   .kc-form {
-    @apply grid gap-5;
+    @apply grid gap-4;
   }
   .kc-error {
-    @apply text-destructive text-sm;
+    @apply text-destructive text-[13px];
   }
   .kc-help {
-    @apply text-muted-foreground text-sm;
+    @apply text-muted-foreground text-[13px];
   }
 
   /* Password field with the show/hide toggle inside it */
@@ -56,7 +56,7 @@
     @apply pr-12;
   }
   .kc-pw-toggle {
-    @apply text-muted-foreground hover:text-foreground absolute right-0 flex size-11 cursor-pointer items-center justify-center rounded-md outline-none sm:size-10;
+    @apply text-muted-foreground hover:text-foreground absolute right-0 flex size-11 cursor-pointer items-center justify-center rounded-lg outline-none;
     @apply focus-visible:ring-ring/50 focus-visible:ring-[3px];
   }
   .kc-icon-eye,
@@ -73,19 +73,19 @@
 
   /* Checkbox ("remember me", "log out other devices") */
   .kc-check {
-    @apply flex min-h-11 cursor-pointer items-center gap-3 text-sm sm:min-h-9;
+    @apply flex min-h-11 cursor-pointer items-center gap-3 text-[15px];
   }
   .kc-check input,
   .checkbox input {
     @apply accent-primary size-4 shrink-0;
   }
   .checkbox label {
-    @apply flex min-h-11 cursor-pointer items-center gap-3 text-sm sm:min-h-9;
+    @apply flex min-h-11 cursor-pointer items-center gap-3 text-[15px];
   }
 
   /* shadcn Alert */
   .kc-alert {
-    @apply bg-card grid grid-cols-[calc(var(--spacing)*4)_1fr] items-start gap-x-3 rounded-lg border px-4 py-3 text-sm;
+    @apply bg-card grid grid-cols-[calc(var(--spacing)*4)_1fr] items-start gap-x-3 rounded-lg border px-4 py-3 text-[15px];
   }
   .kc-alert > svg {
     @apply size-4 translate-y-0.5;

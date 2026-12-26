@@ -172,7 +172,7 @@ function Root() {
         <main
           aria-busy={busy}
           className={cn(
-            "mx-auto flex max-w-[480px] flex-col gap-4 px-[calc(1rem+var(--safe-left,0px))] pt-[calc(1rem+var(--safe-top,0px))] pb-[calc(1rem+var(--safe-bottom,0px))]",
+            "mx-auto flex max-w-[480px] flex-col gap-6 px-[calc(1rem+var(--safe-left,0px))] pt-[calc(1rem+var(--safe-top,0px))] pb-[calc(1rem+var(--safe-bottom,0px))]",
             busy && "pointer-events-none",
           )}
         >
@@ -183,14 +183,14 @@ function Root() {
             </Alert>
           )}
           <AnimatePresence mode="wait">
-            <m.div key={screen} variants={SCREEN} initial="enter" animate="center" exit="exit" className="flex flex-col gap-4">
+            <m.div key={screen} variants={SCREEN} initial="enter" animate="center" exit="exit" className="flex flex-col gap-6">
               {focus && (
                 <header className="flex min-h-11 items-center justify-between gap-2">
                   <Button variant="ghost" className="-ml-3 h-11 gap-1 px-3" onClick={showAll}>
                     <ChevronLeft className="size-5" />
                     전체 기록 보기
                   </Button>
-                  {focus !== "formula" && <span className="text-muted-foreground truncate text-sm">{babyName}</span>}
+                  {focus !== "formula" && <span className="text-muted-foreground truncate text-[13px]">{babyName}</span>}
                 </header>
               )}
               {focus === "formula" && formulaView && (
@@ -199,7 +199,7 @@ function Root() {
                 </Section>
               )}
               {focus === "vaccines" && (
-                <Section alone id="vaccines" icon={<Syringe className="text-primary" />} title="예방접종">
+                <Section alone id="vaccines" icon={<Syringe />} title="예방접종">
                   {vaccines ? <VaccinesSection v={vaccines} act={vaccineAct} run={run} /> : <Waiting />}
                 </Section>
               )}
@@ -252,7 +252,7 @@ const SCREEN = {
 function Loading() {
   return (
     <div className="grid gap-3 py-2" aria-label="불러오는 중">
-      {["h-10 w-1/3", "h-56", "h-24"].map((c) => (
+      {["h-11 w-1/3", "h-56", "h-24"].map((c) => (
         <div key={c} className={cn("bg-muted animate-pulse rounded-xl", c)} />
       ))}
     </div>

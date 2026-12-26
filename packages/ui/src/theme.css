@@ -14,7 +14,7 @@
 }
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.75rem; /* 12px: rounded-lg. Cards take rounded-xl, 16px (DESIGN.md). */
   /* Brand: Rausch (#ff385c), with a deeper step for filled buttons so white text keeps 4.5:1. */
   --brand: #ff385c;
   --background: #ffffff;

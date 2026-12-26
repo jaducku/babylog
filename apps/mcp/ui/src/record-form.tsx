@@ -106,7 +106,7 @@ export function RecordForm(props: {
                     <ToggleGroupItem
                       key={p.id}
                       value={p.id}
-                      className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:border-primary h-11 max-w-full flex-none rounded-full border px-4 text-[15px] transition-[background-color,color,border-color,scale] first:rounded-full last:rounded-full active:scale-95"
+                      className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:border-primary h-11 max-w-full flex-none rounded-lg border px-4 transition-[background-color,color,border-color,scale] first:rounded-lg last:rounded-lg active:scale-95"
                     >
                       <span className="truncate">{p.name}</span>
                     </ToggleGroupItem>
@@ -143,7 +143,7 @@ export function RecordForm(props: {
                     aria-label="대변 색"
                     value={color ?? ""}
                     onValueChange={(v) => setColor(v || null)}
-                    className="swatches w-full justify-between p-1.5"
+                    className="swatches w-full justify-between p-2"
                   >
                     {Object.entries(COLORS).map(([k, [label, hex]]) => (
                       <ToggleGroupItem
@@ -156,7 +156,7 @@ export function RecordForm(props: {
                       />
                     ))}
                   </ToggleGroup>
-                  <p className="swatch-label text-muted-foreground text-center text-xs">
+                  <p className="swatch-label text-muted-foreground text-center text-[13px]">
                     <SwapText text={color ? COLORS[color as keyof typeof COLORS][0] : "변 색 (선택)"} />
                   </p>
                 </div>
