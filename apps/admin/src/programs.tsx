@@ -55,19 +55,19 @@ programs.get("/programs", async (req: Request, res: Response) => {
     <div className="grid grid-cols-1 gap-6">
       <PageHeader title="연결 프로그램" description="여기 있는 주소의 프로그램만 베이비로그 MCP에 스스로 등록하고 연결할 수 있습니다." />
       {done && (
-        <p role="status" className="bg-muted rounded-md px-4 py-3 text-sm">
+        <p role="status" className="bg-muted rounded-lg px-4 py-3 text-[15px]">
           {done}
         </p>
       )}
       <Card>
         <CardHeader>
           <CardTitle>프로그램 추가</CardTitle>
-          <CardDescription>프로그램이 알려 주는 콜백(redirect) 주소를 그대로 붙여 넣어도 됩니다. 도메인만 저장합니다.</CardDescription>
+          <CardDescription className="break-keep">프로그램이 알려 주는 콜백(redirect) 주소를 그대로 붙여 넣어도 됩니다. 도메인만 저장합니다.</CardDescription>
         </CardHeader>
         <CardContent>
           <form method="post" action="/programs/add" className="flex gap-2">
-            <Input name="host" required placeholder="app.example.com" aria-label="프로그램 주소" autoCapitalize="none" autoComplete="off" spellCheck={false} className="h-11 max-w-sm text-base" />
-            <Button type="submit" className="h-11">
+            <Input name="host" required placeholder="app.example.com" aria-label="프로그램 주소" autoCapitalize="none" autoComplete="off" spellCheck={false} className="max-w-sm" />
+            <Button type="submit">
               추가
             </Button>
           </form>
@@ -80,14 +80,14 @@ programs.get("/programs", async (req: Request, res: Response) => {
         <CardContent>
           <ul className="divide-y">
             {hosts.map((host) => (
-              <li key={host} className="flex min-h-14 items-center justify-between gap-3 py-1.5">
-                <span className="min-w-0 text-sm font-medium break-all">{host}</span>
+              <li key={host} className="flex min-h-14 items-center justify-between gap-3 py-1">
+                <span className="min-w-0 text-[15px] font-medium break-all">{host}</span>
                 {Object.hasOwn(BUILT_IN, host) ? (
                   <Badge variant="secondary">기본 · {BUILT_IN[host]}</Badge>
                 ) : (
                   <form method="post" action="/programs/remove">
                     <input type="hidden" name="host" value={host} />
-                    <Button type="submit" variant="outline" className="h-11 sm:h-8" aria-label={`${host} 빼기`}>
+                    <Button type="submit" variant="outline" aria-label={`${host} 빼기`}>
                       빼기
                     </Button>
                   </form>

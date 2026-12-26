@@ -6,7 +6,7 @@
     <#if section = "header">
         <#if messageHeader??>${kcSanitize(msg("${messageHeader}"))?no_esc}<#else>${msg("registerTitle")}</#if>
     <#elseif section = "description">
-        <p class="text-muted-foreground text-sm">${msg("registerDescription")}</p>
+        <p class="text-muted-foreground text-[13px] break-keep">${msg("registerDescription")}</p>
     <#elseif section = "form">
         <form id="kc-register-form" class="kc-form" action="${url.registrationAction}" method="post">
             <#list profile.attributes as attribute>

@@ -18,8 +18,8 @@
 
             <#if isAppInitiatedAction??>
                 <div class="kc-btn-row">
-                    <button class="kc-btn kc-btn-outline order-2 sm:order-1" type="submit" name="cancel-aia" value="true">${msg("doCancel")}</button>
-                    <button class="kc-btn kc-btn-primary order-1 sm:order-2" name="login" type="submit">${msg("doSubmit")}</button>
+                    <button class="kc-btn kc-btn-outline" type="submit" name="cancel-aia" value="true">${msg("doCancel")}</button>
+                    <button class="kc-btn kc-btn-primary" name="login" type="submit">${msg("doSubmit")}</button>
                 </div>
             <#else>
                 <button class="kc-btn kc-btn-primary kc-btn-block" name="login" type="submit">${msg("doSubmit")}</button>

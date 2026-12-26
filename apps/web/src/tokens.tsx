@@ -31,8 +31,8 @@ const DAYS_LABEL: Record<(typeof TOKEN_DAYS)[number], string> = { 30: "30일", 9
 function CopyBlock({ label, value }: { label: string; value: string }) {
   return (
     <div className="grid grid-cols-1 gap-2">
-      <span className="text-sm font-medium">{label}</span>
-      <code className="bg-muted/50 rounded-lg border p-3 font-mono text-sm break-all">{value}</code>
+      <span className="text-[15px] font-medium">{label}</span>
+      <code className="bg-muted/50 rounded-lg border p-3 font-mono text-[13px] break-all">{value}</code>
       <Button type="button" variant="outline" data-copy={value} className="group h-11">
         <Copy className="group-data-[copied]:hidden" />
         <Check className="hidden group-data-[copied]:block" />
@@ -46,15 +46,15 @@ function CopyBlock({ label, value }: { label: string; value: string }) {
 /** Shown once, right after it was made. */
 function NewToken({ token }: { token: string }) {
   return (
-    <Card data-new-token className="border-primary/40">
+    <Card data-new-token>
       <CardHeader>
         <CardTitle>토큰을 만들었어요</CardTitle>
         <CardDescription className="leading-relaxed break-keep">지금만 볼 수 있습니다. 이 화면을 벗어나면 다시 보여 드릴 수 없으니 먼저 복사해 두세요.</CardDescription>
       </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-5">
+      <CardContent className="grid grid-cols-1 gap-4">
         <CopyBlock label="토큰" value={token} />
         <CopyBlock label="Claude Code에 연결하는 명령" value={`claude mcp add --transport http --scope user babylog ${config.mcpUrl} --header "Authorization: Bearer ${token}"`} />
-        <p className="text-muted-foreground text-xs leading-relaxed break-keep">
+        <p className="text-muted-foreground text-[13px] leading-relaxed break-keep">
           다른 MCP 프로그램에는 주소 <code className="font-mono break-all">{config.mcpUrl}</code>과 헤더 <code className="font-mono">Authorization: Bearer 토큰</code>을
           넣으세요.
         </p>
@@ -68,18 +68,18 @@ function TokenRow({ t }: { t: TokenInfo }) {
     <li data-token className="grid grid-cols-1 gap-1 py-3">
       <div className="flex min-w-0 items-center gap-2">
         <span className="min-w-0 truncate font-medium">{t.name}</span>
-        <code className="text-muted-foreground shrink-0 font-mono text-xs">…{t.hint}</code>
+        <code className="text-muted-foreground shrink-0 font-mono text-[13px]">…{t.hint}</code>
         {t.expired && <Badge variant="secondary">만료됨</Badge>}
       </div>
-      <span className="text-muted-foreground text-xs leading-relaxed tabular-nums">
+      <span className="text-muted-foreground text-[13px] leading-relaxed tabular-nums">
         {t.expires_on}까지 · {t.last_used ? `마지막 사용 ${t.last_used}` : "아직 안 씀"}
       </span>
       <details className="group">
-        <summary className="text-muted-foreground flex h-11 w-fit cursor-pointer list-none items-center text-sm underline underline-offset-4 [&::-webkit-details-marker]:hidden">
+        <summary className="text-muted-foreground flex h-11 w-fit cursor-pointer list-none items-center text-[15px] underline underline-offset-4 [&::-webkit-details-marker]:hidden">
           {t.expired ? "지우기" : "폐기하기"}
         </summary>
         <form method="post" action={`/app/tokens/${t.id}/revoke`} className="grid grid-cols-1 gap-2 pt-1">
-          {!t.expired && <p className="text-muted-foreground text-xs break-keep">이 토큰을 쓰는 프로그램은 바로 연결이 끊기고, 되돌릴 수 없습니다.</p>}
+          {!t.expired && <p className="text-muted-foreground text-[13px] break-keep">이 토큰을 쓰는 프로그램은 바로 연결이 끊기고, 되돌릴 수 없습니다.</p>}
           <Button type="submit" variant="destructive" className="h-11">
             {t.expired ? "목록에서 지우기" : "토큰 폐기"}
           </Button>
@@ -104,12 +104,12 @@ async function tokenPage(req: Request, res: Response, { made, error }: { made?: 
   send(
     res,
     <Page title="액세스 토큰" session={req.session} area="app">
-      <div className="mx-auto grid max-w-md grid-cols-1 gap-4">
+      <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
         <div className="grid grid-cols-1 gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">액세스 토큰</h1>
-          <p className="text-muted-foreground text-sm leading-relaxed break-keep">
+          <h1 className="text-base font-semibold">액세스 토큰</h1>
+          <p className="text-muted-foreground text-[15px] leading-relaxed break-keep">
             Claude Code나 스크립트처럼 로그인 창을 쓰기 어려운 프로그램을 베이비로그에 연결할 때 씁니다. Claude 앱과 claude.ai는 토큰 없이{" "}
-            <a href="/connect" className="underline underline-offset-4">
+            <a href="/connect" className="py-4 underline underline-offset-4">
               커넥터로 연결
             </a>
             하세요.
@@ -127,22 +127,22 @@ async function tokenPage(req: Request, res: Response, { made, error }: { made?: 
           </CardHeader>
           <CardContent>
             {full ? (
-              <p className="text-sm break-keep">토큰은 {MAX_TOKENS}개까지 만들 수 있습니다. 쓰지 않는 토큰을 폐기하세요.</p>
+              <p className="text-[15px] break-keep">토큰은 {MAX_TOKENS}개까지 만들 수 있습니다. 쓰지 않는 토큰을 폐기하세요.</p>
             ) : (
               <form method="post" action="/app/tokens" className="grid grid-cols-1 gap-4">
                 <div className="grid grid-cols-1 gap-2">
-                  <label htmlFor="name" className="text-sm font-medium">
+                  <label htmlFor="name" className="text-[15px] font-medium">
                     이름
                   </label>
-                  <Input id="name" name="name" required maxLength={40} autoComplete="off" placeholder="예: 내 노트북 Claude Code" className="h-11 md:text-base" />
+                  <Input id="name" name="name" required maxLength={40} autoComplete="off" placeholder="예: 내 노트북 Claude Code" />
                 </div>
                 <fieldset className="grid grid-cols-1 gap-2">
-                  <legend className="mb-2 text-sm font-medium">쓸 수 있는 기간</legend>
+                  <legend className="mb-2 text-[15px] font-medium">쓸 수 있는 기간</legend>
                   <div className="grid grid-cols-3 gap-2">
                     {TOKEN_DAYS.map((d) => (
                       <label
                         key={d}
-                        className="has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-ring/50 flex h-11 cursor-pointer items-center justify-center rounded-md border text-sm font-medium has-focus-visible:ring-[3px]"
+                        className="has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-ring/50 flex h-11 cursor-pointer items-center justify-center rounded-lg border text-[15px] font-medium has-focus-visible:ring-[3px]"
                       >
                         <input type="radio" name="days" value={d} defaultChecked={d === 90} className="sr-only" />
                         {DAYS_LABEL[d]}

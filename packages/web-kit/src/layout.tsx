@@ -3,6 +3,7 @@ import { Check, Copy, Moon, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "@babylog/ui/components/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
 import { brandUrl } from "./assets.js";
 
@@ -93,14 +94,15 @@ export function Shell({ title, area = "site", home = "/", badge, actions, nav, f
         {head}
       </head>
       <body className="min-h-dvh">
-        <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
+        {/* With a section nav the header can take three lines on a phone: it stays in view from md only. */}
+        <header className={cn("bg-background/95 z-10 border-b backdrop-blur", nav ? "md:sticky md:top-0" : "sticky top-0")}>
           <div className={cn(container(area), "flex h-14 items-center justify-between gap-4")}>
             <a href={home} className="flex min-h-11 shrink-0 items-center gap-2 font-semibold whitespace-nowrap">
               <img src={brandUrl("mark.png")} alt="" width={30} height={32} className="h-8 w-auto" />
               베이비로그
               {badge && <span className="text-muted-foreground font-normal">{badge}</span>}
             </a>
-            <nav className="flex min-w-0 items-center gap-0.5 sm:gap-1">
+            <nav className="flex min-w-0 items-center gap-1">
               <ThemeToggle />
               {actions}
             </nav>
@@ -129,10 +131,10 @@ export function LogoutButton() {
   );
 }
 
-/** Underlined section nav under the header (admin console). */
+/** Underlined section nav under the header (admin console). Wraps on a phone. */
 export function SubNav({ items }: { items: { href: string; label: string; active?: boolean; external?: boolean }[] }) {
   return (
-    <nav className="-mb-px flex gap-4 overflow-x-auto text-sm">
+    <nav className="-mx-2 -mb-px flex flex-wrap text-[15px]">
       {items.map((t) => (
         <a
           key={t.href}
@@ -140,7 +142,7 @@ export function SubNav({ items }: { items: { href: string; label: string; active
           {...(t.external ? { target: "_blank", rel: "noopener" } : {})}
           aria-current={t.active ? "page" : undefined}
           className={cn(
-            "border-b-2 py-3 whitespace-nowrap transition-colors",
+            "inline-flex min-h-11 items-center border-b-2 px-2 whitespace-nowrap transition-colors",
             t.active ? "border-foreground text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent",
           )}
         >
@@ -154,8 +156,8 @@ export function SubNav({ items }: { items: { href: string; label: string; active
 
 export function CopyField({ value }: { value: string }) {
   return (
-    <div className="bg-muted flex items-center gap-2 rounded-lg border p-1.5 pl-3">
-      <code className="min-w-0 flex-1 overflow-x-auto font-mono text-sm whitespace-nowrap">{value}</code>
+    <div className="bg-muted flex items-center gap-2 rounded-lg border p-1 pl-3">
+      <code className="min-w-0 flex-1 py-2 font-mono text-[13px] break-all">{value}</code>
       <Button variant="outline" size="sm" type="button" data-copy={value} className="group">
         <Copy className="group-data-[copied]:hidden" />
         <Check className="hidden group-data-[copied]:block" />
@@ -168,22 +170,43 @@ export function CopyField({ value }: { value: string }) {
 
 export function PageHeader({ title, description, children }: { title: ReactNode; description?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="grid gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
-        {description && <p className="text-muted-foreground text-sm">{description}</p>}
+        <h1 className="text-base font-semibold">{title}</h1>
+        {description && <p className="text-muted-foreground text-[13px] break-keep">{description}</p>}
       </div>
       {children}
     </div>
   );
 }
 
-export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "bad" }) {
+export interface StatItem {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  tone?: "bad";
+}
+
+/** Figures of one kind in one card: a line each, in two columns once the card is wide enough. */
+export function StatCard({ title, items }: { title: string; items: StatItem[] }) {
   return (
-    <div className="bg-card text-card-foreground grid gap-1 rounded-xl border p-4 shadow-sm sm:p-5">
-      <div className="text-muted-foreground text-xs font-medium sm:text-sm">{label}</div>
-      <div className={cn("text-2xl font-semibold tracking-tight tabular-nums", tone === "bad" && "text-destructive")}>{value}</div>
-      {hint && <div className="text-muted-foreground text-xs">{hint}</div>}
-    </div>
+    <Card className="gap-3 pb-2">
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="@container">
+        <dl className="grid grid-cols-1 @2xl:grid-cols-2 @2xl:gap-x-8">
+          {items.map((it) => (
+            <div key={it.label} className="flex items-baseline justify-between gap-3 border-t py-2">
+              <dt className="text-muted-foreground text-[15px]">{it.label}</dt>
+              <dd className="flex items-baseline gap-2 tabular-nums">
+                {it.hint && <span className="text-muted-foreground text-[13px]">{it.hint}</span>}
+                <span className={cn("font-semibold", it.tone === "bad" && "text-destructive")}>{it.value}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
   );
 }

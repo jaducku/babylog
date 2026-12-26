@@ -3,7 +3,7 @@
     <#if section = "header">
         ${msg("logoutConfirmTitle")}
     <#elseif section = "description">
-        <p class="text-muted-foreground text-sm">${msg("logoutConfirmHeader")}</p>
+        <p class="text-muted-foreground text-[13px] break-keep">${msg("logoutConfirmHeader")}</p>
     <#elseif section = "form">
         <form id="kc-logout-confirm" class="grid gap-2" action="${url.logoutConfirmAction}" onsubmit="confirmLogout.disabled = true; return true;" method="POST">
             <input type="hidden" name="session_code" value="${logoutConfirm.code}">

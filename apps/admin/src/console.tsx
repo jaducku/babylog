@@ -9,8 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { config } from "./config.js";
 import { asOperator } from "@babylog/core/db";
 import { cn } from "@babylog/ui/utils";
-import { ColumnChart, THIRD } from "@babylog/web-kit/charts";
-import { LinkTabs, LogoutButton, PageHeader, send, Shell, StackList, Stat, SubNav } from "@babylog/web-kit/layout";
+import { ColumnChart } from "@babylog/web-kit/charts";
+import { LinkTabs, LogoutButton, PageHeader, send, Shell, StackList, StatCard, SubNav } from "@babylog/web-kit/layout";
 
 /**
  * Operator console. Every query runs through asOperator(), i.e. as the
@@ -28,13 +28,13 @@ admin.use((req: Request, res: Response, next: NextFunction) => {
     return send(
       res,
       <Shell title="권한 없음" badge="운영" actions={<LogoutButton />}>
-        <div className="mx-auto grid max-w-md gap-4 py-10 text-center">
+        <div className="mx-auto grid max-w-md gap-4 py-8 text-center">
           <div className="bg-muted mx-auto flex size-12 items-center justify-center rounded-full">
             <ShieldAlert className="size-5" />
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">권한이 없습니다</h1>
-          <p className="text-muted-foreground text-sm leading-relaxed">
-            운영 콘솔은 Keycloak 렐름 역할 <code className="bg-muted rounded px-1 font-mono">admin</code>이 있는 계정만 쓸 수 있습니다. 역할을 받은
+          <h1 className="text-base font-semibold">권한이 없습니다</h1>
+          <p className="text-muted-foreground text-[15px] leading-relaxed break-keep">
+            운영 콘솔은 Keycloak 렐름 역할 <code className="text-foreground font-mono">admin</code>이 있는 계정만 쓸 수 있습니다. 역할을 받은
             뒤에는 다시 로그인하세요.
           </p>
         </div>
@@ -85,8 +85,8 @@ export function TableCard({ title, description, children, footer }: { title: str
         <CardTitle>{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
       </CardHeader>
-      <CardContent className="px-2 sm:px-4">{children}</CardContent>
-      {footer && <div className="px-6 pt-2 pb-4">{footer}</div>}
+      <CardContent className="px-2">{children}</CardContent>
+      {footer && <div className="px-4 py-2">{footer}</div>}
     </Card>
   );
 }
@@ -103,7 +103,10 @@ function Empty({ cols, text }: { cols: number; text: string }) {
 
 const bad = (v: unknown, text: string) => (Number(v) > 0 ? <span className="text-destructive font-medium">{text}</span> : text);
 
-export const Note = ({ children }: { children: ReactNode }) => <p className="text-muted-foreground text-xs leading-relaxed">{children}</p>;
+export const Note = ({ children }: { children: ReactNode }) => <p className="text-muted-foreground text-[13px] leading-relaxed break-keep">{children}</p>;
+
+/** A link in a table cell: as tall as a finger, without making the row taller than that. */
+const cellLink = "-my-2 inline-flex min-h-11 items-center font-mono text-[13px] underline-offset-4 hover:underline";
 
 // ---------------------------------------------------------------- dashboard
 
@@ -133,40 +136,42 @@ admin.get("/", async (req, res) => {
     res,
     "대시보드",
     "/",
-    <div className="grid grid-cols-1 gap-8">
+    <div className="grid grid-cols-1 gap-6">
       <PageHeader title="대시보드" description="사용 통계만 다룹니다. 기록 내용·이름·이메일은 볼 수 없습니다." />
-      <section className="grid grid-cols-1 gap-3">
-        <h2 className="text-muted-foreground text-sm font-medium">지난 24시간</h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-          <Stat label="도구 호출" value={num(day.calls)} />
-          <Stat label="활성 사용자" value={num(day.users)} hint={`7일 ${num(weekly.active)}`} />
-          <Stat label="서버 오류" value={num(day.server_errors)} hint={pct(Number(day.server_errors), Number(day.calls))} tone={Number(day.server_errors) ? "bad" : undefined} />
-          <Stat label="사용자 오류·거부" value={num(day.user_errors)} hint={pct(Number(day.user_errors), Number(day.calls))} />
-          <Stat label="응답 p95" value={ms(day.p95)} />
-        </div>
-      </section>
-      <section className="grid grid-cols-1 gap-3">
-        <h2 className="text-muted-foreground text-sm font-medium">누적</h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="가입자" value={num(totals.users)} />
-          <Stat label="가족" value={num(totals.families)} />
-          <Stat label="아기" value={num(totals.babies)} />
-          <Stat label="기록" value={num(totals.records)} />
-        </div>
-      </section>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <StatCard
+          title="지난 24시간"
+          items={[
+            { label: "도구 호출", value: num(day.calls) },
+            { label: "활성 사용자", value: num(day.users), hint: `7일 ${num(weekly.active)}` },
+            { label: "서버 오류", value: num(day.server_errors), hint: pct(Number(day.server_errors), Number(day.calls)), tone: Number(day.server_errors) ? "bad" : undefined },
+            { label: "사용자 오류·거부", value: num(day.user_errors), hint: pct(Number(day.user_errors), Number(day.calls)) },
+            { label: "응답 p95", value: ms(day.p95) },
+          ]}
+        />
+        <StatCard
+          title="누적"
+          items={[
+            { label: "가입자", value: num(totals.users) },
+            { label: "가족", value: num(totals.families) },
+            { label: "아기", value: num(totals.babies) },
+            { label: "기록", value: num(totals.records) },
+          ]}
+        />
+      </div>
       <Card>
         <CardHeader>
           <CardTitle>최근 30일</CardTitle>
           <CardDescription>한국 시간 기준 일별</CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-          <ColumnChart title="도구 호출" unit="회" points={series("tool_calls")} variants={THIRD} />
-          <ColumnChart title="활성 사용자" unit="명" points={series("active_users")} variants={THIRD} />
-          <ColumnChart title="가입" unit="명" points={series("signups")} variants={THIRD} />
+        <CardContent className="grid grid-cols-1 gap-6 md:grid-cols-2 min-[75rem]:grid-cols-3">
+          <ColumnChart title="도구 호출" unit="회" points={series("tool_calls")} />
+          <ColumnChart title="활성 사용자" unit="명" points={series("active_users")} />
+          <ColumnChart title="가입" unit="명" points={series("signups")} />
         </CardContent>
         <CardContent>
           <details className="group">
-            <summary className="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer items-center text-sm sm:min-h-0">일별 표 보기</summary>
+            <summary className="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer items-center text-[15px]">일별 표 보기</summary>
             <StackList
               className="mt-2"
               items={[...daily].reverse().map((d) => ({
@@ -248,6 +253,7 @@ admin.get("/tools", async (req, res) => {
       </PageHeader>
       <TableCard title="도구" description="성공률은 전체 호출 중 성공 비율">
         <StackList
+          until="md"
           empty="호출 없음"
           items={tools.map((t) => ({
             key: t.tool,
@@ -260,7 +266,7 @@ admin.get("/tools", async (req, res) => {
             ],
           }))}
         />
-        <Table containerClassName="hidden sm:block">
+        <Table containerClassName="hidden md:block">
           <TableHeader>
             <TableRow>
               <TableHead>도구</TableHead>
@@ -281,7 +287,7 @@ admin.get("/tools", async (req, res) => {
               tools.map((t) => (
                 <TableRow key={t.tool} className="tabular-nums">
                   <TableCell>
-                    <a className="font-mono text-[13px] underline-offset-4 hover:underline" href={`/calls?tool=${t.tool}`}>
+                    <a className={cellLink} href={`/calls?tool=${t.tool}`}>
                       {t.tool}
                     </a>
                   </TableCell>
@@ -301,6 +307,7 @@ admin.get("/tools", async (req, res) => {
       </TableCard>
       <TableCard title="오류 코드" description="성공이 아닌 호출을 도구·결과·코드별로 묶었습니다.">
         <StackList
+          until="md"
           empty="오류 없음"
           items={codes.map((c, i) => ({
             key: String(i),
@@ -310,7 +317,7 @@ admin.get("/tools", async (req, res) => {
             lines: [[<Outcome value={c.outcome} />, <span className="font-mono text-[13px]">{c.tool}</span>], [`마지막 ${kst(c.last_at)}`]],
           }))}
         />
-        <Table containerClassName="hidden sm:block">
+        <Table containerClassName="hidden md:block">
           <TableHeader>
             <TableRow>
               <TableHead>도구</TableHead>
@@ -331,7 +338,7 @@ admin.get("/tools", async (req, res) => {
                     <Outcome value={c.outcome} />
                   </TableCell>
                   <TableCell>
-                    <a className="font-mono text-[13px] underline-offset-4 hover:underline" href={`/calls?tool=${c.tool}&outcome=${c.outcome}`}>
+                    <a className={cellLink} href={`/calls?tool=${c.tool}&outcome=${c.outcome}`}>
                       {c.error_code ?? "—"}
                     </a>
                   </TableCell>
@@ -355,7 +362,7 @@ admin.get("/tools", async (req, res) => {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const selectClass =
-  "border-input dark:bg-input/30 h-11 rounded-md border bg-transparent px-3 text-base shadow-xs sm:h-9 sm:text-sm outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]";
+  "border-input dark:bg-input/30 h-11 min-w-0 rounded-lg border bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]";
 
 admin.get("/calls", async (req, res) => {
   const tool = typeof req.query.tool === "string" && /^[\w-]{1,64}$/.test(req.query.tool) ? req.query.tool : "";
@@ -403,10 +410,10 @@ admin.get("/calls", async (req, res) => {
             </option>
           ))}
         </select>
-        <Input name="user" placeholder="사용자 id (전체 UUID)" defaultValue={user} className="col-span-2 h-11 text-base sm:h-9 sm:w-80 sm:text-sm" aria-label="사용자 id" />
-        <Button type="submit" className="h-11 sm:h-9">보기</Button>
+        <Input name="user" placeholder="사용자 id (전체 UUID)" defaultValue={user} className="col-span-2 sm:w-96" aria-label="사용자 id" />
+        <Button type="submit" className="last:col-span-2">보기</Button>
         {(tool || outcome || user) && (
-          <Button asChild variant="ghost" className="h-11 sm:h-9">
+          <Button asChild variant="ghost">
             <a href="/calls">초기화</a>
           </Button>
         )}
@@ -422,6 +429,7 @@ admin.get("/calls", async (req, res) => {
         }
       >
         <StackList
+          until="lg"
           empty="호출 없음"
           items={rows.map((r) => ({
             key: String(r.id),
@@ -431,7 +439,7 @@ admin.get("/calls", async (req, res) => {
               [<Outcome value={r.outcome} />, ...(r.error_code ? [<span className="font-mono text-[13px]">{r.error_code}</span>] : []), ms(r.duration_ms)],
               [
                 r.user_id ? (
-                  <a href={q({ user: r.user_id })} title={r.user_id} className="font-mono text-[13px] underline underline-offset-4">
+                  <a href={q({ user: r.user_id })} title={r.user_id} className="-my-3 inline-flex min-h-11 items-center font-mono text-[13px] underline underline-offset-4">
                     {shortId(r.user_id)}
                   </a>
                 ) : (
@@ -442,7 +450,7 @@ admin.get("/calls", async (req, res) => {
             ],
           }))}
         />
-        <Table containerClassName="hidden sm:block">
+        <Table containerClassName="hidden lg:block">
           <TableHeader>
             <TableRow>
               <TableHead>시각</TableHead>
@@ -463,7 +471,7 @@ admin.get("/calls", async (req, res) => {
                   <TableCell className="text-muted-foreground tabular-nums">{kst(r.at)}</TableCell>
                   <TableCell>
                     {r.user_id ? (
-                      <a href={q({ user: r.user_id })} title={r.user_id} className="font-mono text-[13px] underline-offset-4 hover:underline">
+                      <a href={q({ user: r.user_id })} title={r.user_id} className={cellLink}>
                         {shortId(r.user_id)}
                       </a>
                     ) : (
@@ -476,7 +484,7 @@ admin.get("/calls", async (req, res) => {
                   </TableCell>
                   <TableCell className="font-mono text-[13px]">{r.error_code ?? ""}</TableCell>
                   <TableCell className="text-right tabular-nums">{ms(r.duration_ms)}</TableCell>
-                  <TableCell className="text-muted-foreground">{r.client ?? ""}</TableCell>
+                  <TableCell className="text-muted-foreground whitespace-normal">{r.client ?? ""}</TableCell>
                 </TableRow>
               ))
             )}
@@ -517,12 +525,15 @@ admin.get("/users", async (req, res) => {
     "/users",
     <div className="grid grid-cols-1 gap-6">
       <PageHeader title="사용자 활동" description="도구 호출 기준의 활동입니다. 이름·이메일과 기록 내용은 보여 주지 않습니다." />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="전체" value={num(summary.total)} />
-        <Stat label="가족 있음" value={num(summary.in_family)} hint={pct(Number(summary.in_family), Number(summary.total))} />
-        <Stat label="7일 내 접속" value={num(summary.seen_7d)} />
-        <Stat label="30일 내 접속" value={num(summary.seen_30d)} />
-      </div>
+      <StatCard
+        title="사용자 수"
+        items={[
+          { label: "전체", value: num(summary.total) },
+          { label: "가족 있음", value: num(summary.in_family), hint: pct(Number(summary.in_family), Number(summary.total)) },
+          { label: "7일 내 접속", value: num(summary.seen_7d) },
+          { label: "30일 내 접속", value: num(summary.seen_30d) },
+        ]}
+      />
       <TableCard
         title="최근 접속순"
         footer={
@@ -543,6 +554,7 @@ admin.get("/users", async (req, res) => {
         }
       >
         <StackList
+          until="md"
           empty="사용자 없음"
           items={rows.map((u) => ({
             key: u.id,
@@ -552,7 +564,7 @@ admin.get("/users", async (req, res) => {
             lines: [[`마지막 접속 ${kst(u.last_seen_at)}`], [`가입 ${kst(u.created_at)}`], [`7일 호출 ${num(u.calls_7d)}`, bad(u.errors_7d, `서버 오류 ${num(u.errors_7d)}`)]],
           }))}
         />
-        <Table containerClassName="hidden sm:block">
+        <Table containerClassName="hidden md:block">
           <TableHeader>
             <TableRow>
               <TableHead>사용자 id</TableHead>
@@ -567,7 +579,7 @@ admin.get("/users", async (req, res) => {
             {rows.map((u) => (
               <TableRow key={u.id}>
                 <TableCell>
-                  <a href={`/calls?user=${u.id}`} title={u.id} className="font-mono text-[13px] underline-offset-4 hover:underline">
+                  <a href={`/calls?user=${u.id}`} title={u.id} className={cellLink}>
                     {shortId(u.id)}
                   </a>
                 </TableCell>

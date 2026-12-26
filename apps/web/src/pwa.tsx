@@ -50,10 +50,10 @@ const shell = (
 );
 const offline = (
   <Page title="연결 안 됨" session={{ sub: "" }} area="app">
-    <div className="mx-auto grid max-w-md gap-6 py-10 text-center">
+    <div className="mx-auto grid max-w-md gap-6 py-8 text-center">
       <div className="grid grid-cols-1 gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">연결할 수 없어요</h1>
-        <p className="text-muted-foreground text-sm leading-relaxed">인터넷 연결을 확인하고 다시 시도하세요. 전에 불러온 기록이 있으면 연결 없이도 볼 수 있습니다.</p>
+        <h1 className="text-base font-semibold">연결할 수 없어요</h1>
+        <p className="text-muted-foreground text-[15px] leading-relaxed break-keep">인터넷 연결을 확인하고 다시 시도하세요. 전에 불러온 기록이 있으면 연결 없이도 볼 수 있습니다.</p>
       </div>
       <Button asChild size="xl" className="mx-auto">
         <a href="/app">내 기록 보기</a>
