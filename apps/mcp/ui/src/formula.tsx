@@ -87,7 +87,7 @@ function PricingFields({
         {num("servingG", "조유: 분유(g)", "예: 4.3", true)}
         {num("servingMl", basis === "finished" ? "조유: 완성량(ml)" : "조유: 물(ml)", basis === "finished" ? "예: 40" : "예: 30")}
       </div>
-      <p className="text-muted-foreground text-xs">
+      <p className="text-muted-foreground text-[13px]">
         통 뒷면 조유표의 스푼 무게와 물 양을 넣으면 분유 수유마다 그날 쓰던 통 가격으로 비용이 계산돼요. 통마다 가격이 다르면 통을 눌러 고치세요.
       </p>
     </div>
@@ -140,7 +140,7 @@ function Count({ value, onChange, min = 0 }: { value: number; onChange: (n: numb
       <Button type="button" variant="outline" size="icon-lg" onClick={() => onChange(Math.max(min, value - 1))} aria-label="통 줄이기">
         <Minus />
       </Button>
-      <span className="w-10 text-center text-lg font-semibold tabular-nums" aria-live="polite">
+      <span className="w-10 text-center text-base font-semibold tabular-nums" aria-live="polite">
         {value}
       </span>
       <Button type="button" variant="outline" size="icon-lg" onClick={() => onChange(Math.min(24, value + 1))} aria-label="통 늘리기">
@@ -153,9 +153,10 @@ function Count({ value, onChange, min = 0 }: { value: number; onChange: (n: numb
 function DueBadge({ can }: { can: FormulaCan }) {
   if (can.days_left == null) return null;
   const limit = can.status === "opened" ? SOON.opened : SOON.unopened;
-  const variant = can.days_left < 0 ? "destructive" : can.days_left <= limit ? "default" : "secondary";
+  const soon = can.days_left <= limit;
+  const variant = can.days_left < 0 ? "destructive" : soon ? "outline" : "secondary";
   return (
-    <Badge variant={variant} className="tabular-nums">
+    <Badge variant={variant} className={cn("tabular-nums", variant === "outline" && "border-destructive/40 text-destructive")}>
       {dday(can.days_left)}
     </Badge>
   );
@@ -180,7 +181,7 @@ export function FormulaSection({ v, act, search }: { v: FormulaView; act: Act; s
       )}
       <AnimatePresence initial={false}>
         {v.products.map((p, i) => (
-          <m.div key={p.id} {...listItem(i)} exit={{ opacity: 0, transition: { duration: 0.15 } }} className={cn(i > 0 && "border-t pt-4")}>
+          <m.div key={p.id} {...listItem(i)} exit={{ opacity: 0, transition: { duration: 0.15 } }} className={cn(i > 0 && "border-t pt-3")}>
             <Product p={p} act={act} />
           </m.div>
         ))}
@@ -206,9 +207,9 @@ function Product({ p, act }: { p: FormulaProduct; act: Act }) {
   return (
     <div className="product grid grid-cols-1 gap-3">
       <div className="flex items-start gap-2">
-        <div className="grid min-w-0 flex-1 gap-0.5">
+        <div className="grid min-w-0 flex-1 gap-1">
           <h3 className="font-medium">{p.name}</h3>
-          <p className="text-muted-foreground text-xs leading-relaxed">
+          <p className="text-muted-foreground text-[13px] leading-relaxed">
             새 통 <strong className={cn("text-foreground", p.stock === 0 && "text-destructive")}>{p.stock}개</strong> · 개봉 후 {p.use_within_days}일
             {p.memo ? ` · ${p.memo}` : ""}
             <span className="price block">
@@ -238,7 +239,7 @@ function Product({ p, act }: { p: FormulaProduct; act: Act }) {
                 aria-label="사용 중인 통 가격 고치기"
               >
                 <div className="font-medium">사용 중</div>
-                <div className="text-muted-foreground text-xs">
+                <div className="text-muted-foreground text-[13px] break-keep">
                   {o.opened_on && `${shortDate(o.opened_on)} 개봉`}
                   {o.use_by && ` · ${shortDate(o.use_by)}까지`}
                   <span className="can-price-text"> · {priceOf(o)}</span>
@@ -250,7 +251,7 @@ function Product({ p, act }: { p: FormulaProduct; act: Act }) {
               </Button>
             </>
           ) : (
-            <span className="text-muted-foreground flex-1 text-sm">사용 중인 통이 없어요</span>
+            <span className="text-muted-foreground flex-1 text-[13px]">사용 중인 통이 없어요</span>
           )}
         </div>
         <Collapse show={!!o && pricing === o.id}>{o && <CanPrice can={o} act={act} onDone={() => setPricing(null)} />}</Collapse>
@@ -276,9 +277,9 @@ function Product({ p, act }: { p: FormulaProduct; act: Act }) {
                   aria-label={`유통기한 ${c.expires_on ?? "미입력"} 통 고치기`}
                   aria-expanded={pricing === c.id}
                 >
-                  <span className="text-muted-foreground text-xs">유통기한 </span>
+                  <span className="text-muted-foreground text-[13px]">유통기한 </span>
                   {c.expires_on ? shortDate(c.expires_on) : "미입력"}
-                  <span className="can-price-text text-muted-foreground block text-xs">{priceOf(c)}</span>
+                  <span className="can-price-text text-muted-foreground block text-[13px]">{priceOf(c)}</span>
                 </button>
                 <DueBadge can={c} />
                 <Button
@@ -345,7 +346,7 @@ function AddCans({ p, act, onDone }: { p: FormulaProduct; act: Act; onDone: () =
           aria-invalid={priceN === undefined}
         />
       </Field>
-      <p className="text-muted-foreground text-xs">유통기한이나 가격이 다른 통은 나눠서 추가하세요.</p>
+      <p className="text-muted-foreground text-[13px]">유통기한이나 가격이 다른 통은 나눠서 추가하세요.</p>
       <div className="grid grid-cols-2 gap-3">
         <Button variant="outline" size="xl" onClick={onDone}>
           취소
@@ -467,9 +468,9 @@ function CatalogPicker({ search, initial, onPick, onManual }: { search: Search; 
     <div className="catalog-picker grid gap-3">
       <Field label="분유 찾기">
         <div className="relative">
-          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2" />
           <Input
-            className="h-11 pl-9"
+            className="h-11 pl-8"
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -484,13 +485,13 @@ function CatalogPicker({ search, initial, onPick, onManual }: { search: Search; 
             <li key={c.code}>
               <button type="button" className="hover:bg-muted/40 min-h-12 w-full px-3 py-2 text-left" onClick={() => onPick(c)}>
                 <div className="text-[15px] leading-snug font-medium">{c.name}</div>
-                <div className="text-muted-foreground text-xs">{catalogLine(c)}</div>
+                <div className="text-muted-foreground text-[13px]">{catalogLine(c)}</div>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {query.trim() && !loading && hits.length === 0 && <p className="text-muted-foreground text-sm">찾는 분유가 없어요. 다른 이름으로 찾아보세요.</p>}
+      {query.trim() && !loading && hits.length === 0 && <p className="text-muted-foreground text-[13px]">찾는 분유가 없어요. 다른 이름으로 찾아보세요.</p>}
       <Button variant="link" className="h-11 justify-self-start px-0" onClick={onManual}>
         목록에 없어요 · 직접 입력
       </Button>
@@ -543,9 +544,9 @@ function AddProduct({ act, search, first, initial }: { act: Act; search: Search;
   return (
     <div className={cn("add-product grid grid-cols-1 gap-4", !first && "border-t pt-4")}>
       <div className="flex items-start gap-2">
-        <div className="grid min-w-0 flex-1 gap-0.5">
+        <div className="grid min-w-0 flex-1 gap-1">
           <h3 className="font-medium">{picked ? picked.name : "분유 등록"}</h3>
-          <p className="text-muted-foreground text-xs leading-relaxed break-keep">
+          <p className="text-muted-foreground text-[13px] leading-relaxed break-keep">
             {step === "pick"
               ? "먹이는 분유를 고르면 용량과 조유 기준이 채워져요. 수유 비용과 영양, 통별 유통기한을 볼 수 있어요."
               : picked

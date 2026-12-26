@@ -85,12 +85,12 @@ export function Home(p: ScreenProps) {
       {(warnings.length > 0 || due.length > 0) && (
         <Card className="notices gap-0 divide-y overflow-hidden py-0">
           {due.length > 0 && (
-            <Notice icon={<Syringe className="text-primary" />} more={due.length - 1} onClick={() => p.setFocus("vaccines")}>
+            <Notice icon={<Syringe className={cn(due[0]!.status === "overdue" && "text-destructive")} />} more={due.length - 1} onClick={() => p.setFocus("vaccines")}>
               {due[0]!.name} {due[0]!.dose}차 접종 {due[0]!.status === "overdue" ? "시기가 지났어요" : "시기예요"}
             </Notice>
           )}
           {warnings.length > 0 && (
-            <Notice icon={<AlertCircle />} more={warnings.length - 1} onClick={() => p.setFocus("formula")}>
+            <Notice icon={<AlertCircle className="text-destructive" />} more={warnings.length - 1} onClick={() => p.setFocus("formula")}>
               {warnings[0]!.text}
             </Notice>
           )}
@@ -124,7 +124,7 @@ export function Home(p: ScreenProps) {
         <Section
           key={`v-${baby.id}`}
           id="vaccines"
-          icon={<Syringe className="text-primary" />}
+          icon={<Syringe />}
           title="예방접종"
           summary={
             counts ? (
@@ -134,7 +134,7 @@ export function Home(p: ScreenProps) {
                     시기 지남 {counts.overdue}
                   </Badge>
                 )}
-                {counts.due > 0 && <Badge>지금 {counts.due}</Badge>}
+                {counts.due > 0 && <Badge variant="outline">지금 {counts.due}</Badge>}
                 {counts.overdue + counts.due === 0 && `${counts.done_to_date} / ${counts.total_to_date}`}
               </>
             ) : (
@@ -183,11 +183,11 @@ export function formulaSummary(v: FormulaView): string {
 
 function Notice({ icon, more, onClick, children }: { icon: ReactNode; more: number; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="hover:bg-muted/40 flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left text-sm [&>svg]:size-4 [&>svg]:shrink-0">
+    <button type="button" onClick={onClick} className="hover:bg-muted/40 flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-[15px] [&>svg]:size-4 [&>svg]:shrink-0">
       {icon}
       <span className="min-w-0 flex-1 break-keep">
         {children}
-        {more > 0 && <span className="text-muted-foreground"> 외 {more}건</span>}
+        {more > 0 && <span className="text-muted-foreground whitespace-nowrap"> 외 {more}건</span>}
       </span>
       <ChevronRight className="text-muted-foreground" />
     </button>
@@ -206,21 +206,21 @@ function BabyHeader({ data, run, go }: Pick<ScreenProps, "data" | "run" | "go">)
     <header className="grid gap-2">
       {babies.length > 1 && (
         <Tabs value={baby.id} onValueChange={(id) => go({ baby: id })}>
-          <TabsList className="h-12 max-w-full overflow-x-auto">
+          <TabsList>
             {babies.map((b) => (
-              <TabsTrigger key={b.id} value={b.id} className="px-4 text-[15px]">
+              <TabsTrigger key={b.id} value={b.id}>
                 {b.name}
               </TabsTrigger>
             ))}
           </TabsList>
         </Tabs>
       )}
-      <div className="flex min-h-11 flex-wrap items-baseline gap-x-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{baby.name}</h1>
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h1 className="font-semibold">{baby.name}</h1>
         {baby.birth_date ? (
-          <p className="text-sm font-medium tabular-nums">{babyAge(baby.birth_date, today) ?? `${baby.birth_date} 출생 예정`}</p>
+          <p className="text-[15px] font-medium tabular-nums">{babyAge(baby.birth_date, today) ?? `${baby.birth_date} 출생 예정`}</p>
         ) : (
-          <button type="button" aria-expanded={asking} className="text-muted-foreground min-h-11 text-sm underline underline-offset-4" onClick={() => setAsking(!asking)}>
+          <button type="button" aria-expanded={asking} className="text-muted-foreground min-h-11 text-[13px] underline underline-offset-4" onClick={() => setAsking(!asking)}>
             생일 등록하기
           </button>
         )}
@@ -291,7 +291,7 @@ function Recorder({ data, run, date }: { data: Ready; run: Run; date: string }) 
           const on = sheet?.mode === mode;
           const filled = sheet ? on : isToday && mode !== "weight";
           return (
-            <TapButton key={mode} size="xl" variant={filled ? "default" : "outline"} className="gap-1.5 px-2 has-[>svg]:px-2" aria-expanded={on} aria-label={`${TYPE_NAME[mode]} 기록`} onClick={() => open({ mode })}>
+            <TapButton key={mode} size="xl" variant={filled ? "default" : "outline"} className="px-2 has-[>svg]:px-2" aria-expanded={on} aria-label={`${TYPE_NAME[mode]} 기록`} onClick={() => open({ mode })}>
               {icon}
               {TYPE_NAME[mode]}
             </TapButton>
@@ -310,14 +310,14 @@ function Recorder({ data, run, date }: { data: Ready; run: Run; date: string }) 
               <li key={s.id} className="grid min-w-0 last:odd:col-span-2">
                 <TapButton
                   variant="outline"
-                  className={cn("h-11 min-w-0 justify-start px-3", on && "border-primary")}
+                  className={cn("h-12 min-w-0 justify-start px-3", on && "border-primary")}
                   aria-expanded={on}
                   aria-label={`${s.name} ${s.serving}${s.unit} ${count ? `더 먹임 (${when})` : "먹임"}`}
                   onClick={() => give(s)}
                 >
-                  {count ? <Check className="text-primary" /> : <Pill className="text-muted-foreground" />}
+                  {count ? <Check /> : <Pill className="text-muted-foreground" />}
                   <span className="min-w-0 flex-1 truncate text-left">{s.name}</span>
-                  <span className="text-muted-foreground shrink-0 text-xs font-normal tabular-nums">
+                  <span className="text-muted-foreground shrink-0 text-[13px] font-normal tabular-nums">
                     {count ? `${when}${times.length > 1 ? ` 외 ${times.length - 1}` : ""}` : "먹임"}
                   </span>
                 </TapButton>
@@ -346,8 +346,8 @@ function Recorder({ data, run, date }: { data: Ready; run: Run; date: string }) 
       </Collapse>
       <div role="status">
         <Collapse show={!!done}>
-          <p className="text-muted-foreground flex items-center justify-center gap-1.5 pt-3 text-center text-sm">
-            <Check className="text-primary size-4 shrink-0" />
+          <p className="text-muted-foreground flex items-center justify-center gap-2 pt-3 text-center text-[13px]">
+            <Check className="size-4 shrink-0" />
             {done}
           </p>
         </Collapse>
@@ -377,7 +377,7 @@ export function DayCard({ data, run }: { data: Ready; run: Run }) {
     <Card className="day gap-3 overflow-hidden pt-4 pb-1">
       <div className="flex items-baseline justify-between px-4">
         <h2 className="font-semibold">{dayLabel(date, today)}</h2>
-        <span className="text-muted-foreground text-sm tabular-nums">{records.length}건</span>
+        <span className="text-muted-foreground text-[13px] tabular-nums">{records.length}건</span>
       </div>
       <AnimatePresence mode="popLayout" initial={false} custom={dir}>
         <m.div key={date} custom={dir} variants={DAY} initial="enter" animate="center" exit="exit" className="grid grid-cols-1 gap-3">
@@ -388,7 +388,7 @@ export function DayCard({ data, run }: { data: Ready; run: Run }) {
           )}
           {date !== today && (
             <div className="px-4">
-              <p className="text-muted-foreground pb-2 text-xs font-medium">이 날 기록 추가</p>
+              <p className="text-muted-foreground pb-2 text-[13px] font-medium">이 날 기록 추가</p>
               <Recorder data={data} run={run} date={date} />
             </div>
           )}
@@ -415,7 +415,7 @@ function DayRecords({ data, run }: { data: Ready; run: Run }) {
   }, [records]);
   const shared = data.family.members.length > 1;
 
-  if (records.length === 0) return <p className="text-muted-foreground py-6 text-center text-sm">기록이 없어요</p>;
+  if (records.length === 0) return <p className="text-muted-foreground py-6 text-center text-[13px]">기록이 없어요</p>;
   return (
     <ul className="divide-y border-t">
       <AnimatePresence initial={false}>
@@ -431,7 +431,7 @@ function DayRecords({ data, run }: { data: Ready; run: Run }) {
               {fresh && (
                 <m.span
                   aria-hidden="true"
-                  className="bg-primary/10 pointer-events-none absolute inset-0"
+                  className="bg-muted pointer-events-none absolute inset-0"
                   initial={{ opacity: 1 }}
                   animate={{ opacity: 0 }}
                   transition={{ duration: 1.6, delay: 0.3, ease: "easeOut" }}
@@ -475,6 +475,6 @@ function DayRecords({ data, run }: { data: Ready; run: Run }) {
 }
 
 export function WeightContent({ data }: { data: Ready }) {
-  if (data.weights.length === 0) return <p className="text-muted-foreground text-sm">아직 잰 몸무게가 없어요. 위의 몸무게 버튼이나 대화로 남길 수 있어요.</p>;
+  if (data.weights.length === 0) return <p className="text-muted-foreground text-[13px]">아직 잰 몸무게가 없어요. 위의 몸무게 버튼이나 대화로 남길 수 있어요.</p>;
   return <WeightBody weights={data.weights} />;
 }

@@ -44,13 +44,13 @@ export function Segmented<T extends string>({
       aria-label={label}
       value={value ?? ""}
       onValueChange={(v) => (v ? onChange(v as T) : allowEmpty && onChange(null))}
-      className="bg-muted w-full gap-[3px] rounded-lg p-[3px]"
+      className="bg-muted w-full gap-1 rounded-lg p-1"
     >
       {(Object.keys(options) as T[]).map((k) => (
         <ToggleGroupItem
           key={k}
           value={k}
-          className="text-muted-foreground data-[state=on]:text-foreground relative h-10 rounded-md text-[15px] transition-colors first:rounded-md last:rounded-md hover:bg-transparent data-[state=on]:bg-transparent data-[state=on]:font-semibold"
+          className="text-muted-foreground data-[state=on]:text-foreground relative rounded-lg transition-colors first:rounded-lg last:rounded-lg hover:bg-transparent data-[state=on]:bg-transparent data-[state=on]:font-semibold"
         >
           {value === k && <SegmentPill group={group} />}
           <span className="relative">{options[k]}</span>
@@ -69,7 +69,7 @@ export function Stepper({ value, step, unit, label, onChange }: { value: number;
   };
   return (
     <div className="stepper flex items-center justify-between gap-2">
-      <TapButton type="button" variant="outline" size="icon-lg" className="rounded-full" whileTap={{ scale: 0.85 }} onClick={() => change(Math.max(0, value - step))} aria-label="줄이기">
+      <TapButton type="button" variant="outline" size="icon-lg" whileTap={{ scale: 0.85 }} onClick={() => change(Math.max(0, value - step))} aria-label="줄이기">
         <Minus />
       </TapButton>
       <label className="flex flex-1 items-baseline justify-center gap-1">
@@ -82,12 +82,12 @@ export function Stepper({ value, step, unit, label, onChange }: { value: number;
           inputMode="decimal"
           value={value}
           onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
-          className="w-24 bg-transparent text-right text-4xl font-semibold tracking-tight tabular-nums outline-none"
+          className="w-24 bg-transparent text-right text-[28px] font-semibold tracking-tight tabular-nums outline-none"
           aria-label={label}
         />
         <span className="text-muted-foreground text-base">{unit}</span>
       </label>
-      <TapButton type="button" variant="outline" size="icon-lg" className="rounded-full" whileTap={{ scale: 0.85 }} onClick={() => change(value + step)} aria-label="늘리기">
+      <TapButton type="button" variant="outline" size="icon-lg" whileTap={{ scale: 0.85 }} onClick={() => change(value + step)} aria-label="늘리기">
         <Plus />
       </TapButton>
     </div>
@@ -107,7 +107,7 @@ export function WeightField({ value, onChange, prevG, valid }: { value: string; 
   return (
     <div className="grid gap-2">
       <div className="stepper flex items-center justify-between gap-2">
-        <TapButton type="button" variant="outline" size="icon-lg" className="rounded-full" whileTap={{ scale: 0.85 }} onClick={() => nudge(-50)} aria-label="50g 줄이기">
+        <TapButton type="button" variant="outline" size="icon-lg" whileTap={{ scale: 0.85 }} onClick={() => nudge(-50)} aria-label="50g 줄이기">
           <Minus />
         </TapButton>
         <label className="flex flex-1 items-baseline justify-center gap-1">
@@ -122,17 +122,17 @@ export function WeightField({ value, onChange, prevG, valid }: { value: string; 
             value={value}
             placeholder="0.00"
             onChange={(ev) => onChange(ev.target.value.replace(/[^0-9.,]/g, ""))}
-            className="placeholder:text-muted-foreground/50 w-28 bg-transparent text-right text-4xl font-semibold tracking-tight tabular-nums outline-none"
+            className="placeholder:text-muted-foreground/50 w-28 bg-transparent text-right text-[28px] font-semibold tracking-tight tabular-nums outline-none"
             aria-label="몸무게 (kg)"
             aria-invalid={value !== "" && !valid}
           />
           <span className="text-muted-foreground text-base">kg</span>
         </label>
-        <TapButton type="button" variant="outline" size="icon-lg" className="rounded-full" whileTap={{ scale: 0.85 }} onClick={() => nudge(50)} aria-label="50g 늘리기">
+        <TapButton type="button" variant="outline" size="icon-lg" whileTap={{ scale: 0.85 }} onClick={() => nudge(50)} aria-label="50g 늘리기">
           <Plus />
         </TapButton>
       </div>
-      <p className="text-muted-foreground text-center text-xs tabular-nums">
+      <p className="text-muted-foreground text-center text-[13px] tabular-nums">
         <SwapText
           text={
             value !== "" && !valid

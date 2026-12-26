@@ -80,11 +80,11 @@ export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMont
           </Act>
         </Button>
         <div className="flex items-center gap-2">
-          <h3 data-cal-title className="text-lg font-semibold tabular-nums">
+          <h3 data-cal-title className="text-base font-semibold tabular-nums">
             {y}년 {m}월
           </h3>
           {away && (
-            <Button asChild variant="outline" size="sm" className={cn(week && "h-11")}>
+            <Button asChild variant="outline">
               <Act go={week ? toDay(todayStr) : toMonth(thisMonth)} data-cal-link={month < thisMonth ? "next" : "prev"}>
                 {week ? "오늘" : "이번 달"}
               </Act>
@@ -104,14 +104,14 @@ export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMont
         )}
       </div>
 
-      <table data-cal-grid className="w-full table-fixed border-separate border-spacing-0.5 sm:border-spacing-1">
+      <table data-cal-grid className="w-full table-fixed border-separate border-spacing-x-0 border-spacing-y-1">
         <thead>
           <tr>
-            {[...WEEKDAYS].map((w, i) => (
+            {[...WEEKDAYS].map((w) => (
               <th
                 key={w}
                 scope="col"
-                className={cn("text-muted-foreground pb-1 text-xs font-medium", i === 0 && "text-destructive/80")}
+                className="text-muted-foreground pb-1 text-[13px] font-medium"
               >
                 {w}
               </th>
@@ -139,7 +139,6 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
   const future = date > todayStr;
   const isToday = date === todayStr;
   const isSel = date === selected;
-  const sunday = weekday(date) === 0;
   const counts = sum && (sum.feedings + sum.diapers > 0 || sum.weight_g != null);
   const label = `${Number(date.slice(5, 7))}월 ${day}일${isToday ? " 오늘" : ""}${
     counts
@@ -153,9 +152,8 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
     <>
       <span
         className={cn(
-          "flex size-7 items-center justify-center rounded-full text-sm tabular-nums transition-colors duration-200",
-          sunday && "text-destructive/80",
-          isToday && "text-primary ring-primary font-semibold ring-1 ring-inset",
+          "flex size-7 items-center justify-center rounded-full text-[15px] tabular-nums transition-colors duration-200",
+          isToday && "ring-foreground font-semibold ring-1 ring-inset",
           // Selection follows aria-current so the page script can move it the moment a day is tapped.
           "group-aria-[current=date]:bg-primary group-aria-[current=date]:text-primary-foreground group-aria-[current=date]:font-semibold group-aria-[current=date]:ring-0",
         )}
@@ -163,29 +161,29 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
         {day}
       </span>
       {counts && (
-        <span className="grid gap-0.5 text-[11px] leading-none tabular-nums sm:gap-1 sm:text-xs">
+        <span className="grid gap-1 text-[13px] leading-none tabular-nums">
           {sum.feedings > 0 && (
-            <span className="inline-flex items-center justify-center gap-0.5">
-              <Milk aria-hidden="true" className="text-brand size-3 shrink-0 sm:size-3.5" />
+            <span className="inline-flex items-center justify-center gap-1">
+              <Milk aria-hidden="true" className="text-brand size-3 shrink-0" />
               {sum.feedings}
             </span>
           )}
           {sum.diapers > 0 && (
-            <span className="inline-flex items-center justify-center gap-0.5">
-              <Droplets aria-hidden="true" className="text-chart-2 size-3 shrink-0 sm:size-3.5" />
+            <span className="inline-flex items-center justify-center gap-1">
+              <Droplets aria-hidden="true" className="text-chart-2 size-3 shrink-0" />
               {sum.diapers}
             </span>
           )}
           {sum.weight_g != null && (
             <span className="inline-flex items-center justify-center">
-              <Weight aria-hidden="true" className="text-chart-3 size-3 shrink-0 sm:size-3.5" />
+              <Weight aria-hidden="true" className="text-chart-3 size-3 shrink-0" />
             </span>
           )}
         </span>
       )}
     </>
   );
-  const cls = "flex min-h-16 flex-col items-center gap-1 rounded-lg pt-1.5 pb-1 sm:min-h-20";
+  const cls = "flex min-h-16 flex-col items-center gap-1 rounded-lg py-1";
   if (future) {
     return (
       <span className={cn(cls, "text-muted-foreground/50")} aria-label={label}>
@@ -224,8 +222,8 @@ export function DayTotals({ sum }: { sum: DaySummary }) {
       <Box icon={<Milk className="text-brand size-4" />} label="수유" value={`${sum.feedings}회`} facts={feed} extra={sum.formula_cost ? `분유 비용 ${won(sum.formula_cost)}` : undefined} />
       <Box icon={<Droplets className="text-chart-2 size-4" />} label="기저귀" value={`${sum.diapers}회`} facts={[`소변 ${sum.wet} · 대변 ${sum.dirty}`]} />
       {sum.weight_g != null && (
-        <div className="bg-muted/50 col-span-2 flex items-center gap-2 rounded-lg border px-3 py-2.5">
-          <span className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+        <div className="bg-muted/50 col-span-2 flex items-center gap-2 rounded-lg border px-3 py-3">
+          <span className="text-muted-foreground flex items-center gap-2 text-[13px] font-medium">
             <Weight className="text-chart-3 size-4" />
             몸무게
           </span>
@@ -233,12 +231,12 @@ export function DayTotals({ sum }: { sum: DaySummary }) {
         </div>
       )}
       {supplementTimes(sum) && (
-        <div className="bg-muted/50 col-span-2 flex items-center gap-3 rounded-lg border px-3 py-2.5">
-          <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs font-medium">
+        <div className="bg-muted/50 col-span-2 flex items-center gap-3 rounded-lg border px-3 py-3">
+          <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-[13px] font-medium">
             <Pill className="size-4" />
             영양제
           </span>
-          <span className="ml-auto text-right text-sm font-semibold break-keep">{supplementTimes(sum)}</span>
+          <span className="ml-auto text-right text-[15px] font-semibold break-keep">{supplementTimes(sum)}</span>
         </div>
       )}
     </div>
@@ -248,19 +246,19 @@ export function DayTotals({ sum }: { sum: DaySummary }) {
 function Box({ icon, label, value, facts, extra }: { icon: ReactNode; label: string; value: string; facts: string[]; extra?: string }) {
   return (
     <div className="bg-muted/50 grid content-start gap-1 rounded-lg border p-3">
-      <div className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+      <div className="text-muted-foreground flex items-center gap-2 text-[13px] font-medium">
         {icon}
         {label}
       </div>
-      <div className="text-xl font-semibold tracking-tight tabular-nums">{value}</div>
+      <div className="text-base font-semibold tracking-tight tabular-nums">{value}</div>
       {facts.length > 0 && (
-        <div className="text-muted-foreground grid text-xs leading-relaxed tabular-nums">
+        <div className="text-muted-foreground grid text-[13px] leading-relaxed tabular-nums">
           {facts.map((f) => (
             <span key={f}>{f}</span>
           ))}
         </div>
       )}
-      {extra && <div className="text-muted-foreground text-xs tabular-nums">{extra}</div>}
+      {extra && <div className="text-muted-foreground text-[13px] tabular-nums">{extra}</div>}
     </div>
   );
 }
@@ -324,7 +322,7 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
     key: r.id,
     leading: (
       <>
-        <span className="w-11 shrink-0 self-start pt-1.5 text-sm font-semibold tabular-nums">{r.local_time}</span>
+        <span className="w-11 shrink-0 self-start pt-1 text-[15px] font-semibold tabular-nums">{r.local_time}</span>
         <TypeIcon r={r} className="self-start" />
       </>
     ),
@@ -335,7 +333,7 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
       r.memo ? [<span className="text-foreground/80 break-words whitespace-normal">“{r.memo}”</span>] : [],
       author
         ? [
-            <span className="inline-flex items-center gap-1 text-xs">
+            <span className="inline-flex items-center gap-1 text-[13px]">
               <UserRound aria-hidden="true" className="size-3" />
               {r.created_by_name}
             </span>,
@@ -347,15 +345,15 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
 
 /** The day's records: a phone list and a table from `sm`. */
 export function DayRecords({ records, showAuthor }: { records: RecordRow[]; showAuthor: boolean }) {
-  if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-sm">이 날의 기록이 없습니다.</p>;
+  if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-[13px]">이 날의 기록이 없습니다.</p>;
   return (
     <>
       {/* The phone list also serves wide screens, where the day sits in a half-width column beside the calendar. */}
       <StackList
-        className="lg:block"
+        className="md:block"
         items={records.map((r) => recordItem(r, showAuthor))}
       />
-      <Table containerClassName="hidden sm:block lg:hidden">
+      <Table containerClassName="hidden sm:block md:hidden">
         <TableHeader>
           <TableRow>
             <TableHead>시간</TableHead>

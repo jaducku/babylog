@@ -26,10 +26,10 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
   const shows = (t: RecordsView["type"]) => !v.type || v.type === t;
 
   return (
-    <div className="period grid grid-cols-1 gap-6">
+    <div className="period grid grid-cols-1 divide-y *:py-3 *:first:pt-0 *:last:pb-0">
       <div className="grid gap-2">
         <Segmented label="기간" value={to === v.today && String(v.days) in RANGES ? (String(v.days) as keyof typeof RANGES) : null} options={RANGES} onChange={(d) => d && onDays(Number(d))} />
-        <p className="text-muted-foreground text-xs tabular-nums">
+        <p className="text-muted-foreground text-[13px] tabular-nums">
           {short(v.from)} ~ {short(to)} · 하루 평균
         </p>
       </div>
@@ -60,22 +60,22 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
         </Block>
       )}
       {(v.type === "supplement" || (!v.type && names.length > 0)) && (
-        <div className="supplement-days grid gap-3">
-          <h3 className="text-sm font-semibold">영양제</h3>
-          {names.length === 0 && <p className="text-muted-foreground text-sm">이 기간에 먹인 기록이 없어요.</p>}
+        <div className="supplement-days grid gap-2">
+          <h3 className="text-[15px] font-semibold">영양제</h3>
+          {names.length === 0 && <p className="text-muted-foreground text-[13px]">이 기간에 먹인 기록이 없어요.</p>}
           {names.map((name) => {
             const on = days.filter((d) => d.supplements[name]).length;
             return (
-              <div key={name} className="grid gap-1.5">
-                <div className="flex items-baseline justify-between gap-2 text-sm">
+              <div key={name} className="grid gap-1">
+                <div className="flex items-baseline justify-between gap-2 text-[15px]">
                   <span className="min-w-0 break-keep">{name}</span>
                   <span className="text-muted-foreground shrink-0 tabular-nums">
                     {v.days}일 중 {on}일
                   </span>
                 </div>
-                <div className="flex gap-0.5" aria-hidden="true">
+                <div className="flex gap-1" aria-hidden="true">
                   {days.map((d) => (
-                    <span key={d.date} className={cn("h-4 min-w-0 flex-1 rounded-sm", d.supplements[name] ? "bg-chart-3" : "bg-muted")} />
+                    <span key={d.date} className={cn("h-4 min-w-0 flex-1 rounded-none first:rounded-l-lg last:rounded-r-lg", d.supplements[name] ? "bg-chart-3" : "bg-muted")} />
                   ))}
                 </div>
               </div>
@@ -102,9 +102,9 @@ function Block({ title, value, facts, children }: { title: string; value: string
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <span className="text-xl font-semibold tracking-tight tabular-nums">{value}</span>
-        <span className="text-muted-foreground text-xs tabular-nums">{facts.filter(Boolean).join(" · ")}</span>
+        <h3 className="text-[15px] font-semibold">{title}</h3>
+        <span className="text-base font-semibold tabular-nums">{value}</span>
+        <span className="text-muted-foreground text-[13px] tabular-nums">{facts.filter(Boolean).join(" · ")}</span>
       </div>
       {children}
     </div>
@@ -144,7 +144,7 @@ function Bars({
   const [picked, setPicked] = useState<number | null>(null);
   const active = picked != null && picked < days.length ? picked : days.length - 1;
   const H = 96;
-  const axis = 18;
+  const axis = 20;
   const max = Math.max(1, ...days.map(value));
   const slot = width / days.length;
   const barW = Math.max(2, Math.min(28, slot - 3));
@@ -175,7 +175,7 @@ function Bars({
                     />
                   )}
                   {(days.length - 1 - i) % every === 0 && (
-                    <text x={cx} y={H + 13} textAnchor="middle" className="fill-muted-foreground text-[11px] tabular-nums">
+                    <text x={cx} y={H + 15} textAnchor="middle" className="fill-muted-foreground text-[13px] tabular-nums">
                       {days.length <= 7 ? short(d.date) : Number(d.date.slice(8))}
                     </text>
                   )}
@@ -186,7 +186,7 @@ function Bars({
           </svg>
         )}
       </div>
-      <p className="text-sm tabular-nums" aria-live="polite">
+      <p className="text-[15px] tabular-nums" aria-live="polite">
         <span className="text-muted-foreground">{dayLabel(days[active]!.date, today)}</span> {read(days[active]!).filter(Boolean).join(" · ")}
       </p>
     </div>

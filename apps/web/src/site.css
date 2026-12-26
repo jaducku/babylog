@@ -11,7 +11,7 @@
 [data-cal-progress] {
   opacity: 0;
   transition: opacity 150ms;
-  background: linear-gradient(90deg, transparent, var(--primary), transparent) 0 0 / 40% 100% no-repeat;
+  background: linear-gradient(90deg, transparent, var(--foreground), transparent) 0 0 / 40% 100% no-repeat;
 }
 [data-cal-body] {
   transition: opacity 200ms;
@@ -66,7 +66,7 @@
 @keyframes cal-in-left { from { opacity: 0; transform: translateX(-24px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-cal-root][aria-busy="true"] [data-cal-progress] { animation: none; background: var(--primary); }
+  [data-cal-root][aria-busy="true"] [data-cal-progress] { animation: none; background: var(--foreground); }
   .cal-day-in { animation: none; }
 }
 

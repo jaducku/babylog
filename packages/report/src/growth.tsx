@@ -62,17 +62,17 @@ export function WeightBody({ weights }: { weights: Weighing[] }) {
   return (
         <div className="grid grid-cols-1 gap-4">
           <div data-rise className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="text-3xl font-semibold tracking-tight tabular-nums">{kg(latest.weight_g!)}</span>
-            {prev && <span className="text-muted-foreground text-sm tabular-nums">지난번 {kg(prev.weight_g!)}보다 {change(prev, latest)}</span>}
+            <span className="text-base font-semibold tabular-nums">{kg(latest.weight_g!)}</span>
+            {prev && <span className="text-muted-foreground text-[13px] tabular-nums">지난번 {kg(prev.weight_g!)}보다 {change(prev, latest)}</span>}
           </div>
           {points.length > 1 && <WeightLine points={points} />}
           {points.length > 1 && (
             <details className="group rounded-lg border">
-              <summary className="hover:bg-muted/50 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              <summary className="hover:bg-muted/50 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-[15px] font-medium [&::-webkit-details-marker]:hidden">
                 최근 기록 {Math.min(5, points.length)}개
                 <ChevronDown aria-hidden="true" className="text-muted-foreground size-4 transition-transform group-open:rotate-180" />
               </summary>
-              <ul className="divide-y border-t text-sm">
+              <ul className="divide-y border-t text-[15px]">
                 {points
                   .slice(-5)
                   .reverse()
@@ -85,7 +85,7 @@ export function WeightBody({ weights }: { weights: Weighing[] }) {
                           {short(r.local_date)} {r.local_time}
                         </span>
                         <span className="font-semibold">{kg(r.weight_g!)}</span>
-                        {before && <span className="text-muted-foreground ml-auto text-xs">{change(before, r)}</span>}
+                        {before && <span className="text-muted-foreground ml-auto text-[13px]">{change(before, r)}</span>}
                       </li>
                     );
                   })}
@@ -112,11 +112,11 @@ function WeightLine({ points }: { points: Weighing[] }) {
   const label = (g: number) => (g / 1000).toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
   return (
     <div data-rise data-weight className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
-      <div aria-hidden="true" className="text-muted-foreground flex h-32 flex-col sm:h-40 justify-between text-[11px] tabular-nums">
+      <div aria-hidden="true" className="text-muted-foreground flex h-32 flex-col sm:h-40 justify-between text-[13px] tabular-nums">
         <span>{label(yMax)}</span>
         <span>{label(yMin)}</span>
       </div>
-      <svg role="img" aria-label={`몸무게 변화: ${kg(points[0]!.weight_g!)}에서 ${kg(points[points.length - 1]!.weight_g!)}`} className="bg-muted/40 block h-32 w-full rounded-md sm:h-40">
+      <svg role="img" aria-label={`몸무게 변화: ${kg(points[0]!.weight_g!)}에서 ${kg(points[points.length - 1]!.weight_g!)}`} className="bg-muted/40 block h-32 w-full rounded-lg sm:h-40">
         {[0.25, 0.5, 0.75].map((f) => (
           <line key={f} x1="0" x2="100%" y1={pct(f)} y2={pct(f)} className="stroke-border" strokeDasharray="2 3" />
         ))}
@@ -141,7 +141,7 @@ function WeightLine({ points }: { points: Weighing[] }) {
           </circle>
         ))}
       </svg>
-      <div aria-hidden="true" className="text-muted-foreground col-start-2 flex justify-between text-[11px] tabular-nums">
+      <div aria-hidden="true" className="text-muted-foreground col-start-2 flex justify-between text-[13px] tabular-nums">
         <span>{short(points[0]!.local_date)}</span>
         <span>{short(points[points.length - 1]!.local_date)}</span>
       </div>

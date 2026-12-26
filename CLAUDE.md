@@ -1,6 +1,6 @@
 # baby-log
 
-MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 README.md 참고.
+MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 README.md, 화면 기준은 DESIGN.md 참고.
 
 ## 구조
 
@@ -35,6 +35,16 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 - `admin`·`admin-mcp`는 앱 슬립을 쓴다. 이 두 서비스에 주기 작업이나 상시 연결을 넣지 않는다.
 - `dev` 브랜치는 Railway에 배포하지 않는다.
 
+## 화면 (DESIGN.md)
+
+- 화면을 만들거나 고치기 전에(`*.tsx`, `*.css`, `*.ftl`의 모양이 바뀌는 모든 작업) `DESIGN.md`를 먼저 읽는다. 간격·모서리·글자 크기·색·열은 거기 있는 토큰만 쓴다.
+- 기존 화면에는 기준과 다른 값이 남아 있다. 주변 코드를 따라 하지 말고 `DESIGN.md`를 따르며, 맡은 범위 밖의 화면은 함께 바꾸지 않는다.
+- 토큰에 없는 값이 필요하면 코드에 먼저 넣지 말고 사용자에게 확인받아 `DESIGN.md`를 먼저 고친다.
+- 끝내기 전에 `DESIGN.md`의 시각 검사 절차(390px·1280px 스크린샷, 토큰 밖 클래스 검색)를 거치고, 결과나 확인하지 못한 화면을 보고한다.
+- 화면은 shadcn/ui(브랜드 코랄 + 무채색 테마, 라이트/다크)로 만든다. 색은 하드코딩하지 말고 테마 토큰을 쓴다. 컴포넌트는 `packages/ui/src/components`, 테마 토큰은 `packages/ui/src/theme.css` 하나를
+  MCP App·유저 웹앱·어드민 포탈·Keycloak 로그인 테마가 같이 쓴다. 테마나 로그인 템플릿 클래스를 바꾸면 `npm run build:kc-css` 결과를 커밋한다.
+- 모바일 퍼스트: 390px 폭에서 먼저 확인한다. 표는 `sm` 미만에서 `StackList`(`packages/web-kit/src/lists.tsx`)로 바꿔 보여 준다(좌우 스크롤 금지).
+
 ## 개발 메모
 
 - 기록 입력·수정은 MCP(도구와 MCP App `apps/mcp/ui`)로만 한다. 웹은 유저 웹앱(보기 전용 리포트)과 어드민 포탈만 제공한다.
@@ -54,9 +64,5 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
   포탈 서비스 계정의 `manage-realm`은 이 목록에만 쓴다. `baby-log-realm.json`은 첫 부팅 시드일 뿐이다.
 - 분유 영양성분과 섭취기준은 출처(제조사 표시값, 보건복지부·한국영양학회 표)에서 확인한 값만 넣고 추정하지 않는다. 영양제 성분은 사용자가 준 라벨 값이나 제조사 표시값만 받는다. 모유의 영양은 계산하지 않는다. 계산은 `packages/core/src/nutrition.ts` 한 곳에서 한다.
 - DB 스키마 변경은 `packages/core/src/db.ts`의 `migrations` 배열 끝에 새 항목을 추가한다. 기존 항목은 고치지 않는다.
-- 화면은 shadcn/ui(브랜드 코랄 + 무채색 테마, 라이트/다크)로 만든다. 색은 하드코딩하지 말고 테마 토큰을 쓴다. 컴포넌트는 `packages/ui/src/components`, 테마 토큰은 `packages/ui/src/theme.css` 하나를
-  MCP App·유저 웹앱·어드민 포탈·Keycloak 로그인 테마가 같이 쓴다. 테마나 로그인 템플릿 클래스를 바꾸면 `npm run build:kc-css` 결과를 커밋한다.
-- 화면은 모바일 퍼스트: 390px 폭에서 먼저 확인하고, 누르는 요소는 44px 이상, 입력 글자는 16px 이상으로 둔다.
-  표는 `sm` 미만에서 `StackList`(`packages/web-kit/src/layout.tsx`)로 바꿔 보여 주고 표는 `containerClassName="hidden sm:block"`으로 숨긴다(좌우 스크롤 금지).
 - 변경 후 루트에서 `npm run check`(전체 타입 검사 + 분유 목록 CSV 검증)와 `npm run build`, 가능하면 로컬 스택에서
   `npm run smoke -w @babylog/mcp`(MCP), `npm run smoke:ui -w @babylog/mcp`(MCP App), `npm run smoke -w @babylog/web`(유저 웹앱·어드민 포탈)으로 확인한다.

@@ -2,6 +2,7 @@ import { Droplets, Milk } from "lucide-react";
 import type { ReactNode } from "react";
 import { ago, recordDetail, won } from "@babylog/core/format";
 import type { DaySummary, RecordRow } from "@babylog/core/records";
+import { cn } from "@babylog/ui/utils";
 import { ElapsedRing, gapText } from "./rhythm.js";
 
 /** Time since a record. On the web the report script keeps it counting; the MCP App draws it again. */
@@ -14,24 +15,25 @@ export function Ago({ at }: { at: string | Date }) {
   );
 }
 
-/** Half of the panel: a ring filling toward the usual gap, the time since the last record, and what it was. */
-function Since({ label, tone, icon, rec, usual }: { label: string; tone: "feeding" | "diaper"; icon: ReactNode; rec: RecordRow | null; usual: number | null }) {
+/**
+ * The time since a record, with a ring filling toward the usual gap. The last feeding is the one large
+ * figure of the screen (DESIGN.md); the diaper beside it keeps the size of text.
+ */
+function Since({ label, tone, icon, rec, usual, main = false }: { label: string; tone: "feeding" | "diaper"; icon: ReactNode; rec: RecordRow | null; usual: number | null; main?: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col items-center gap-3 px-3 py-5 text-center sm:flex-row sm:gap-5 sm:p-6 sm:text-left">
-      <ElapsedRing at={rec?.at ?? null} usual={usual} tone={tone}>
+    <div className={cn("flex min-w-0 items-center gap-3 px-4", main ? "py-4" : "py-3")}>
+      <ElapsedRing at={rec?.at ?? null} usual={usual} tone={tone} size={main ? "lg" : "sm"}>
         {icon}
       </ElapsedRing>
-      <div data-rise className="grid min-w-0 grid-cols-1 justify-items-center gap-1 sm:justify-items-start sm:gap-0.5">
-        <div className="text-muted-foreground text-xs font-medium sm:text-sm">{label}</div>
-        <div className="text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">{rec ? <Ago at={rec.at} /> : "기록 없음"}</div>
-        {rec && (
-          <div className="text-muted-foreground text-xs leading-snug break-keep text-balance sm:text-sm">
-            {rec.local_time} {recordDetail(rec)}
-          </div>
-        )}
-        {usual && (
-          <div className="bg-muted text-muted-foreground mt-1 rounded-full px-2.5 py-0.5 text-[11px] sm:mt-0 sm:bg-transparent sm:p-0 sm:text-xs">
-            보통 {gapText(usual)} 간격
+      <div data-rise className="grid min-w-0 flex-1 grid-cols-1 gap-1 break-keep">
+        <div className={cn(!main && "flex flex-wrap items-baseline gap-x-2")}>
+          <div className="text-muted-foreground text-[13px] font-medium">{label}</div>
+          <div className={cn("font-semibold tabular-nums", main ? "text-3xl tracking-tight" : "text-base")}>{rec ? <Ago at={rec.at} /> : "기록 없음"}</div>
+        </div>
+        {(rec || usual) && (
+          <div className="text-muted-foreground text-[13px] leading-snug">
+            {rec && `${rec.local_time} ${recordDetail(rec)}`}
+            {usual && <span className="block">보통 {gapText(usual)} 간격</span>}
           </div>
         )}
       </div>
@@ -47,7 +49,7 @@ function feedAmounts(s: DaySummary): string {
   return p.join(" · ");
 }
 
-const CELL = "flex flex-wrap items-baseline justify-center gap-x-2 px-3 py-3 text-center sm:justify-start sm:px-6 sm:text-left";
+const CELL = "flex flex-wrap content-start items-baseline gap-x-2 px-4 py-3 break-keep";
 
 /** The top of the report: since the last feeding and diaper, and today's totals. */
 export function NowPanel({
@@ -61,21 +63,22 @@ export function NowPanel({
   today: DaySummary;
 }) {
   return (
-    <section aria-label="지금" className="bg-card text-card-foreground grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm">
-      <div className="grid grid-cols-2 divide-x">
-        <Since label="마지막 수유" tone="feeding" icon={<Milk />} rec={last.feeding} usual={usual.feeding} />
+    <section aria-label="지금" className="bg-card text-card-foreground @container grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm">
+      {/* By the panel's own width: the MCP App stays narrow in a wide window. */}
+      <div className="grid grid-cols-1 divide-y @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-y-0">
+        <Since main label="마지막 수유" tone="feeding" icon={<Milk />} rec={last.feeding} usual={usual.feeding} />
         <Since label="마지막 기저귀" tone="diaper" icon={<Droplets />} rec={last.diaper} usual={usual.diaper} />
       </div>
-      <dl data-rise className="bg-muted/40 grid grid-cols-2 divide-x border-t text-sm">
+      <dl data-rise className="bg-muted/40 grid grid-cols-2 divide-x border-t text-[15px]">
         <div className={CELL}>
           <dt className="text-muted-foreground">오늘 수유</dt>
           <dd className="font-semibold tabular-nums">{today.feedings}회</dd>
-          {feedAmounts(today) && <dd className="text-muted-foreground w-full text-xs tabular-nums">{feedAmounts(today)}</dd>}
+          {feedAmounts(today) && <dd className="text-muted-foreground w-full text-[13px] tabular-nums">{feedAmounts(today)}</dd>}
         </div>
         <div className={CELL}>
           <dt className="text-muted-foreground">오늘 기저귀</dt>
           <dd className="font-semibold tabular-nums">{today.diapers}회</dd>
-          <dd className="text-muted-foreground w-full text-xs tabular-nums">
+          <dd className="text-muted-foreground w-full text-[13px] tabular-nums">
             소변 {today.wet}, 대변 {today.dirty}
           </dd>
         </div>
