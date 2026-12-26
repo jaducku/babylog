@@ -425,7 +425,8 @@ await page.setViewportSize({ width: 1280, height: 720 });
 for (const [name, path] of [["landing", `${BASE}/`], ["report", `${BASE}/app`], ["admin", `${ADMIN}/`], ["calls", `${ADMIN}/calls`], ["accounts", `${ADMIN}/accounts`], ["programs", `${ADMIN}/programs`]] as const) {
   if (!process.env.SHOTS) break;
   for (const scheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
+    // Without motion: a full-page shot would catch the report before its marks have played in.
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
     for (const [w, h, tag] of [[390, 844, "m"], [1280, 900, "d"]] as const) {
       await page.setViewportSize({ width: w, height: h });
       await page.goto(path);

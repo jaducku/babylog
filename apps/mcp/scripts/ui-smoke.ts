@@ -40,8 +40,8 @@ await vite.listen();
 
 const browser = await chromium.launch();
 const shots: [string, string][] = [];
-async function open(theme: "light" | "dark", extra = ""): Promise<{ page: Page; app: Frame }> {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, locale: "ko-KR" });
+async function open(theme: "light" | "dark", extra = "", width = 390): Promise<{ page: Page; app: Frame }> {
+  const page = await browser.newPage({ viewport: { width, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, locale: "ko-KR" });
   page.on("pageerror", (e) => console.error("page error:", e.message));
   await page.goto(`http://localhost:5174/#token=${token}&theme=${theme}&mcp=${encodeURIComponent(MCP_URL)}${extra}`);
   await page.waitForFunction(() => (window as { ready?: boolean }).ready === true, null, { timeout: 20_000 });
@@ -66,9 +66,9 @@ const row = (text: string) => `button.row:has-text('${text}')`;
 /** Every control can be hit with a thumb. */
 async function tappable(app: Frame, what: string) {
   const small = await app.$$eval("button, [role=tab], [role=radio], summary", (els) =>
-    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),
+    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 43.9).map((e) => e.textContent || e.getAttribute("aria-label")),
   );
-  check(small.length === 0, `${what}: tap targets are at least 40px tall${small.length ? `: ${small.join(", ")}` : ""}`);
+  check(small.length === 0, `${what}: tap targets are at least 44px tall${small.length ? `: ${small.join(", ")}` : ""}`);
   check(await fits(app), `${what}: no sideways scroll`);
 }
 
@@ -393,6 +393,10 @@ try {
     await unfold(dark.app, "weight");
     await dark.page.waitForTimeout(600);
     await shot(dark.page, "15-home-dark");
+
+    const wide = await open("light", "", 1280);
+    await wide.app.waitForSelector("button.row");
+    await shot(wide.page, "17-home-desktop");
   }
   console.log("\nui smoke passed");
 } finally {

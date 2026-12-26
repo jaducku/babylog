@@ -60,7 +60,7 @@ export function SegmentPill({ group, className }: { group: string; className?: s
       layoutId={`pill-${group}`}
       transition={SPRING}
       aria-hidden="true"
-      className={cn("bg-background dark:bg-input/50 absolute inset-0 rounded-md shadow-sm", className)}
+      className={cn("bg-background dark:bg-input/50 absolute inset-0 rounded-lg shadow-sm", className)}
     />
   );
 }
@@ -82,7 +82,7 @@ export function BusyBar({ busy }: { busy: boolean }) {
           exit={{ opacity: 0, transition: { duration: 0.25 } }}
         >
           <m.div
-            className="bg-primary h-full w-2/5 rounded-full"
+            className="bg-foreground h-full w-2/5 rounded-full"
             initial={{ x: "-100%" }}
             animate={{ x: "250%" }}
             transition={{ duration: 0.9, ease: "easeInOut", repeat: Infinity }}

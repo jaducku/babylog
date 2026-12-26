@@ -55,7 +55,7 @@ export function Section({
         className="hover:bg-muted/40 focus-visible:bg-muted/40 flex min-h-14 w-full items-center gap-2 px-4 py-2 text-left outline-none"
       >
         {head}
-        <span className="text-muted-foreground ml-auto flex min-w-0 items-center justify-end gap-1.5 truncate text-sm tabular-nums">{summary}</span>
+        <span className="text-muted-foreground ml-auto flex min-w-0 items-center justify-end gap-2 truncate text-[13px] tabular-nums">{summary}</span>
         <m.span animate={{ rotate: open ? 180 : 0 }} className="shrink-0">
           <ChevronDown className="text-muted-foreground size-4" />
         </m.span>
