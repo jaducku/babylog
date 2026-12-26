@@ -66,9 +66,9 @@ const row = (text: string) => `button.row:has-text('${text}')`;
 /** Every control can be hit with a thumb. */
 async function tappable(app: Frame, what: string) {
   const small = await app.$$eval("button, [role=tab], [role=radio], summary", (els) =>
-    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.textContent || e.getAttribute("aria-label")),
+    els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 43.9).map((e) => e.textContent || e.getAttribute("aria-label")),
   );
-  check(small.length === 0, `${what}: tap targets are at least 40px tall${small.length ? `: ${small.join(", ")}` : ""}`);
+  check(small.length === 0, `${what}: tap targets are at least 44px tall${small.length ? `: ${small.join(", ")}` : ""}`);
   check(await fits(app), `${what}: no sideways scroll`);
 }
 

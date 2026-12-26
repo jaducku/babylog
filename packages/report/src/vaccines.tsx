@@ -18,8 +18,8 @@ const daysTo = (from: string, to: string) => Math.round((Date.parse(to) - Date.p
 export function VaccineStatus({ item, todayStr }: { item: PlanItem; todayStr: string }) {
   if (item.given)
     return (
-      <span className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums">
-        <Check aria-hidden="true" className="text-primary size-3.5" />
+      <span className="text-muted-foreground inline-flex items-center gap-1 text-[13px] tabular-nums">
+        <Check aria-hidden="true" className="size-3" />
         {dated(item.given.given_on, todayStr)}
       </span>
     );
@@ -29,26 +29,26 @@ export function VaccineStatus({ item, todayStr }: { item: PlanItem; todayStr: st
         시기 지남
       </Badge>
     );
-  if (item.status === "due") return <Badge>지금</Badge>;
+  if (item.status === "due") return <Badge variant="outline">지금</Badge>;
   if (item.status === "soon")
     return (
       <Badge variant="secondary" className="tabular-nums">
         {item.from ? `${daysTo(todayStr, item.from)}일 뒤` : "곧"}
       </Badge>
     );
-  return <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{item.from ? dated(item.from, todayStr) : "앞 차수 뒤"}</span>;
+  return <span className="text-muted-foreground shrink-0 text-[13px] tabular-nums">{item.from ? dated(item.from, todayStr) : "앞 차수 뒤"}</span>;
 }
 
 /** A dose: its name, when it is due, and its state. */
 export function VaccineLine({ item, todayStr }: { item: PlanItem; todayStr: string }) {
   return (
     <>
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="text-sm font-medium">
+      <span className="grid min-w-0 flex-1 gap-1">
+        <span className="text-[15px] font-medium">
           {item.choice ? item.name.replace(/\s*\(.*\)$/, "") : item.name}{" "}
           <span className="text-muted-foreground font-normal tabular-nums">{item.choice ? `${item.dose}차` : `${item.dose}/${item.doses}차`}</span>
         </span>
-        <span className="text-muted-foreground text-xs">
+        <span className="text-muted-foreground text-[13px]">
           {item.disease} · {item.when}
           {!item.given && item.from && item.until && item.status !== "later" && (
             <span className="tabular-nums">
@@ -77,23 +77,23 @@ export function VaccineProgress({ counts }: { counts: VaccinePlan["counts"] }) {
   return (
     <div data-rise className="grid grid-cols-1 gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-3xl font-semibold tracking-tight tabular-nums">
+        <span className="text-base font-semibold tabular-nums">
           {counts.done_to_date}
-          <span className="text-muted-foreground text-lg font-normal"> / {counts.total_to_date}</span>
+          <span className="text-muted-foreground font-normal"> / {counts.total_to_date}</span>
         </span>
-        <span className="text-muted-foreground text-sm">지금까지 시기가 된 국가접종</span>
+        <span className="text-muted-foreground text-[13px]">지금까지 시기가 된 국가접종</span>
       </div>
       <svg role="img" aria-label={`국가접종 ${counts.done_to_date}/${counts.total_to_date} 완료`} className="block h-2 w-full">
         <rect width="100%" height="100%" rx="4" className="fill-muted" />
-        {ratio > 0 && <rect width={`${Math.round(ratio * 1000) / 10}%`} height="100%" rx="4" className="fill-primary" />}
+        {ratio > 0 && <rect width={`${Math.round(ratio * 1000) / 10}%`} height="100%" rx="4" className="fill-foreground" />}
       </svg>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {counts.overdue > 0 && (
           <Badge variant="outline" className="border-destructive/40 text-destructive">
             시기 지남 {counts.overdue}
           </Badge>
         )}
-        {counts.due > 0 && <Badge>지금 맞을 접종 {counts.due}</Badge>}
+        {counts.due > 0 && <Badge variant="outline">지금 맞을 접종 {counts.due}</Badge>}
         {counts.soon > 0 && <Badge variant="secondary">30일 안 {counts.soon}</Badge>}
       </div>
     </div>
@@ -109,7 +109,7 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
     <Card className="gap-4">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Syringe className="text-primary size-4" /> 예방접종
+          <Syringe className="size-4" /> 예방접종
         </CardTitle>
         <CardDescription>
           {plan.birth_date
@@ -129,7 +129,7 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
         )}
         {next.length > 0 && (
           <div className="grid grid-cols-1 gap-2">
-            <p className="text-muted-foreground text-sm">지금 챙길 접종은 없어요. 다음 일정:</p>
+            <p className="text-muted-foreground text-[13px]">지금 챙길 접종은 없어요. 다음 일정:</p>
             <ul className="divide-y rounded-lg border">
               {next.map((i) => (
                 <Row key={i.key} item={i} todayStr={todayStr} />
@@ -140,7 +140,7 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
 
         {plan.birth_date && (
           <details className="group rounded-lg border">
-            <summary className="hover:bg-muted/50 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            <summary className="hover:bg-muted/50 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-[15px] font-medium [&::-webkit-details-marker]:hidden">
               <span>
                 국가예방접종 전체 <span className="text-muted-foreground font-normal tabular-nums">완료 {counts.done}/{plan.items.length}</span>
               </span>
@@ -156,9 +156,9 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
 
         {(flu || plan.others.length > 0) && (
           <div className="grid grid-cols-1 gap-2">
-            <p className="text-sm font-medium">인플루엔자·선택 접종</p>
+            <p className="text-[15px] font-medium">인플루엔자·선택 접종</p>
             {flu && (
-              <p className="text-muted-foreground text-xs">
+              <p className="text-muted-foreground text-[13px]">
                 인플루엔자 {flu.season}절기:{" "}
                 {flu.status === "later" && flu.from
                   ? `${full(flu.from)}(생후 6개월)부터`
@@ -168,14 +168,14 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
               </p>
             )}
             {plan.others.length > 0 && (
-              <ul className="divide-y rounded-lg border text-sm">
+              <ul className="divide-y rounded-lg border text-[15px]">
                 {plan.others.map((r) => (
                   <li key={r.id} className="flex min-h-11 items-center gap-3 px-3 py-2">
                     <span className="min-w-0 flex-1">
                       {vaccinationLabel(r)}
-                      {r.product && <span className="text-muted-foreground text-xs"> · {r.product}</span>}
+                      {r.product && <span className="text-muted-foreground text-[13px]"> · {r.product}</span>}
                     </span>
-                    <span className="text-muted-foreground text-xs tabular-nums">{full(r.given_on)}</span>
+                    <span className="text-muted-foreground text-[13px] tabular-nums">{full(r.given_on)}</span>
                   </li>
                 ))}
               </ul>

@@ -72,7 +72,7 @@ function ThemeToggle() {
 }
 
 export function container(area: ShellProps["area"]) {
-  return cn("mx-auto w-full px-4 sm:px-6", area === "admin" ? "max-w-6xl" : "max-w-5xl");
+  return cn("mx-auto w-full px-4 md:px-6", area === "admin" ? "max-w-6xl" : "max-w-5xl");
 }
 
 /** The page every app renders into: head, header with the brand, optional sub-navigation and footer. */
@@ -95,7 +95,7 @@ export function Shell({ title, area = "site", home = "/", badge, actions, nav, f
       <body className="min-h-dvh">
         <header className="bg-background/95 sticky top-0 z-10 border-b backdrop-blur">
           <div className={cn(container(area), "flex h-14 items-center justify-between gap-4")}>
-            <a href={home} className="flex shrink-0 items-center gap-2 font-semibold whitespace-nowrap">
+            <a href={home} className="flex min-h-11 shrink-0 items-center gap-2 font-semibold whitespace-nowrap">
               <img src={brandUrl("mark.png")} alt="" width={30} height={32} className="h-8 w-auto" />
               베이비로그
               {badge && <span className="text-muted-foreground font-normal">{badge}</span>}
@@ -107,10 +107,10 @@ export function Shell({ title, area = "site", home = "/", badge, actions, nav, f
           </div>
           {nav && <div className={container(area)}>{nav}</div>}
         </header>
-        <main className={cn(container(area), "py-8 sm:py-10")}>{children}</main>
+        <main className={cn(container(area), "py-6 md:py-8")}>{children}</main>
         {footer && (
           <footer className="border-t">
-            <div className={cn(container(area), "text-muted-foreground flex flex-wrap gap-x-6 gap-y-2 py-6 text-sm")}>{footer}</div>
+            <div className={cn(container(area), "text-muted-foreground flex flex-wrap gap-x-6 py-4 text-[13px] [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center")}>{footer}</div>
           </footer>
         )}
       </body>

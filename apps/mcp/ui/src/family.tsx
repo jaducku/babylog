@@ -21,10 +21,10 @@ export function Setup({ name, run }: { name: string | null; run: Run }) {
     <>
       <header className="grid justify-items-center gap-2 pt-2 text-center">
         <img src={markUrl} alt="" width={61} height={64} className="h-16 w-auto" />
-        <h1 className="text-2xl font-semibold tracking-tight">베이비로그</h1>
-        <p className="text-muted-foreground text-sm">{name ? `${name}님, ` : ""}수유와 기저귀를 가족과 함께 기록해요.</p>
+        <h1 className="text-base font-semibold">베이비로그</h1>
+        <p className="text-muted-foreground text-[13px]">{name ? `${name}님, ` : ""}수유와 기저귀를 가족과 함께 기록해요.</p>
       </header>
-      <Card className="gap-4 py-5">
+      <Card className="gap-4">
         <CardHeader className="px-4">
           <CardTitle>새로 시작</CardTitle>
           <CardDescription>아기를 등록하면 가족이 만들어져요.</CardDescription>
@@ -45,7 +45,7 @@ export function Setup({ name, run }: { name: string | null; run: Run }) {
           </Button>
         </CardContent>
       </Card>
-      <Card className="py-5">
+      <Card>
         <CardContent className="px-4">
           <Field label="가족에게 받은 초대 코드">
             <div className="flex gap-2">
@@ -59,7 +59,7 @@ export function Setup({ name, run }: { name: string | null; run: Run }) {
                 placeholder="8자리 코드"
                 aria-label="초대 코드"
               />
-              <Button className="h-11 px-5" variant="outline" disabled={code.trim().length < 8} onClick={() => run(() => call("manage_family", { action: "join", code }))}>
+              <Button className="h-11 px-4" variant="outline" disabled={code.trim().length < 8} onClick={() => run(() => call("manage_family", { action: "join", code }))}>
                 참여
               </Button>
             </div>
@@ -79,7 +79,7 @@ function BabyRow({ baby, today, run }: { baby: Baby; today: string; run: Run }) 
     <li className="grid gap-2 py-3">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[15px] font-medium">{baby.name}</span>
-        <span className="text-muted-foreground text-xs tabular-nums">{baby.birth_date ? babyAge(baby.birth_date, today) : "생일 미등록"}</span>
+        <span className="text-muted-foreground text-[13px] tabular-nums">{baby.birth_date ? babyAge(baby.birth_date, today) : "생일 미등록"}</span>
       </div>
       <div className="flex gap-2">
         <Input className="h-11 flex-1" type="date" max={today} value={birth} onChange={(e) => setBirth(e.target.value)} aria-label={`${baby.name} 생일`} />
@@ -116,7 +116,7 @@ function InviteBox({ invite }: { invite: Invite }) {
   return (
     <div className="invite bg-muted/50 grid gap-2 rounded-lg border p-3">
       <div className="flex items-center gap-2">
-        <code ref={ref} className="min-w-0 flex-1 font-mono text-sm break-all select-all">
+        <code ref={ref} className="min-w-0 flex-1 font-mono text-[15px] break-all select-all">
           {text}
         </code>
         <Button variant="outline" className="h-11" onClick={copy}>
@@ -124,7 +124,7 @@ function InviteBox({ invite }: { invite: Invite }) {
           {copied ? "복사됨" : "복사"}
         </Button>
       </div>
-      <p className="text-muted-foreground text-xs leading-relaxed break-keep">
+      <p className="text-muted-foreground text-[13px] leading-relaxed break-keep">
         {invite.url ? `이 링크를 가족에게 보내세요. Claude에서 참여할 때는 코드 ${invite.code}를 말하면 됩니다. ` : "가족이 베이비로그에서 이 코드로 참여하면 됩니다. "}
         한 사람만, {invite.expires_at}까지.
       </p>
@@ -142,7 +142,7 @@ export function FamilySection({ data, run }: { data: Ready; run: Run }) {
     <>
       <div className="flex flex-wrap gap-2">
         {data.family.members.map((x, i) => (
-          <Badge key={i} variant={x.role === "owner" ? "default" : "secondary"}>
+          <Badge key={i} variant={x.role === "owner" ? "outline" : "secondary"}>
             {x.name ?? x.email ?? "이름 없음"}
           </Badge>
         ))}
