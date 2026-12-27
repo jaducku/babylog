@@ -49,98 +49,91 @@ portal.get("/", (req, res) => {
   send(
     res,
     <Page title="아기 수유·기저귀 기록" session={s}>
-      <section className="mx-auto flex max-w-2xl flex-col items-center gap-6 py-6 text-center sm:py-12">
-        <img src={brandUrl("logo.png")} alt="베이비로그 Babylog" width={141} height={160} className="h-40 w-auto sm:h-48" />
-        <Badge variant="outline" className="gap-1.5 px-3 py-1">
-          <MessageSquareText />
-          Claude 커넥터
-        </Badge>
-        <h1 className="text-4xl leading-tight font-semibold tracking-tight text-balance sm:text-5xl">
-          아기 수유·기저귀 기록,
-          <br />
-          Claude에게 말로 남기세요
-        </h1>
-        <p className="text-muted-foreground max-w-xl text-base text-balance sm:text-lg">
-          “방금 분유 120ml 먹였어”라고 말하면 기록되고, 가족이 같은 기록을 봅니다. 기록 화면은 대화 안에서 바로 열립니다.
-        </p>
-        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-          {s ? (
-            <Button asChild size="xl">
-              <a href="/app">
-                내 기록 보기 <ArrowRight />
-              </a>
-            </Button>
-          ) : (
-            <>
+      <div className="grid grid-cols-1 gap-8">
+        <section className="mx-auto flex w-full max-w-2xl flex-col items-center gap-6 text-center md:py-8">
+          <img src={brandUrl("logo.png")} alt="베이비로그 Babylog" width={141} height={160} className="h-40 w-auto sm:h-48" />
+          <Badge variant="outline">
+            <MessageSquareText />
+            Claude 커넥터
+          </Badge>
+          <div className="grid grid-cols-1 gap-2">
+            <h1 className="text-base font-semibold">
+              아기 수유·기저귀 기록,
+              <br />
+              Claude에게 말로 남기세요
+            </h1>
+            <p className="text-muted-foreground max-w-xl text-[15px] leading-relaxed text-balance break-keep">
+              “방금 분유 120ml 먹였어”라고 말하면 기록되고, 가족이 같은 기록을 봅니다. 기록 화면은 대화 안에서 바로 열립니다.
+            </p>
+          </div>
+          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+            {s ? (
               <Button asChild size="xl">
-                <a href="/signup">
-                  회원가입 <ArrowRight />
+                <a href="/app">
+                  내 기록 보기 <ArrowRight />
                 </a>
               </Button>
-              <Button asChild size="xl" variant="outline">
-                <a href="/login">로그인</a>
-              </Button>
-            </>
-          )}
-        </div>
-      </section>
+            ) : (
+              <>
+                <Button asChild size="xl">
+                  <a href="/signup">
+                    회원가입 <ArrowRight />
+                  </a>
+                </Button>
+                <Button asChild size="xl" variant="outline">
+                  <a href="/login">로그인</a>
+                </Button>
+              </>
+            )}
+          </div>
+        </section>
 
-      <section className="grid grid-cols-1 gap-4 py-8">
-        <h2 className="text-xl font-semibold tracking-tight">이렇게 씁니다</h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Step n={1} title="회원가입" text="이메일로 계정을 만듭니다." />
-          <Step n={2} title="Claude에 커넥터 추가" text="설정 → 커넥터 → 사용자 지정 커넥터 추가에 아래 주소를 넣습니다.">
-            <a className="text-sm underline underline-offset-4" href="/connect">
-              자세한 연결 방법
-            </a>
-          </Step>
-          <Step n={3} title="대화로 기록" text="“2시에 왼쪽 15분 수유”, “기저귀 갈았어, 노란 대변”, “오늘 기록 보여줘”" />
-        </div>
-        <Card className="gap-3 py-5">
-          <CardContent className="grid grid-cols-1 gap-2">
-            <div className="text-sm font-medium">커넥터 주소</div>
-            <CopyField value={connectorUrl()} />
-          </CardContent>
-        </Card>
-      </section>
+        <section className="grid grid-cols-1 gap-4">
+          <h2 className="font-semibold">이렇게 씁니다</h2>
+          <div className="grid grid-cols-1 gap-4 min-[75rem]:grid-cols-3">
+            <InfoCard mark={1} title="회원가입" text="이메일로 계정을 만듭니다." />
+            <InfoCard mark={2} title="Claude에 커넥터 추가" text="설정 → 커넥터 → 사용자 지정 커넥터 추가에 아래 주소를 넣습니다.">
+              <a className="inline-flex min-h-11 items-center text-[15px] underline underline-offset-4" href="/connect">
+                자세한 연결 방법
+              </a>
+            </InfoCard>
+            <InfoCard mark={3} title="대화로 기록" text="“2시에 왼쪽 15분 수유”, “기저귀 갈았어, 노란 대변”, “오늘 기록 보여줘”" />
+          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>커넥터 주소</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <CopyField value={connectorUrl()} />
+            </CardContent>
+          </Card>
+        </section>
 
-      <section className="grid grid-cols-1 gap-4 py-8">
-        <h2 className="text-xl font-semibold tracking-tight">할 수 있는 것</h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Feature icon={<Milk />} title="수유" text="분유·유축 양(ml), 직수 좌우와 시간. 다음 수유는 직전 기록을 기본값으로." />
-          <Feature icon={<Droplets />} title="기저귀" text="소변·대변, 변 색과 상태를 함께." />
-          <Feature icon={<Users />} title="가족 공유" text="초대 링크 하나로 배우자·조부모와 같은 기록을." />
-          <Feature icon={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
-          <Feature icon={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력과 몸무게 변화, CSV 내려받기 (보기 전용)." />
-          <Feature icon={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
-        </div>
-      </section>
+        <section className="grid grid-cols-1 gap-4">
+          <h2 className="font-semibold">할 수 있는 것</h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 min-[75rem]:grid-cols-3">
+            <InfoCard mark={<Milk />} title="수유" text="분유·유축 양(ml), 직수 좌우와 시간. 다음 수유는 직전 기록을 기본값으로." />
+            <InfoCard mark={<Droplets />} title="기저귀" text="소변·대변, 변 색과 상태를 함께." />
+            <InfoCard mark={<Users />} title="가족 공유" text="초대 링크 하나로 배우자·조부모와 같은 기록을." />
+            <InfoCard mark={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
+            <InfoCard mark={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력과 몸무게 변화, CSV 내려받기 (보기 전용)." />
+            <InfoCard mark={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
+          </div>
+        </section>
+      </div>
     </Page>,
   );
 });
 
-function Step({ n, title, text, children }: { n: number; title: string; text: string; children?: ReactNode }) {
+/** A step (its number) or a feature (its icon) on the landing page. */
+function InfoCard({ mark, title, text, children }: { mark: ReactNode; title: string; text: string; children?: ReactNode }) {
   return (
-    <Card className="gap-3 py-5">
-      <CardHeader className="gap-3">
-        <span className="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-full text-sm font-semibold">
-          {n}
-        </span>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription className="leading-relaxed">{text}</CardDescription>
-      </CardHeader>
-      {children && <CardContent>{children}</CardContent>}
-    </Card>
-  );
-}
-
-function Feature({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
-  return (
-    <Card className="gap-3 py-5">
+    <Card>
       <CardHeader className="gap-2">
-        <span className="bg-muted flex size-9 items-center justify-center rounded-lg [&_svg]:size-4">{icon}</span>
+        <span className="bg-muted flex size-9 items-center justify-center rounded-lg text-[15px] font-semibold [&_svg]:size-4">{mark}</span>
         <CardTitle className="pt-1">{title}</CardTitle>
-        <CardDescription className="leading-relaxed">{text}</CardDescription>
+        <CardDescription className="leading-relaxed break-keep">{text}</CardDescription>
+        {children}
       </CardHeader>
     </Card>
   );
@@ -172,9 +165,9 @@ portal.get("/connect", (req, res) => {
                 <><b>연결</b>을 누르면 베이비로그 로그인 창이 열립니다. 로그인하고 권한을 허용합니다.</>,
                 <>새 대화에서 “아기 기록 보여줘”라고 말해 보세요. 처음이면 아기 이름을 묻고 가족을 만듭니다.</>,
               ].map((step, i) => (
-                <li key={i} className="flex gap-3 text-sm leading-relaxed">
-                  <span className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold">{i + 1}</span>
-                  <span className="pt-0.5">{step}</span>
+                <li key={i} className="flex gap-3 text-[15px] leading-relaxed break-keep">
+                  <span className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold">{i + 1}</span>
+                  <span>{step}</span>
                 </li>
               ))}
             </ol>
@@ -183,26 +176,24 @@ portal.get("/connect", (req, res) => {
         <Card>
           <CardHeader>
             <CardTitle>가족과 함께 쓰기</CardTitle>
-            <CardDescription className="leading-relaxed">
-              내 기록 → 가족 초대에서 링크를 만들어 보내세요. 받은 사람은 가입하고 “참여하기”를 누르면 웹에서 같은 기록을 봅니다. 기록도
-              남기려면 그 사람의 Claude에도 커넥터를 연결합니다. Claude에게 “초대 코드 만들어줘”라고 해도 됩니다.
-            </CardDescription>
           </CardHeader>
+          <CardContent className="text-[15px] leading-relaxed break-keep">
+            내 기록 → 가족 초대에서 링크를 만들어 보내세요. 받은 사람은 가입하고 “참여하기”를 누르면 웹에서 같은 기록을 봅니다. 기록도 남기려면 그
+            사람의 Claude에도 커넥터를 연결합니다. Claude에게 “초대 코드 만들어줘”라고 해도 됩니다.
+          </CardContent>
         </Card>
         <Card>
           <CardHeader>
             <CardTitle>Claude Code나 다른 프로그램에서 쓰기</CardTitle>
-            <CardDescription className="leading-relaxed break-keep">
-              로그인 창을 쓰기 어려운 프로그램은 액세스 토큰으로 연결합니다. 토큰을 만들면 Claude Code에 붙여 넣을 명령도 함께 보여 드립니다.
-            </CardDescription>
           </CardHeader>
-          <CardContent>
-            <Button asChild variant="outline" className="h-11">
+          <CardContent className="grid grid-cols-1 justify-items-start gap-4 text-[15px] leading-relaxed break-keep">
+            <p>로그인 창을 쓰기 어려운 프로그램은 액세스 토큰으로 연결합니다. 토큰을 만들면 Claude Code에 붙여 넣을 명령도 함께 보여 드립니다.</p>
+            <Button asChild variant="outline">
               <a href="/app/tokens">액세스 토큰 만들기</a>
             </Button>
           </CardContent>
         </Card>
-        <p className="text-muted-foreground text-sm">조직(Team·Enterprise) 계정은 조직 관리자가 커넥터를 먼저 추가해야 할 수 있습니다.</p>
+        <p className="text-muted-foreground text-[13px] break-keep">조직(Team·Enterprise) 계정은 조직 관리자가 커넥터를 먼저 추가해야 할 수 있습니다.</p>
       </div>
     </Page>,
   );
@@ -214,7 +205,7 @@ function Prose({ title, children, session }: { title: string; children: ReactNod
       <div className="mx-auto grid max-w-2xl gap-6">
         <PageHeader title={title} />
         <Card>
-          <CardContent className="[&_h2]:text-foreground text-muted-foreground grid gap-3 text-sm leading-relaxed [&_h2]:mt-3 [&_h2]:text-base [&_h2]:font-semibold [&_h2:first-child]:mt-0 [&_ul]:grid [&_ul]:list-disc [&_ul]:gap-1.5 [&_ul]:pl-5">
+          <CardContent className="[&_h2]:text-foreground text-muted-foreground grid gap-3 text-[15px] leading-relaxed break-keep [&_h2]:mt-3 [&_h2]:text-base [&_h2]:font-semibold [&_h2:first-child]:mt-0 [&_ul]:grid [&_ul]:list-disc [&_ul]:gap-2 [&_ul]:pl-6">
             {children}
           </CardContent>
         </Card>
@@ -286,13 +277,13 @@ portal.get("/app", async (req, res) => {
     return send(
       res,
       <Page title="내 기록" session={s} area="app">
-        <div className="mx-auto grid max-w-md gap-6 py-10 text-center">
+        <div className="mx-auto grid max-w-md gap-6 py-8 text-center">
           <div className="bg-muted mx-auto flex size-12 items-center justify-center rounded-full">
             <Milk className="size-5" />
           </div>
           <div className="grid grid-cols-1 gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">아직 기록이 없어요</h1>
-            <p className="text-muted-foreground text-sm leading-relaxed">
+            <h1 className="text-base font-semibold">아직 기록이 없어요</h1>
+            <p className="text-muted-foreground text-[15px] leading-relaxed break-keep">
               기록은 Claude에서 시작합니다. 커넥터를 연결한 뒤 “베이비로그 시작해줘”라고 말하세요. 가족이 이미 쓰고 있다면 초대 링크를 열거나 코드를 넣어 참여하세요.
             </p>
           </div>
@@ -300,7 +291,7 @@ portal.get("/app", async (req, res) => {
           <Button asChild size="xl" className="mx-auto">
             <a href="/connect">Claude 연결 방법</a>
           </Button>
-          <p className="text-muted-foreground text-xs">로그인 계정: {s.email ?? s.name ?? ""}</p>
+          <p className="text-muted-foreground text-[13px]">로그인 계정: {s.email ?? s.name ?? ""}</p>
         </div>
       </Page>,
     );

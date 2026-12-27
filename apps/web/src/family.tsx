@@ -48,12 +48,12 @@ export function signedIn(req: Request, res: Response): boolean {
 export function JoinByCode() {
   return (
     <form action="/join" className="grid gap-2 text-left">
-      <label htmlFor="code" className="text-sm font-medium">
+      <label htmlFor="code" className="text-[15px] font-medium">
         가족에게 받은 초대 코드
       </label>
       <div className="flex gap-2">
-        <Input id="code" name="code" required maxLength={12} autoComplete="off" autoCapitalize="characters" placeholder="8자리 코드" className="h-11 md:text-base" />
-        <Button type="submit" className="h-11 px-5">
+        <Input id="code" name="code" required maxLength={12} autoComplete="off" autoCapitalize="characters" placeholder="8자리 코드" />
+        <Button type="submit">
           참여
         </Button>
       </div>
@@ -71,8 +71,8 @@ family.get("/app/family", async (req, res) => {
   send(
     res,
     <Page title="가족" session={req.session} area="app">
-      <div className="mx-auto grid max-w-md grid-cols-1 gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">{ctx.familyName}</h1>
+      <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
+        <h1 className="text-base font-semibold">{ctx.familyName}</h1>
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -86,8 +86,8 @@ family.get("/app/family", async (req, res) => {
             {invites.map((i) => (
               <div key={i.code} data-invite className="bg-muted/50 grid grid-cols-1 gap-3 rounded-lg border p-3">
                 <div className="grid grid-cols-1 gap-1">
-                  <code className="font-mono text-sm break-all">{inviteUrl(i.code)}</code>
-                  <span className="text-muted-foreground text-xs tabular-nums">{i.expires_at}까지</span>
+                  <code className="font-mono text-[13px] break-all">{inviteUrl(i.code)}</code>
+                  <span className="text-muted-foreground text-[13px] tabular-nums">{i.expires_at}까지</span>
                 </div>
                 <div className="flex gap-2">
                   <Button
@@ -133,7 +133,7 @@ family.get("/app/family", async (req, res) => {
               {members.map((m, i) => (
                 <li key={i} className="flex min-h-11 items-center justify-between gap-2 py-2">
                   <span className="min-w-0 truncate">{m.name ?? m.email ?? "이름 없음"}</span>
-                  <Badge variant={m.role === "owner" ? "default" : "secondary"}>{m.role === "owner" ? "관리자" : "구성원"}</Badge>
+                  <Badge variant={m.role === "owner" ? "outline" : "secondary"}>{m.role === "owner" ? "관리자" : "구성원"}</Badge>
                 </li>
               ))}
             </ul>
@@ -168,16 +168,16 @@ family.post("/app/family/invites/:code/cancel", async (req, res) => {
 function JoinPage({ req, title, children, action }: { req: Request; title: string; children: ReactNode; action: ReactNode }) {
   return (
     <Page title="가족 초대" session={req.session} area={req.session ? "app" : "site"}>
-      <div className="mx-auto grid max-w-md grid-cols-1 gap-6 py-10 text-center">
+      <div className="mx-auto grid max-w-md grid-cols-1 gap-6 py-8 text-center">
         <div className="bg-muted mx-auto flex size-12 items-center justify-center rounded-full">
           <Users className="size-5" />
         </div>
         <div className="grid grid-cols-1 gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-balance break-keep">{title}</h1>
-          <div className="text-muted-foreground grid gap-2 text-sm leading-relaxed break-keep">{children}</div>
+          <h1 className="text-base font-semibold text-balance break-keep">{title}</h1>
+          <div className="text-muted-foreground grid gap-2 text-[15px] leading-relaxed break-keep">{children}</div>
         </div>
         <div className="grid grid-cols-1 gap-2">{action}</div>
-        {req.session && <p className="text-muted-foreground text-xs">로그인 계정: {req.session.email ?? req.session.name ?? ""}</p>}
+        {req.session && <p className="text-muted-foreground text-[13px]">로그인 계정: {req.session.email ?? req.session.name ?? ""}</p>}
       </div>
     </Page>
   );
