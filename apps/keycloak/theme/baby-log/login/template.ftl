@@ -37,25 +37,25 @@
 
 <body class="bg-muted/40 dark:bg-background min-h-dvh ${bodyClass}" data-page-id="login-${pageId}">
 <div class="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pt-8 pb-6 sm:justify-center sm:pt-6">
-    <div class="mb-6 flex flex-col items-center gap-1.5 text-lg font-semibold">
+    <div class="mb-6 flex flex-col items-center gap-2 text-base font-semibold">
         <img src="${url.resourcesPath}/img/mark.png?v=bbc298b127" alt="" width="61" height="64" class="h-16 w-auto">
         ${kcSanitize(msg("loginTitleHtml",(realm.displayNameHtml!'')))?no_esc}
     </div>
 
-    <main class="kc-card bg-card text-card-foreground grid gap-6 rounded-xl border px-5 py-6 shadow-sm sm:px-6">
-        <header class="grid gap-1.5">
-            <h1 id="kc-page-title" class="text-xl leading-tight font-semibold tracking-tight"><#nested "header"></h1>
+    <main class="kc-card bg-card text-card-foreground grid gap-6 rounded-xl border p-4 shadow-sm">
+        <header class="grid gap-1">
+            <h1 id="kc-page-title" class="text-base font-semibold"><#nested "header"></h1>
             <#nested "description">
             <#if displayRequiredFields>
-                <p class="text-muted-foreground text-sm">* ${msg("requiredFields")}</p>
+                <p class="text-muted-foreground text-[13px]">* ${msg("requiredFields")}</p>
             </#if>
         </header>
 
         <#if auth?has_content && auth.showUsername() && !auth.showResetCredentials()>
             <#nested "show-username">
-            <div id="kc-username" class="bg-muted flex min-h-11 items-center justify-between gap-3 rounded-md px-3 text-sm">
+            <div id="kc-username" class="bg-muted flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 text-[15px]">
                 <span id="kc-attempted-username" class="truncate font-medium">${auth.attemptedUsername}</span>
-                <a id="reset-login" href="${url.loginRestartFlowUrl}" class="text-muted-foreground hover:text-foreground shrink-0 underline underline-offset-4">${msg("restartLoginTooltip")}</a>
+                <a id="reset-login" href="${url.loginRestartFlowUrl}" class="text-muted-foreground hover:text-foreground inline-flex min-h-11 shrink-0 items-center py-0 underline underline-offset-4">${msg("restartLoginTooltip")}</a>
             </div>
         </#if>
 
@@ -89,16 +89,16 @@
         </div>
 
         <#if displayInfo>
-            <div id="kc-info" class="text-muted-foreground border-t pt-5 text-center text-sm">
+            <div id="kc-info" class="text-muted-foreground border-t pt-4 text-center text-[15px]">
                 <#nested "info">
             </div>
         </#if>
     </main>
 
     <#if realm.internationalizationEnabled && locale.supported?size gt 1>
-        <nav class="text-muted-foreground mt-6 flex items-center justify-center gap-1 text-sm" aria-label="${msg("languages")}">
+        <nav class="text-muted-foreground mt-6 flex items-center justify-center gap-1 text-[15px]" aria-label="${msg("languages")}">
             <#list locale.supported as l>
-                <a href="${l.url}" class="hover:text-foreground flex min-h-11 items-center rounded-md px-3<#if l.languageTag == locale.currentLanguageTag> text-foreground font-medium</#if>"<#if l.languageTag == locale.currentLanguageTag> aria-current="true"</#if>><#if l.languageTag == "ko">한국어<#elseif l.languageTag == "en">English<#else>${l.label}</#if></a>
+                <a href="${l.url}" class="hover:text-foreground flex min-h-11 items-center rounded-lg px-3<#if l.languageTag == locale.currentLanguageTag> text-foreground font-medium</#if>"<#if l.languageTag == locale.currentLanguageTag> aria-current="true"</#if>><#if l.languageTag == "ko">한국어<#elseif l.languageTag == "en">English<#else>${l.label}</#if></a>
             </#list>
         </nav>
     </#if>

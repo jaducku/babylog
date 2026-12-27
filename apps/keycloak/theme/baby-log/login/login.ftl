@@ -4,7 +4,7 @@
     <#if section = "header">
         ${msg("loginAccountTitle")}
     <#elseif section = "description">
-        <p class="text-muted-foreground text-sm">${msg("loginAccountDescription")}</p>
+        <p class="text-muted-foreground text-[13px] break-keep">${msg("loginAccountDescription")}</p>
     <#elseif section = "form">
         <#if realm.password>
             <form id="kc-form-login" class="kc-form" onsubmit="login.disabled = true; return true;" action="${url.loginAction}" method="post">
@@ -45,7 +45,7 @@
                             </label>
                         </#if>
                         <#if realm.resetPasswordAllowed>
-                            <a class="text-sm" href="${url.loginResetCredentialsUrl}">${msg("doForgotPassword")}</a>
+                            <a class="inline-flex min-h-11 items-center py-0 text-[15px]" href="${url.loginResetCredentialsUrl}">${msg("doForgotPassword")}</a>
                         </#if>
                     </div>
                 </#if>

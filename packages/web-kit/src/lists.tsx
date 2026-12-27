@@ -70,17 +70,20 @@ export function StackRow({ item: it }: { item: StackItem }) {
   );
 }
 
+const UNTIL = { sm: "sm:hidden", md: "md:hidden", lg: "lg:hidden" };
+
 /**
  * The phone form of a table: one row per item with a title, a figure on the
  * right and wrapped facts below, so nothing scrolls sideways. Shown below `sm`;
- * pair it with the real table in a `hidden sm:block` wrapper.
+ * pair it with the real table in a `hidden sm:block` wrapper. A table that needs more
+ * room takes over later: `until="md"` with `hidden md:block`, and so on.
  */
-export function StackList({ items, empty, className }: { items: StackItem[]; empty?: string; className?: string }) {
+export function StackList({ items, empty, until = "sm", className }: { items: StackItem[]; empty?: string; until?: keyof typeof UNTIL; className?: string }) {
   if (items.length === 0) {
-    return empty ? <p className={cn("text-muted-foreground px-2 py-8 text-center text-[13px] sm:hidden", className)}>{empty}</p> : null;
+    return empty ? <p className={cn("text-muted-foreground px-2 py-8 text-center text-[13px]", UNTIL[until], className)}>{empty}</p> : null;
   }
   return (
-    <ul data-slot="stack-list" className={cn("divide-y sm:hidden", className)}>
+    <ul data-slot="stack-list" className={cn("divide-y", UNTIL[until], className)}>
       {items.map((it) => {
         const body = <StackRow item={it} />;
         const cls = cn("flex min-h-12 items-center gap-3 rounded-lg px-2 py-3", it.active && "bg-muted");

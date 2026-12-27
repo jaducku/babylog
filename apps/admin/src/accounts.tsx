@@ -29,11 +29,11 @@ const DONE: Record<string, string> = {
   missing: "계정을 찾지 못했습니다.",
 };
 
-function ActionForm({ account, action, back, destructive }: { account: Account; action: Action; back: string; destructive?: boolean }) {
+function ActionForm({ account, action, back }: { account: Account; action: Action; back: string }) {
   return (
     <form method="post" action={`/accounts/${account.id}/${action}`}>
       <input type="hidden" name="back" value={back} />
-      <Button type="submit" size="sm" variant={destructive ? "destructive" : "outline"} className="h-11 sm:h-8">
+      <Button type="submit" size="sm" variant="outline">
         {ACTION_LABEL[action]}
       </Button>
     </form>
@@ -62,7 +62,7 @@ accounts.get("/accounts", async (req: Request, res: Response) => {
   const actions = (a: Account) =>
     a.id === me ? null : (
       <span className="flex flex-wrap gap-2">
-        {a.enabled ? <ActionForm account={a} action="suspend" back={here} destructive /> : <ActionForm account={a} action="restore" back={here} />}
+        {a.enabled ? <ActionForm account={a} action="suspend" back={here} /> : <ActionForm account={a} action="restore" back={here} />}
         {admins.has(a.id) ? <ActionForm account={a} action="revoke-admin" back={here} /> : <ActionForm account={a} action="grant-admin" back={here} />}
       </span>
     );
@@ -75,13 +75,13 @@ accounts.get("/accounts", async (req: Request, res: Response) => {
     <div className="grid grid-cols-1 gap-6">
       <PageHeader title="계정 관리" description="계정(이메일·가입일·상태)만 다룹니다. 아기·가족·기록은 볼 수 없습니다." />
       {done && (
-        <p role="status" className="bg-muted rounded-md px-4 py-3 text-sm">
+        <p role="status" className="bg-muted rounded-lg px-4 py-3 text-[15px]">
           {done}
         </p>
       )}
       <form method="get" action="/accounts" className="flex gap-2">
-        <Input name="q" defaultValue={search} placeholder="이메일로 찾기" aria-label="이메일로 찾기" className="h-11 max-w-sm text-base" />
-        <Button type="submit" variant="outline" className="h-11">
+        <Input name="q" defaultValue={search} placeholder="이메일로 찾기" aria-label="이메일로 찾기" className="max-w-sm" />
+        <Button type="submit" variant="outline">
           찾기
         </Button>
       </form>
@@ -105,6 +105,7 @@ accounts.get("/accounts", async (req: Request, res: Response) => {
         }
       >
         <StackList
+          until="md"
           empty="계정 없음"
           items={rows.map((a) => ({
             key: a.id,
@@ -114,7 +115,7 @@ accounts.get("/accounts", async (req: Request, res: Response) => {
             footer: actions(a),
           }))}
         />
-        <Table containerClassName="hidden sm:block">
+        <Table containerClassName="hidden md:block">
           <TableHeader>
             <TableRow>
               <TableHead>이메일</TableHead>
@@ -133,7 +134,7 @@ accounts.get("/accounts", async (req: Request, res: Response) => {
             )}
             {rows.map((a) => (
               <TableRow key={a.id}>
-                <TableCell className="break-all">{a.email ?? "(이메일 없음)"}</TableCell>
+                <TableCell className="break-all whitespace-normal">{a.email ?? "(이메일 없음)"}</TableCell>
                 <TableCell className="text-muted-foreground tabular-nums">{a.createdAt ? kst(new Date(a.createdAt)) : "—"}</TableCell>
                 <TableCell>{badges(a)}</TableCell>
                 <TableCell>{actions(a)}</TableCell>

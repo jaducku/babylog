@@ -20,7 +20,7 @@
     @apply w-full;
   }
   .kc-btn-row {
-    @apply grid grid-cols-1 gap-2 sm:grid-cols-2;
+    @apply grid grid-cols-2 gap-2;
   }
 
   /* shadcn Input + Label */
@@ -53,7 +53,7 @@
     @apply relative flex items-center;
   }
   .kc-input-group > .kc-input {
-    @apply pr-12;
+    @apply pr-[calc(var(--spacing)*11)]; /* the width of the toggle */
   }
   .kc-pw-toggle {
     @apply text-muted-foreground hover:text-foreground absolute right-0 flex size-11 cursor-pointer items-center justify-center rounded-lg outline-none;
@@ -94,9 +94,9 @@
     @apply text-destructive border-destructive/30;
   }
 
-  /* Links inside the card */
+  /* Links inside the card. The padding makes an inline link tall enough to tap without moving the lines around it. */
   .kc-link,
   .kc-card a:not([class*="kc-btn"]) {
-    @apply text-foreground font-medium underline underline-offset-4 hover:opacity-80;
+    @apply text-foreground py-4 font-medium underline underline-offset-4 hover:opacity-80;
   }
 }

@@ -36,6 +36,17 @@ async function text(page: Page) {
   return page.locator("body").innerText();
 }
 
+/** Every control can be hit with a thumb. A checkbox or radio is as big as its label. */
+async function tappable(page: Page, what: string) {
+  const small = await page.$$eval("a, button, select, summary, label:has(input), input:not([type=hidden], label input)", (els) =>
+    els
+      .map((e) => ({ r: e.getBoundingClientRect(), name: e.getAttribute("aria-label") || e.textContent?.trim() || e.getAttribute("name") }))
+      .filter(({ r }) => r.width > 0 && r.height > 0 && (r.width < 43.9 || r.height < 43.9))
+      .map(({ r, name }) => `${name} ${Math.round(r.width)}×${Math.round(r.height)}`),
+  );
+  check(small.length === 0, `${what}: tap targets are at least 44px${small.length ? `: ${small.join(", ")}` : ""}`);
+}
+
 /** Fill the Keycloak login form if it shows (an existing Keycloak session skips it). */
 async function keycloakLogin(page: Page, base: string) {
   await page.waitForURL((u) => u.toString().startsWith(base) || u.toString().startsWith(KC));
@@ -50,6 +61,24 @@ async function keycloakLogin(page: Page, base: string) {
 const browser = await chromium.launch();
 const page = await browser.newPage({ locale: "ko-KR" });
 
+/** The Keycloak page that is open, on a phone and on a desktop. */
+async function loginShots(name: string) {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await tappable(page, name);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} has no horizontal overflow at 390px`);
+  for (const [w, h, tag] of [[390, 844, "m"], [1280, 900, "d"]] as const) {
+    if (!process.env.SHOTS) break;
+    await page.setViewportSize({ width: w, height: h });
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.screenshot({ path: `${process.env.SHOTS}/web-${tag}-${scheme}-${name}.png`, fullPage: true, animations: "disabled" });
+    }
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize(size);
+}
+
 // 1. sign up
 await page.goto(BASE);
 check((await text(page)).includes("회원가입"), "landing page offers sign-up");
@@ -58,6 +87,7 @@ await page.click("a[href='/signup']");
 await page.waitForSelector("#kc-register-form");
 check(await page.locator("link[href*='/css/login.']").count(), "Keycloak serves the baby-log login theme");
 check(!(await page.locator("#lastName").count()), "sign-up asks for one name field");
+await loginShots("signup");
 await page.fill("#email", email);
 await page.fill("#password", password);
 await page.fill("#password-confirm", password);
@@ -340,6 +370,8 @@ await page.click("button:has-text('로그아웃')");
 await page.waitForURL(`${BASE}/`);
 check((await text(page)).includes("로그인"), "logged out");
 await page.goto(`${ADMIN}/tools`);
+await page.waitForSelector("#kc-form-login");
+await loginShots("login");
 await keycloakLogin(page, ADMIN);
 check(page.url() === `${ADMIN}/tools`, "login returns to the admin portal page");
 
@@ -395,11 +427,12 @@ check((await page.locator(`form[action^='/accounts/${kcUser.id}/']`).count()) ==
 }
 
 await page.setViewportSize({ width: 390, height: 844 });
-const pages = [...["/", "/connect", "/app"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
+const pages = [...["/", "/connect", "/privacy", "/app", "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
 for (const path of pages) {
   await page.goto(path);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
+  await tappable(page, path);
   if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app`) {
     const shown = await page.evaluate(() => ({
       tables: [...document.querySelectorAll("[data-slot=table-container]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
@@ -408,6 +441,23 @@ for (const path of pages) {
     check(shown.tables === 0 && shown.lists > 0, `${path} shows lists instead of tables at 390px`);
   }
 }
+
+// between phone and desktop: a table shows only where it fits, a list below that
+for (const path of ["/tools", "/calls", "/calls?outcome=user_error", "/users", "/accounts"]) {
+  await page.goto(`${ADMIN}${path}`);
+  const wide: string[] = [];
+  for (const width of [640, 768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const [over, shown] = await page.evaluate(() => {
+      const tables = [...document.querySelectorAll("[data-slot=table-container]")];
+      const visible = document.querySelectorAll("[data-slot=table-container], [data-slot=stack-list]");
+      return [tables.some((e) => e.scrollWidth > e.clientWidth), [...visible].some((e) => (e as HTMLElement).offsetParent !== null)] as const;
+    });
+    if (over || !shown) wide.push(`${width}px`);
+  }
+  check(wide.length === 0, `${path} never scrolls a table sideways${wide.length ? `: ${wide.join(", ")}` : ""}`);
+}
+await page.setViewportSize({ width: 390, height: 844 });
 
 // dark mode toggle: chosen on the site, remembered in a cookie, rendered by the server
 await page.goto(`${BASE}/connect`);
@@ -422,7 +472,22 @@ check((await page.getAttribute("html", "data-theme")) === "light", "light mode t
 await page.context().clearCookies({ name: "theme" });
 await page.setViewportSize({ width: 1280, height: 720 });
 
-for (const [name, path] of [["landing", `${BASE}/`], ["report", `${BASE}/app`], ["admin", `${ADMIN}/`], ["calls", `${ADMIN}/calls`], ["accounts", `${ADMIN}/accounts`], ["programs", `${ADMIN}/programs`]] as const) {
+const screens = [
+  ["landing", `${BASE}/`],
+  ["connect", `${BASE}/connect`],
+  ["privacy", `${BASE}/privacy`],
+  ["report", `${BASE}/app`],
+  ["family", `${BASE}/app/family`],
+  ["tokens", `${BASE}/app/tokens`],
+  ["offline", `${BASE}/static/app/offline`],
+  ["admin", `${ADMIN}/`],
+  ["tools", `${ADMIN}/tools`],
+  ["calls", `${ADMIN}/calls`],
+  ["users", `${ADMIN}/users`],
+  ["accounts", `${ADMIN}/accounts`],
+  ["programs", `${ADMIN}/programs`],
+] as const;
+for (const [name, path] of screens) {
   if (!process.env.SHOTS) break;
   for (const scheme of ["light", "dark"] as const) {
     // Without motion: a full-page shot would catch the report before its marks have played in.
