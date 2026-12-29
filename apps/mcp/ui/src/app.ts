@@ -19,6 +19,20 @@ export function fitScreen() {
   void app.sendSizeChanged({ height }).catch(() => {});
 }
 
+/** How the host shows the view now, and whether it can be switched between the chat and the whole screen. */
+export function display(): { mode: "inline" | "fullscreen" | "pip"; canSwitch: boolean } {
+  const ctx = app.getHostContext();
+  const modes = ctx?.availableDisplayModes ?? [];
+  return { mode: ctx?.displayMode ?? "inline", canSwitch: modes.includes("inline") && modes.includes("fullscreen") };
+}
+
+/** Asks for the whole screen, or to go back into the chat; the host answers with a context change. */
+export async function switchDisplay() {
+  const { mode, canSwitch } = display();
+  if (!canSwitch) return;
+  await app.requestDisplayMode({ mode: mode === "fullscreen" ? "inline" : "fullscreen" }).catch(() => {});
+}
+
 export function applyContext(ctx: McpUiHostContext) {
   if (ctx.theme) applyDocumentTheme(ctx.theme);
   // Keep clear of notches and home indicators when the host reports them (mobile, fullscreen).
