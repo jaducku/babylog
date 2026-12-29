@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Button } from "@babylog/ui/components/button";
 import { Input } from "@babylog/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@babylog/ui/components/toggle-group";
-import { Field, Segmented, Stepper, TapButton, WeightField } from "./controls";
+import { isMeasure, MEASURES } from "@babylog/core/records";
+import { Field, fieldText, fieldValue, MeasureField, Segmented, Stepper, TapButton } from "./controls";
 import { COLORS, DIAPER, FEED, nowHM, SIDE, TEXTURES } from "./labels";
 import { Collapse, SwapText } from "./motion";
 import type { DiaperKind, FeedKind, FormulaProduct, RecordRow, RecordType, Side, Supplement } from "./types";
@@ -48,11 +49,14 @@ export function RecordForm(props: {
     e ? e.formula_product_id : (known(prev?.formula_product_id) ?? props.products[0]?.id ?? null),
   );
   const [diaperKind, setDiaperKind] = useState<DiaperKind>(e?.diaper_kind ?? "wet");
-  // kilograms as typed ("6.24"); a new weighing starts from the last one
-  const startG = e?.weight_g ?? prev?.weight_g ?? null;
-  const [weight, setWeight] = useState(startG != null ? String(startG / 1000) : "");
-  const weightKg = Number(weight.replace(",", "."));
-  const weightOk = weight.trim() !== "" && Number.isFinite(weightKg) && weightKg >= 0.3 && weightKg <= 30;
+  // A measurement as typed ("6.24"). Growth starts from the last value; a temperature is read afresh.
+  const measure = isMeasure(sheet.mode) ? sheet.mode : null;
+  const before = measure ? (prev?.[MEASURES[measure].column] ?? null) : null;
+  const [measured, setMeasured] = useState(() => {
+    const start = measure && (e ? e[MEASURES[measure].column] : measure === "temperature" ? null : before);
+    return measure && start != null ? fieldText(measure, start) : "";
+  });
+  const value = measure && fieldValue(measure, measured);
   const [color, setColor] = useState<string | null>(e?.stool_color ?? null);
   const [texture, setTexture] = useState<string | null>(e?.stool_texture ?? null);
   const supplementId = e?.supplement_id ?? sheet.supplement?.id ?? null;
@@ -75,9 +79,8 @@ export function RecordForm(props: {
         duration_min: breast ? minutes : clear,
         formula: feedKind === "formula" && formulaId ? formulaId : clear,
       });
-    } else if (sheet.mode === "weight") {
-      if (!weightOk) return;
-      props.onSave({ ...base, weight_kg: Math.round(weightKg * 1000) / 1000 });
+    } else if (measure) {
+      if (value != null) props.onSave({ ...base, [MEASURES[measure].arg]: value / MEASURES[measure].scale });
     } else if (sheet.mode === "supplement") {
       if (dose > 0) props.onSave({ ...base, dose, ...(e ? {} : { action: "log", supplement: supplementId }) });
     } else {
@@ -128,8 +131,8 @@ export function RecordForm(props: {
               </m.div>
             </AnimatePresence>
           </>
-        ) : sheet.mode === "weight" ? (
-          <WeightField value={weight} onChange={setWeight} prevG={e ? null : (prev?.weight_g ?? null)} valid={weightOk} />
+        ) : measure ? (
+          <MeasureField type={measure} value={measured} onChange={setMeasured} prev={before} />
         ) : sheet.mode === "supplement" ? (
           <Stepper value={dose} step={Math.min(1, supplement?.serving ?? 1)} unit={e?.supplement_unit ?? supplement?.unit ?? ""} label="먹인 양" onChange={(v) => setDose(Math.round(v * 100) / 100)} />
         ) : (
@@ -195,7 +198,7 @@ export function RecordForm(props: {
             <SwapText text={confirmDelete ? "정말 삭제" : "삭제"} />
           </TapButton>
         )}
-        <TapButton type="button" size="xl" className="flex-1" onClick={save} disabled={(sheet.mode === "weight" && !weightOk) || (sheet.mode === "supplement" && !(dose > 0))}>
+        <TapButton type="button" size="xl" className="flex-1" onClick={save} disabled={(measure != null && value == null) || (sheet.mode === "supplement" && !(dose > 0))}>
           저장
         </TapButton>
       </div>

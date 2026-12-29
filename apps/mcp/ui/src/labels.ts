@@ -1,4 +1,4 @@
-export { ago, babyAge, gramsDelta, kg, recordDetail, won } from "@babylog/core/format";
+export { ago, babyAge, measureDelta, measureText, recordDetail, won } from "@babylog/core/format";
 export { shiftDate, TYPE_NAME } from "@babylog/core/records";
 
 /** Short names for the choices of a form. */

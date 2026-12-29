@@ -33,6 +33,7 @@ export interface ShellProps {
   footer?: ReactNode;
   /** More of the document head, e.g. an app manifest. */
   head?: ReactNode;
+  viewport?: string;
   /** Build of the site's files, added to their URLs so a new build is not mixed with cached old ones. */
   version?: string;
   children: ReactNode;
@@ -77,13 +78,13 @@ export function container(area: ShellProps["area"]) {
 }
 
 /** The page every app renders into: head, header with the brand, optional sub-navigation and footer. */
-export function Shell({ title, area = "site", home = "/", badge, actions, nav, footer, head, version, children }: ShellProps) {
+export function Shell({ title, area = "site", home = "/", badge, actions, nav, footer, head, viewport = "width=device-width, initial-scale=1", version, children }: ShellProps) {
   const v = version ? `?v=${version}` : "";
   return (
     <html lang="ko">
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="viewport" content={viewport} />
         <meta name="color-scheme" content="light dark" />
         <title>{`${title} · 베이비로그${badge ? ` ${badge}` : ""}`}</title>
         <link rel="icon" href={brandUrl("favicon.ico", "/favicon.ico")} sizes="48x48" />

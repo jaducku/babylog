@@ -1,9 +1,23 @@
 import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
-import { recordDetail } from "./labels";
+import { MEASURE_TYPES } from "@babylog/core/records";
+import { recordDetail, TYPE_NAME } from "./labels";
 import type { Dashboard, RecordRow } from "./types";
 
 /** The connection to the host (Claude): tool calls, theme, and telling Claude what was done here. */
-export const app = new App({ name: "Baby Log", version: "0.3.0" }, {}, { autoResize: true });
+export const app = new App({ name: "Baby Log", version: "0.5.0" }, {}, { autoResize: false });
+
+/**
+ * Asks for a frame that fits the screen, rather than one as tall as the content: the page scrolls inside it
+ * and the tabs stay at its bottom. The chat's own bars take about a quarter of a phone's screen.
+ * A host with a fixed height, or in fullscreen, has already decided.
+ */
+export function fitScreen() {
+  const ctx = app.getHostContext();
+  const size = ctx?.containerDimensions;
+  if ((ctx?.displayMode ?? "inline") !== "inline" || (size && "height" in size)) return;
+  const height = Math.min(Math.max(480, Math.min(720, Math.round(screen.height * 0.75))), size?.maxHeight ?? Infinity);
+  void app.sendSizeChanged({ height }).catch(() => {});
+}
 
 export function applyContext(ctx: McpUiHostContext) {
   if (ctx.theme) applyDocumentTheme(ctx.theme);
@@ -49,8 +63,9 @@ export function syncModelContext(d: Dashboard | null) {
   if (!app.getHostCapabilities()?.updateModelContext || actions.length === 0) return;
   const lines = ["사용자가 베이비로그 기록 화면에서 직접 한 일 (이미 저장됨, 다시 기록하지 말 것):", ...actions.map((a) => `- ${a}`)];
   if (d?.family && d.baby) {
-    const last = (r: RecordRow | null) => (r ? `${r.local_date} ${r.local_time} ${recordDetail(r)}` : "없음");
-    lines.push("", `현재 ${d.baby.name}: 마지막 수유 ${last(d.last.feeding)}, 마지막 기저귀 ${last(d.last.diaper)}, 최근 몸무게 ${last(d.last.weight)}`);
+    const last = (r: RecordRow | null | undefined) => (r ? `${r.local_date} ${r.local_time} ${recordDetail(r)}` : "없음");
+    const measured = MEASURE_TYPES.flatMap((t) => (d.last?.[t] ? [`최근 ${TYPE_NAME[t]} ${last(d.last[t])}`] : []));
+    lines.push("", `현재 ${d.baby.name}: ${[`마지막 수유 ${last(d.last?.feeding)}`, `마지막 기저귀 ${last(d.last?.diaper)}`, ...measured].join(", ")}`);
   }
   app.updateModelContext({ content: [{ type: "text", text: lines.join("\n") }] }).catch(() => {});
 }

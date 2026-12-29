@@ -3,11 +3,18 @@
  * service worker can use it in the browser too. repo.ts reads and writes them.
  */
 
+/** A baby's basic facts, the ones that do not change. What is measured over time are records (MEASURES). */
 export interface Baby {
   id: string;
   name: string;
   birth_date: string | null;
+  sex: Sex | null;
+  birth_weight_g: number | null;
+  birth_height_mm: number | null;
 }
+
+export const SEXES = ["female", "male"] as const;
+export type Sex = (typeof SEXES)[number];
 
 export interface RecordRow {
   id: string;
@@ -29,8 +36,11 @@ export interface RecordRow {
   formula_name: string | null;
   /** What this formula feeding cost (won), from the product's price, can size and mixing ratio when logged. */
   formula_cost_won: number | null;
-  /** Weight in grams (weight records only). */
+  /** Measurements: each kind of record fills its own column (MEASURES). */
   weight_g: number | null;
+  temp_c: number | null;
+  height_mm: number | null;
+  head_mm: number | null;
   /** Supplement records: the product, and how much was given in its unit (방울, 포, ml). */
   supplement_id: string | null;
   supplement_name: string | null;
@@ -39,9 +49,57 @@ export interface RecordRow {
   created_by_name: string | null;
 }
 
-export const RECORD_TYPES = ["feeding", "diaper", "weight", "supplement"] as const;
+export const MEASURE_TYPES = ["weight", "temperature", "height", "head"] as const;
+export type MeasureType = (typeof MEASURE_TYPES)[number];
+export const RECORD_TYPES = ["feeding", "diaper", ...MEASURE_TYPES, "supplement"] as const;
 export type RecordType = (typeof RECORD_TYPES)[number];
-export const TYPE_NAME: Record<RecordType, string> = { feeding: "수유", diaper: "기저귀", weight: "몸무게", supplement: "영양제" };
+export const TYPE_NAME: Record<RecordType, string> = {
+  feeding: "수유", diaper: "기저귀", weight: "몸무게", temperature: "체온", height: "키", head: "머리둘레", supplement: "영양제",
+};
+
+/**
+ * What can be measured. A measurement is a record of its own type with the value in `column`,
+ * stored in the column's unit; people and tools use `unit`, which is `scale` times larger.
+ * `arg` is its name in the MCP tools; `min`/`max` are in `unit` and match the checks in db.ts.
+ */
+export const MEASURES = {
+  weight: { column: "weight_g", arg: "weight_kg", unit: "kg", scale: 1000, min: 0.3, max: 30 },
+  temperature: { column: "temp_c", arg: "temperature_c", unit: "℃", scale: 1, min: 30, max: 43 },
+  height: { column: "height_mm", arg: "height_cm", unit: "cm", scale: 10, min: 20, max: 130 },
+  head: { column: "head_mm", arg: "head_cm", unit: "cm", scale: 10, min: 20, max: 60 },
+} as const satisfies Record<MeasureType, { column: keyof RecordRow; arg: string; unit: string; scale: number; min: number; max: number }>;
+
+export const isMeasure = (type: unknown): type is MeasureType => (MEASURE_TYPES as readonly unknown[]).includes(type);
+
+/** A value as people give it (6.24 kg, 36.8 ℃) in the unit it is stored in. */
+export const toStored = (type: MeasureType, value: number): number =>
+  type === "temperature" ? Math.round(value * 10) / 10 : Math.round(value * MEASURES[type].scale);
+
+/** One measurement: when, and the stored value. */
+export interface Measurement {
+  id: string;
+  at: string;
+  local_date: string;
+  local_time: string;
+  value: number;
+}
+
+/** A baby's measurements by type, oldest first. */
+export type Measurements = Record<MeasureType, Measurement[]>;
+
+export function measurements(records: RecordRow[], last = Infinity): Measurements {
+  const out: Measurements = { weight: [], temperature: [], height: [], head: [] };
+  for (const r of records) {
+    if (!isMeasure(r.type)) continue;
+    const value = r[MEASURES[r.type].column];
+    if (value != null) out[r.type].push({ id: r.id, at: r.at, local_date: r.local_date, local_time: r.local_time, value });
+  }
+  for (const type of MEASURE_TYPES) if (out[type].length > last) out[type] = out[type].slice(-last);
+  return out;
+}
+
+/** From here on a temperature is pointed out on the screens. It is a mark, not a diagnosis. */
+export const HIGH_TEMP_C = 38;
 
 /** "YYYY-MM-DD" moved by whole days. */
 export function shiftDate(date: string, days: number): string {
@@ -61,19 +119,19 @@ export interface DaySummary {
   diapers: number;
   wet: number;
   dirty: number;
-  /** The day's last weighing (grams), if any. */
-  weight_g: number | null;
+  /** What was measured: the day's last value, or the highest for the temperature, and how many times. */
+  measures: Partial<Record<MeasureType, { value: number; times: number }>>;
   /** Supplements given, by name, with how many times. */
   supplements: Record<string, number>;
 }
 
 export const emptySummary = (date: string): DaySummary => ({
-  date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0, weight_g: null, supplements: {},
+  date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0, measures: {}, supplements: {},
 });
 
+/** The totals of each day with records, earliest day first. Records in order, oldest first. */
 export function summarize(records: RecordRow[]): DaySummary[] {
   const byDate = new Map<string, DaySummary>();
-  const weighedAt = new Map<string, number>();
   for (const r of records) {
     let s = byDate.get(r.local_date);
     if (!s) {
@@ -88,12 +146,11 @@ export function summarize(records: RecordRow[]): DaySummary[] {
       }
       if (r.feed_kind === "pumped") s.pumped_ml += r.amount_ml ?? 0;
       if (r.feed_kind === "breast") s.breast_min += r.duration_min ?? 0;
-    } else if (r.type === "weight") {
-      // the day's last weighing, whatever order the records come in
-      const t = new Date(r.at).getTime();
-      if (t >= (weighedAt.get(r.local_date) ?? -Infinity)) {
-        weighedAt.set(r.local_date, t);
-        s.weight_g = r.weight_g;
+    } else if (isMeasure(r.type)) {
+      const value = r[MEASURES[r.type].column];
+      const before = s.measures[r.type];
+      if (value != null) {
+        s.measures[r.type] = { value: before && r.type === "temperature" ? Math.max(before.value, value) : value, times: (before?.times ?? 0) + 1 };
       }
     } else if (r.type === "supplement") {
       const name = r.supplement_name ?? TYPE_NAME.supplement;
@@ -104,7 +161,13 @@ export function summarize(records: RecordRow[]): DaySummary[] {
       if (r.diaper_kind === "dirty" || r.diaper_kind === "both") s.dirty++;
     }
   }
-  return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** The latest record of a type, in records that are oldest first. */
+export function latest(records: RecordRow[], type: RecordType): RecordRow | null {
+  for (let i = records.length - 1; i >= 0; i--) if (records[i]!.type === type) return records[i]!;
+  return null;
 }
 
 /** The usual gap between records of one type (median, minutes), or null when there are too few to say. */
