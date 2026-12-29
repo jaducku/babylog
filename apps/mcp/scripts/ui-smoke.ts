@@ -176,6 +176,10 @@ try {
     if (i % 2 === 0) await mcp.callTool({ name: "log_weight", arguments: { weight_kg: 4.3 - i * 0.03, at: `${day}T10:00` } });
     if (i % 3 === 0) await mcp.callTool({ name: "log_measurement", arguments: { temperature_c: 36.5 + i * 0.1, height_cm: 57 - i * 0.2, at: `${day}T19:00` } });
   }
+  // a day of fever copied from a notebook in one call, and the medicine given
+  await mcp.callTool({ name: "log_measurement", arguments: { entries: [["08:00", 37.1], ["14:00", 37.6], ["18:00", 38.3], ["22:00", 37.5]].map(([t, c]) => ({ at: `${inDays(-1)}T${t}`, temperature_c: c })) } });
+  await mcp.callTool({ name: "manage_supplements", arguments: { action: "add", name: "해열제", kind: "medicine", unit: "ml", serving: 2.5 } });
+  await mcp.callTool({ name: "manage_supplements", arguments: { action: "log", supplement: "해열제", at: `${inDays(-1)}T18:20` } });
 
   // tabs: today's page gives way to the records, and comes back
   await tab(app, "records");
@@ -283,6 +287,7 @@ try {
   await shot(page, "21-baby");
   await into(app, "weight");
   await app.waitForSelector("[data-section=weight] svg[aria-label^='몸무게 변화']");
+  check((await app.textContent("[data-section=weight] [data-stats]"))!.includes("출생 때보다") && (await app.textContent("[data-section=weight] [data-line]"))!.includes("출생"), "the weight line starts at birth and says how much was gained");
   check(true, "a measurement opens its own page with the line");
   await shot(page, "22-weight");
   await app.click("[data-back]");
@@ -294,6 +299,9 @@ try {
   await app.waitForSelector("[data-section=temperature] li:has-text('37.4℃')");
   const listed = await app.$$eval("[data-section=temperature] li", (els) => els.map((e) => e.textContent ?? ""));
   check(listed.at(-1)!.includes("37.4℃") && listed.at(-2)!.includes("38.2℃"), "a new temperature is added at the end of its list");
+  check(await app.locator("[data-section=temperature] [data-high-line]").count(), "the temperature line has 38℃ drawn in");
+  check((await app.locator("[data-section=temperature] [data-dose-mark]").count()) === 1 && (await app.locator("[data-section=temperature] li[data-dose]:has-text('해열제')").count()) === 1, "and the medicine given, on the line and in the list");
+  check((await app.textContent("[data-section=temperature] [data-stats]"))!.includes("최고"), "with the highest of the last days");
   await tappable(app, "temperature");
   await shot(page, "23-temperature");
   await app.click("[data-back]");
@@ -480,11 +488,17 @@ try {
   await tab(sup.app, "today");
   await sup.app.waitForSelector(".supplements button[aria-label*='비타민D'][aria-label*='더 먹임']");
   check(true, "the today tab is today again, whatever day was open");
+  await sup.app.click(".supplements button:has-text('해열제')");
+  await sup.app.waitForSelector(".recorder input[aria-label='먹인 양']");
+  check((await sup.app.inputValue(".recorder input[aria-label='먹인 양']")) === "2.5", "a medicine is never logged by one tap: its dose is asked first");
+  await shot(sup.page, "15-medicine-form");
+  await sup.app.click(".recorder button:has-text('취소')");
   await tappable(sup.app, "today");
   await sup.page.close();
   const supReport = await tool("get_records", { type: "supplement", days: 14 });
   await supReport.app.waitForSelector(".supplement-days:has-text('14일 중 2일')");
   check(await fits(supReport.app), "the supplement trend counts the days");
+  check(await supReport.app.locator(".medicine-days:has-text('해열제')").count(), "and medicines have their own days");
   await supReport.page.close();
   await mcp.close();
 

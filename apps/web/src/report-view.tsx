@@ -6,11 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@baby
 import { cn } from "@babylog/ui/utils";
 import { babyAge } from "@babylog/core/format";
 import { dayNutrition, type Food, type SupplementFood } from "@babylog/core/nutrition";
-import { isMeasure, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
+import { isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayRecords, daysInMonth, emptyDay, isMonth, MonthCalendar } from "@babylog/report/calendar";
 import { DayFigures, dayLabel } from "@babylog/report/day";
-import { MEASURE_ICON, MeasureBody, MeasureTable } from "@babylog/report/measures";
+import { birthOf, MEASURE_ICON, MeasureBody, MeasureTable } from "@babylog/report/measures";
 import { BackRow, isTab, NavRow, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
 import { Ago, NowPanel } from "@babylog/report/now";
 import { ProfileTable } from "@babylog/report/profile";
@@ -330,7 +330,7 @@ function BabyFacts({ q, todayStr, measured, vaccines, to }: ReportProps & { to: 
 
 const SAY = { weight: "몸무게 6.2kg", temperature: "체온 36.8도", height: "키 62.5cm", head: "머리둘레 41cm" } as const;
 
-function MeasureCard({ type, measured, todayStr }: ReportProps & { type: keyof typeof SAY }) {
+function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { type: keyof typeof SAY }) {
   const points = measurements(measured)[type];
   const Icon = MEASURE_ICON[type];
   return (
@@ -342,7 +342,7 @@ function MeasureCard({ type, measured, todayStr }: ReportProps & { type: keyof t
         <CardDescription>Claude에서 “{SAY[type]}”처럼 남깁니다.</CardDescription>
       </CardHeader>
       <CardContent>
-        {points.length > 0 ? <MeasureBody type={type} points={points} todayStr={todayStr} /> : <p className="text-muted-foreground text-[15px]">아직 기록이 없어요.</p>}
+        {points.length > 0 ? <MeasureBody type={type} points={points} todayStr={todayStr} birth={birthOf(type, q.baby)} doses={records.filter(isMedicine)} /> : <p className="text-muted-foreground text-[15px]">아직 기록이 없어요.</p>}
       </CardContent>
     </Card>
   );

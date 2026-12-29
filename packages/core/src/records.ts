@@ -43,11 +43,19 @@ export interface RecordRow {
   head_mm: number | null;
   /** Supplement records: the product, and how much was given in its unit (방울, 포, ml). */
   supplement_id: string | null;
+  /** What the product is: a supplement, or a medicine (same record type, named and counted apart). */
+  supplement_kind: GivenKind | null;
   supplement_name: string | null;
   supplement_unit: string | null;
   dose: number | null;
   created_by_name: string | null;
 }
+
+/** What is given by the dose: a supplement with label values, or a medicine. */
+export const GIVEN_KINDS = ["supplement", "medicine"] as const;
+export type GivenKind = (typeof GIVEN_KINDS)[number];
+export const GIVEN_NAME: Record<GivenKind, string> = { supplement: "영양제", medicine: "약" };
+export const isMedicine = (r: Pick<RecordRow, "type" | "supplement_kind">) => r.type === "supplement" && r.supplement_kind === "medicine";
 
 export const MEASURE_TYPES = ["weight", "temperature", "height", "head"] as const;
 export type MeasureType = (typeof MEASURE_TYPES)[number];
@@ -68,6 +76,9 @@ export const MEASURES = {
   height: { column: "height_mm", arg: "height_cm", unit: "cm", scale: 10, min: 20, max: 130 },
   head: { column: "head_mm", arg: "head_cm", unit: "cm", scale: 10, min: 20, max: 60 },
 } as const satisfies Record<MeasureType, { column: keyof RecordRow; arg: string; unit: string; scale: number; min: number; max: number }>;
+
+/** What a record is called: its type, or "약" for a medicine. */
+export const recordName = (r: Pick<RecordRow, "type" | "supplement_kind">) => (isMedicine(r) ? GIVEN_NAME.medicine : TYPE_NAME[r.type]);
 
 export const isMeasure = (type: unknown): type is MeasureType => (MEASURE_TYPES as readonly unknown[]).includes(type);
 
@@ -123,10 +134,12 @@ export interface DaySummary {
   measures: Partial<Record<MeasureType, { value: number; times: number }>>;
   /** Supplements given, by name, with how many times. */
   supplements: Record<string, number>;
+  /** Medicines given, by name, with how many times. */
+  medicines: Record<string, number>;
 }
 
 export const emptySummary = (date: string): DaySummary => ({
-  date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0, measures: {}, supplements: {},
+  date, feedings: 0, formula_ml: 0, formula_cost: 0, pumped_ml: 0, breast_min: 0, diapers: 0, wet: 0, dirty: 0, measures: {}, supplements: {}, medicines: {},
 });
 
 /** The totals of each day with records, earliest day first. Records in order, oldest first. */
@@ -153,8 +166,9 @@ export function summarize(records: RecordRow[]): DaySummary[] {
         s.measures[r.type] = { value: before && r.type === "temperature" ? Math.max(before.value, value) : value, times: (before?.times ?? 0) + 1 };
       }
     } else if (r.type === "supplement") {
-      const name = r.supplement_name ?? TYPE_NAME.supplement;
-      s.supplements[name] = (s.supplements[name] ?? 0) + 1;
+      const to = isMedicine(r) ? s.medicines : s.supplements;
+      const name = r.supplement_name ?? recordName(r);
+      to[name] = (to[name] ?? 0) + 1;
     } else {
       s.diapers++;
       if (r.diaper_kind === "wet" || r.diaper_kind === "both") s.wet++;
