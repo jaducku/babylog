@@ -1,4 +1,4 @@
-import { isMeasure, MEASURE_TYPES, MEASURES, TYPE_NAME, type DaySummary, type MeasureType, type RecordRow, type RecordType, type Sex } from "./records.js";
+import { isMeasure, MEASURE_TYPES, MEASURES, recordName, TYPE_NAME, type DaySummary, type MeasureType, type RecordRow, type RecordType, type Sex } from "./records.js";
 
 export const FEED: Record<string, string> = { breast: "모유(직수)", formula: "분유", pumped: "유축 모유" };
 export const SIDE: Record<string, string> = { left: "왼쪽", right: "오른쪽", both: "양쪽" };
@@ -23,7 +23,7 @@ export function recordDetail(r: RecordRow): string {
     const value = r[MEASURES[r.type].column];
     parts.push(value != null ? measureText(r.type, value) : TYPE_NAME[r.type]);
   } else if (r.type === "supplement") {
-    parts.push(r.supplement_name ?? "영양제");
+    parts.push(r.supplement_name ?? recordName(r));
     if (r.dose != null) parts.push(`${r.dose}${r.supplement_unit ?? ""}`);
   } else {
     parts.push(DIAPER[r.diaper_kind ?? ""] ?? "기저귀");
@@ -35,7 +35,7 @@ export function recordDetail(r: RecordRow): string {
 
 /** One record as the model reads it, id included so it can edit the record. */
 export function describeRecord(r: RecordRow): string {
-  const detail = r.type === "feeding" ? recordDetail(r) : `${TYPE_NAME[r.type]} ${recordDetail(r)}`;
+  const detail = r.type === "feeding" ? recordDetail(r) : `${recordName(r)} ${recordDetail(r)}`;
   const memo = r.memo ? ` "${r.memo}"` : "";
   return `${r.local_date} ${r.local_time} [${r.baby_name}] ${detail}${memo} (id: ${r.id})`;
 }
@@ -45,7 +45,8 @@ export function describeSummary(s: DaySummary, type?: RecordType): string {
   if (isMeasure(type)) return `${s.date}: ${dayMeasure(s, type) || `${TYPE_NAME[type]} 기록 없음`}`;
   const measures = MEASURE_TYPES.map((t) => dayMeasure(s, t)).filter(Boolean).join(", ");
   const supplements = supplementTimes(s);
-  if (type === "supplement") return `${s.date}: ${supplements || "영양제 기록 없음"}`;
+  const medicines = medicineTimes(s);
+  if (type === "supplement") return `${s.date}: ${[supplements && `영양제 ${supplements}`, medicines && `약 ${medicines}`].filter(Boolean).join(" / ") || "영양제·약 기록 없음"}`;
   const diaper = `기저귀 ${s.diapers}회 (소변 ${s.wet}, 대변 ${s.dirty})`;
   if (type === "diaper") return `${s.date}: ${diaper}`;
   const feed: string[] = [`수유 ${s.feedings}회`];
@@ -53,15 +54,18 @@ export function describeSummary(s: DaySummary, type?: RecordType): string {
   if (s.pumped_ml) feed.push(`유축 ${s.pumped_ml}ml`);
   if (s.breast_min) feed.push(`직수 ${s.breast_min}분`);
   if (type === "feeding") return `${s.date}: ${feed.join(", ")}`;
-  return `${s.date}: ${feed.join(", ")} / ${diaper}${supplements ? ` / 영양제 ${supplements}` : ""}${measures ? ` / ${measures}` : ""}`;
+  return `${s.date}: ${feed.join(", ")} / ${diaper}${supplements ? ` / 영양제 ${supplements}` : ""}${medicines ? ` / 약 ${medicines}` : ""}${measures ? ` / ${measures}` : ""}`;
 }
 
-/** "비타민D, 유산균 2회": the day's supplements, or "" when none. */
-export function supplementTimes(s: DaySummary): string {
-  return Object.entries(s.supplements)
+const times = (given: Record<string, number> | undefined) =>
+  Object.entries(given ?? {})
     .map(([name, n]) => (n > 1 ? `${name} ${n}회` : name))
     .join(", ");
-}
+
+/** "비타민D, 유산균 2회": the day's supplements, or "" when none. */
+export const supplementTimes = (s: DaySummary) => times(s.supplements);
+/** "해열제 2회": the day's medicines, or "" when none. */
+export const medicineTimes = (s: DaySummary) => times(s.medicines);
 
 /** "몸무게 6.24kg", "체온 최고 38.2℃ (3회)": what a day's measurements of a type came to, or "". */
 export function dayMeasure(s: DaySummary, type: MeasureType): string {

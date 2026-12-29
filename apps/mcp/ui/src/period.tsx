@@ -22,7 +22,8 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
   const avg = (f: (d: DaySummary) => number, decimals = 0) => num(days.reduce((a, d) => a + f(d), 0) / v.days, decimals);
   const has = (f: (d: DaySummary) => number) => days.some((d) => f(d) > 0);
   const ml = (d: DaySummary) => d.formula_ml + d.pumped_ml;
-  const names = [...new Set(days.flatMap((d) => Object.keys(d.supplements)))].sort((a, b) => a.localeCompare(b, "ko"));
+  const namesOf = (given: "supplements" | "medicines") => [...new Set(days.flatMap((d) => Object.keys(d[given] ?? {})))].sort((a, b) => a.localeCompare(b, "ko"));
+  const given = ([["supplements", "영양제"], ["medicines", "약"]] as const).map(([key, title]) => ({ key, title, names: namesOf(key) }));
   const shows = (t: RecordsView["type"]) => !v.type || v.type === t;
 
   return (
@@ -59,12 +60,12 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
           )}
         </Block>
       )}
-      {(v.type === "supplement" || (!v.type && names.length > 0)) && (
-        <div className="supplement-days grid gap-2">
-          <h3 className="text-[15px] font-semibold">영양제</h3>
-          {names.length === 0 && <p className="text-muted-foreground text-[13px]">이 기간에 먹인 기록이 없어요.</p>}
+      {v.type === "supplement" && given.every((g) => g.names.length === 0) && <p className="text-muted-foreground text-[13px]">이 기간에 먹인 기록이 없어요.</p>}
+      {given.map(({ key, title, names }) => (shows("supplement") && names.length > 0) && (
+        <div key={key} className={`${key === "supplements" ? "supplement-days" : "medicine-days"} grid gap-2`}>
+          <h3 className="text-[15px] font-semibold">{title}</h3>
           {names.map((name) => {
-            const on = days.filter((d) => d.supplements[name]).length;
+            const on = days.filter((d) => d[key]?.[name]).length;
             return (
               <div key={name} className="grid gap-1">
                 <div className="flex items-baseline justify-between gap-2 text-[15px]">
@@ -75,14 +76,14 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
                 </div>
                 <div className="flex gap-1" aria-hidden="true">
                   {days.map((d) => (
-                    <span key={d.date} className={cn("h-4 min-w-0 flex-1 rounded-none first:rounded-l-lg last:rounded-r-lg", d.supplements[name] ? "bg-chart-3" : "bg-muted")} />
+                    <span key={d.date} className={cn("h-4 min-w-0 flex-1 rounded-none first:rounded-l-lg last:rounded-r-lg", d[key]?.[name] ? "bg-chart-3" : "bg-muted")} />
                   ))}
                 </div>
               </div>
             );
           })}
         </div>
-      )}
+      ))}
     </div>
   );
 }

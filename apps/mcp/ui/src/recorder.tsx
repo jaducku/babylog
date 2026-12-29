@@ -1,4 +1,4 @@
-import { Check, Droplets, Milk, Pill, Ruler } from "lucide-react";
+import { Check, Droplets, Milk, Pill, Ruler, Tablets } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isMeasure, MEASURE_TYPES, type MeasureType } from "@babylog/core/records";
 import { cn } from "@babylog/ui/utils";
@@ -74,8 +74,8 @@ export function Recorder({ data, run, date }: { data: Ready; run: Run; date: str
   };
   const give = (s: Supplement) => {
     const already = given.some((r) => r.supplement_id === s.id);
-    // Another dose, or an earlier day, needs a look at the amount and the time.
-    if (already || !isToday || data.date !== date) open({ mode: "supplement", supplement: s });
+    // Another dose, an earlier day, or a medicine needs a look at the amount and the time.
+    if (already || !isToday || data.date !== date || s.kind === "medicine") open({ mode: "supplement", supplement: s });
     else void save("supplement", { action: "log", supplement: s.id });
   };
 
@@ -102,7 +102,7 @@ export function Recorder({ data, run, date }: { data: Ready; run: Run; date: str
         })}
       </div>
       {data.supplements.length > 0 && (
-        <ul className="supplements grid grid-cols-2 gap-2 pt-2" aria-label="영양제">
+        <ul className="supplements grid grid-cols-2 gap-2 pt-2" aria-label="영양제·약">
           {data.supplements.map((s) => {
             const times = given.filter((r) => r.supplement_id === s.id); // oldest first
             const count = times.length;
@@ -117,7 +117,7 @@ export function Recorder({ data, run, date }: { data: Ready; run: Run; date: str
                   aria-label={`${s.name} ${s.serving}${s.unit} ${count ? `더 먹임 (${when})` : "먹임"}`}
                   onClick={() => give(s)}
                 >
-                  {count ? <Check /> : <Pill className="text-muted-foreground" />}
+                  {count ? <Check /> : s.kind === "medicine" ? <Tablets className="text-muted-foreground" /> : <Pill className="text-muted-foreground" />}
                   <span className="min-w-0 flex-1 truncate text-left">{s.name}</span>
                   <span className="text-muted-foreground shrink-0 text-[13px] font-normal tabular-nums">
                     {count ? `${when}${times.length > 1 ? ` 외 ${times.length - 1}` : ""}` : "먹임"}

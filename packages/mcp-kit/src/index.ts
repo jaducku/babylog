@@ -165,6 +165,14 @@ export function ok(text: string, structuredContent?: Record<string, unknown>): C
 }
 
 /**
+ * The result of a tool that has no screen. Some programs hand the model only structuredContent when
+ * there is one, so what is said (a change since last time, a likely double, what to do next) is in it too.
+ */
+export function say(text: string, data: Record<string, unknown> = {}): CallToolResult {
+  return ok(text, { text, ...data });
+}
+
+/**
  * Wrap tool handlers: domain errors (UserError) become tool errors the model can read,
  * anything else a generic message, and each outcome is audited (code only, never the message).
  */

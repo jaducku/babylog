@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type postgres from "postgres";
 import { sql } from "./db.js";
 import type { User } from "./auth.js";
 import { MEASURE_TYPES, MEASURES, RECORD_TYPES, TYPE_NAME, type Baby, type MeasureType, type RecordRow, type RecordType, type Sex } from "./records.js";
@@ -297,7 +298,7 @@ function recordSelect(tz: string) {
       r.diaper_kind, r.stool_color, r.stool_texture, r.memo,
       r.formula_product_id, fp.name as formula_name, r.formula_cost_won,
       r.weight_g, r.temp_c::float8 as temp_c, r.height_mm, r.head_mm,
-      r.supplement_id, sp.name as supplement_name, sp.unit as supplement_unit, r.dose::float8 as dose,
+      r.supplement_id, sp.kind as supplement_kind, sp.name as supplement_name, sp.unit as supplement_unit, r.dose::float8 as dose,
       u.name as created_by_name
     from records r
     join babies b on b.id = r.baby_id
@@ -313,21 +314,67 @@ export async function getRecord(ctx: FamilyContext, id: string): Promise<RecordR
   return row;
 }
 
-export async function addRecord(
-  ctx: FamilyContext,
-  user: User,
-  baby: Baby,
-  input:
-    | ({ type: "feeding" } & FeedingInput)
-    | ({ type: "diaper" } & DiaperInput)
-    | ({ type: MeasureType } & MeasureInput)
-    | ({ type: "supplement" } & SupplementGiven),
-  at?: string,
-  memo?: string,
-): Promise<RecordRow> {
-  const t = await resolveTime(at, ctx.timezone);
-  const f = input.type === "feeding" ? input : null;
-  const d = input.type === "diaper" ? input : null;
+export type RecordInput =
+  | ({ type: "feeding" } & FeedingInput)
+  | ({ type: "diaper" } & DiaperInput)
+  | ({ type: MeasureType } & MeasureInput)
+  | ({ type: "supplement" } & SupplementGiven);
+
+/** A record to write: what, when (now when left out) and a note. */
+export interface NewRecord {
+  input: RecordInput;
+  at?: string;
+  memo?: string;
+}
+
+export async function addRecord(ctx: FamilyContext, user: User, baby: Baby, input: RecordInput, at?: string, memo?: string): Promise<RecordRow> {
+  return (await addRecords(ctx, user, baby, [{ input, at, memo }])).records[0]!;
+}
+
+/**
+ * Writes several records at once (a day copied from a notebook): all of them, or none when one is wrong.
+ * `repeats` are records the baby already had of the same kind (the same way of feeding, the same product)
+ * in the same minute, which are likely doubles.
+ */
+export async function addRecords(ctx: FamilyContext, user: User, baby: Baby, items: NewRecord[]): Promise<{ records: RecordRow[]; repeats: RecordRow[] }> {
+  const times: Date[] = [];
+  for (const [i, item] of items.entries()) {
+    try {
+      times.push(await resolveTime(item.at, ctx.timezone));
+    } catch (err) {
+      if (err instanceof UserError && items.length > 1) throw new UserError(err.code, `${i + 1}번째 항목: ${err.message}`);
+      throw err;
+    }
+  }
+  const minute = (t: Date | string) => Math.floor(new Date(t).getTime() / 60_000);
+  const span = times.map((t) => t.getTime());
+  const near = await sql<RecordRow[]>`
+    ${recordSelect(ctx.timezone)}
+    where r.family_id = ${ctx.familyId} and r.baby_id = ${baby.id}
+      and r.at >= ${new Date(Math.min(...span) - 60_000)} and r.at <= ${new Date(Math.max(...span) + 60_000)}
+    order by r.at, r.created_at`;
+  const repeats = near.filter((r) =>
+    items.some(
+      ({ input }, i) =>
+        input.type === r.type &&
+        minute(times[i]!) === minute(r.at) &&
+        (input.type !== "supplement" || input.supplement_id === r.supplement_id) &&
+        // breast and then a bottle in the same minute are two feedings, not one written twice
+        (input.type !== "feeding" || input.feed_kind === r.feed_kind),
+    ),
+  );
+  const ids = await sql.begin(async (tx) => {
+    const out: string[] = [];
+    for (const [i, item] of items.entries()) out.push(await insertRecord(tx, ctx, user, baby, item, times[i]!));
+    return out;
+  });
+  const rows = await sql<RecordRow[]>`${recordSelect(ctx.timezone)} where r.family_id = ${ctx.familyId} and r.id in ${sql(ids)}`;
+  return { records: ids.map((id) => rows.find((r) => r.id === id)!), repeats };
+}
+
+async function insertRecord(tx: postgres.TransactionSql, ctx: FamilyContext, user: User, baby: Baby, { input, memo }: NewRecord, t: Date): Promise<string> {
+  const f = input.type === "feeding" ? { ...input } : null;
+  const d = input.type === "diaper" ? { ...input } : null;
   const measured = (type: MeasureType) => (input.type === type ? input.value : null);
   const s = input.type === "supplement" ? input : null;
   if (f && f.feed_kind !== "breast" && f.side) f.side = undefined;
@@ -336,7 +383,7 @@ export async function addRecord(
     d.stool_color = undefined;
     d.stool_texture = undefined;
   }
-  const [row] = await sql<{ id: string }[]>`
+  const [row] = await tx<{ id: string }[]>`
     insert into records (family_id, baby_id, type, at, feed_kind, side, amount_ml, duration_min, formula_product_id,
                          diaper_kind, stool_color, stool_texture, weight_g, temp_c, height_mm, head_mm, supplement_id, dose, memo, created_by)
     values (${ctx.familyId}, ${baby.id}, ${input.type}, ${t},
@@ -346,8 +393,8 @@ export async function addRecord(
             ${measured("weight")}, ${measured("temperature")}, ${measured("height")}, ${measured("head")},
             ${s?.supplement_id ?? null}, ${s?.dose ?? null}, ${memo?.trim() || null}, ${user.id})
     returning id`;
-  await priceRecord(row!.id);
-  return getRecord(ctx, row!.id);
+  await tx`update records r set formula_cost_won = ${FORMULA_COST} where r.id = ${row!.id}`;
+  return row!.id;
 }
 
 /**
@@ -481,6 +528,15 @@ export async function listMeasurements(ctx: FamilyContext, babyId: string, limit
         from records where baby_id = ${babyId} and type in ${sql(MEASURE_TYPES)}
       ) x where n <= ${limit})
     order by r.at, r.created_at`;
+}
+
+/** The last medicine the baby was given, or null. */
+export async function lastMedicine(ctx: FamilyContext, babyId: string): Promise<RecordRow | null> {
+  const [row] = await sql<RecordRow[]>`
+    ${recordSelect(ctx.timezone)}
+    where r.family_id = ${ctx.familyId} and r.baby_id = ${babyId} and r.type = 'supplement' and sp.kind = 'medicine'
+    order by r.at desc, r.created_at desc limit 1`;
+  return row ?? null;
 }
 
 /** The measurement of the same type before this one (to say how it changed), or null. */

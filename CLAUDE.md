@@ -61,7 +61,9 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 - 기록 목록은 어디서나 이른 시각부터 보인다. `listRecords()`·`Snapshot`의 기록도 이 순서다.
 - 아기 정보는 둘로 나눈다. 바뀌지 않는 기본정보(이름·생일·성별·출생 몸무게와 키)는 `babies`, 잰 값(몸무게·체온·키·머리둘레)은 종류별 `records`다.
   재는 종류는 `packages/core/src/records.ts`의 `MEASURES` 한 곳에서 정한다(칸·단위·범위·도구 인자). 체온 38℃ 이상 표시는 눈에 띄게 하는 것일 뿐이며, 진단이나 해열제 안내를 붙이지 않는다.
+- 약(해열제·처방약)은 영양제와 같은 표·같은 기록 종류에 `kind='medicine'`으로 둔다. 먹인 사실(이름·양·시각)만 기록하고, 약의 종류·용량·간격을 권하는 문구를 도구·화면에 넣지 않는다. 영양 계산에도 넣지 않는다.
 - 도구는 적게 유지한다. 새 기능은 기존 도구의 인자/액션으로 먼저 넣을 수 있는지 본다.
+  화면이 없는 도구의 결과는 `say()`(`packages/mcp-kit`)로 돌려준다(안내 문장이 `structuredContent.text`에도 들어간다). 기록을 더하는 도구는 `entries`로 여러 건을 받고 `repo.addRecords()`로 한 번에 쓴다.
 - 인증은 Keycloak(렐름 `baby-log`)이 맡고, MCP 서버는 JWT의 `iss`와 `aud`(= `PUBLIC_URL/mcp`)만 검증한다.
   예외는 사용자가 웹에서 만든 개인 액세스 토큰(`blp_…`, `packages/core/src/tokens.ts`)이다. 서비스 MCP(`apps/mcp`)만 받고 어드민 MCP는 받지 않는다. 해시만 저장하고, 쓸 때 계정이 정지되지 않았는지 Keycloak에 확인한다. 토큰을 로그에 남기지 않는다.
 - Keycloak 렐름 변경은 `apps/keycloak/src/sync.ts`에 넣는다(매 시작 시 적용). 예외는 스스로 등록할 수 있는 MCP 프로그램의 주소 목록으로, 어드민 포탈 `/programs`에서 바꾼다.

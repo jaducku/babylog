@@ -23,7 +23,7 @@ import {
   getFamilyContext,
   listMembers,
   today,
-  TYPE_NAME,
+  recordName,
   type FamilyContext,
 } from "@babylog/core/repo";
 import { listVaccinations } from "@babylog/core/vaccines";
@@ -223,7 +223,7 @@ portal.get("/privacy", (req, res) => {
       <h2>모으는 정보</h2>
       <ul>
         <li>계정: 이메일, 이름(선택), 비밀번호(인증 서버에 해시로 저장)</li>
-        <li>기록: 아기 기본정보(이름, 생일, 성별, 출생 몸무게·키), 수유·기저귀·영양제·예방접종 기록과 메모, 측정값(몸무게, 체온, 키, 머리둘레), 가족 구성원</li>
+        <li>기록: 아기 기본정보(이름, 생일, 성별, 출생 몸무게·키), 수유·기저귀·영양제·약·예방접종 기록과 메모, 측정값(몸무게, 체온, 키, 머리둘레), 가족 구성원</li>
         <li>액세스 토큰(만든 경우): 이름, 만료일, 마지막 사용 시각. 토큰은 해시로만 저장하고, 폐기하면 바로 삭제합니다.</li>
         <li>내 기기에 저장: 웹 리포트를 열면 마지막으로 불러온 기록이 그 기기의 브라우저(앱)에 저장되고, 로그아웃하면 지워집니다.</li>
         <li>이용 기록: 도구 호출 시각, 도구 이름, 성공·실패 여부와 오류 코드, 처리 시간, 클라이언트 종류. 요청 내용과 결과는 남기지 않습니다.</li>
@@ -346,13 +346,13 @@ portal.get("/app/export.csv", async (req, res) => {
   if (!ctx) return void res.redirect("/app");
   const baby = ctx.babies.find((b) => b.id === req.query.baby) ?? ctx.babies[0];
   const rows = baby ? await exportRecords(ctx, baby.id) : [];
-  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "분유 비용(원)", "기저귀", "변 색", "변 상태", "몸무게(kg)", "체온(℃)", "키(cm)", "머리둘레(cm)", "영양제", "영양제 양", "메모", "기록한 사람"];
+  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "분유 비용(원)", "기저귀", "변 색", "변 상태", "몸무게(kg)", "체온(℃)", "키(cm)", "머리둘레(cm)", "영양제·약", "먹인 양", "메모", "기록한 사람"];
   const lines = rows.map((r) =>
     [
       r.local_date,
       r.local_time,
       r.baby_name,
-      TYPE_NAME[r.type],
+      recordName(r),
       r.feed_kind ? FEED[r.feed_kind] : "",
       r.formula_name ?? "",
       r.side ? SIDE[r.side] : "",
