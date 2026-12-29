@@ -1,18 +1,25 @@
 import type { DayNutrition } from "@babylog/core/nutrition";
-import type { Baby, DaySummary, RecordRow, RecordType } from "@babylog/core/records";
+import type { Baby, DaySummary, Measurements, MeasureType, RecordRow, RecordType } from "@babylog/core/records";
 import type { PlanItem, VaccinationRow, VaccinePlan } from "@babylog/core/vaccine-plan";
-import type { Weighing } from "@babylog/report/growth";
+import type { PageId } from "@babylog/report/nav";
 
-export type { Baby, DayNutrition, DaySummary, PlanItem, RecordRow, RecordType, VaccinationRow };
+export type { Baby, DayNutrition, DaySummary, MeasureType, PageId, PlanItem, RecordRow, RecordType, VaccinationRow };
 export type FeedKind = NonNullable<RecordRow["feed_kind"]>;
 export type Side = NonNullable<RecordRow["side"]>;
 export type DiaperKind = NonNullable<RecordRow["diaper_kind"]>;
 
 /** Last record of each type. */
-export interface LastRecords {
-  feeding: RecordRow | null;
-  diaper: RecordRow | null;
-  weight: RecordRow | null;
+export type LastRecords = Record<Exclude<RecordType, "supplement">, RecordRow | null>;
+
+/** Run a change, then load the screen again (for a baby and day). False when it failed; the error is shown above. */
+export type Run = (fn: () => Promise<unknown>, after?: { baby?: string; date?: string }) => Promise<boolean>;
+
+/** What every page gets: the data, and ways to change it, to look at another baby or day, and to open a page. */
+export interface PageProps {
+  data: Ready;
+  run: Run;
+  load: (o: { baby?: string; date?: string }) => void;
+  open: (page: PageId) => void;
 }
 
 export interface Member { name: string | null; email: string | null; role: string }
@@ -27,7 +34,8 @@ export type Dashboard =
       baby: Baby | null;
       today: string;
       date: string;
-      last: LastRecords;
+      /** Null when there is no baby yet. */
+      last: LastRecords | null;
       today_summary: DaySummary;
       /** Minutes usually between two feedings / diapers. */
       usual: { feeding: number | null; diaper: number | null };
@@ -38,8 +46,7 @@ export type Dashboard =
       records: RecordRow[];
       nutrition: DayNutrition | null;
       average_kcal: number | null;
-      /** Weighings, oldest first. */
-      weights: Weighing[];
+      measures: Measurements;
       formula: { products: FormulaProduct[]; alerts: FormulaAlert[] };
       supplements: Supplement[];
       /** National doses to see to now (past their window or in it). */

@@ -1,19 +1,23 @@
-import { AlertCircle, ChevronLeft, Milk, Syringe, TrendingUp, Weight } from "lucide-react";
+import { AlertCircle, ExternalLink, Milk, Syringe, TrendingUp, Users } from "lucide-react";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { isMeasure } from "@babylog/core/records";
+import { BackRow, isTab, NavRow, PAGES, TabBar, tabLabel, tabOf, type PageId, type Tab } from "@babylog/report/nav";
 import { Alert, AlertDescription } from "@babylog/ui/components/alert";
 import { Button } from "@babylog/ui/components/button";
+import { Card } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
 import { app, applyContext, call, syncModelContext } from "./app";
-import { Setup } from "./family";
+import { BabyPage, MeasurePage } from "./baby";
+import { FamilySection, Setup } from "./family";
 import { FormulaSection } from "./formula";
-import { DayCard, type Focus, Home, type Run, Waiting, WeightContent } from "./home";
 import { TYPE_NAME } from "./labels";
 import { BusyBar, EASE_OUT, SOFT, SPRING } from "./motion";
 import { PeriodSection } from "./period";
-import { Section } from "./section";
-import type { CatalogItem, Dashboard, FormulaView, RecordsView, VaccinesView } from "./types";
+import { RecordsPage } from "./records";
+import { TodayPage, Waiting } from "./today";
+import type { CatalogItem, Dashboard, FormulaView, PageProps, Ready, RecordsView, Run, VaccinesView } from "./types";
 import { VaccinesSection } from "./vaccines";
 import "./index.css";
 
@@ -30,12 +34,14 @@ app.ontoolresult = (result) => {
 app.onhostcontextchanged = applyContext;
 
 /**
- * One screen (home.tsx). The only other state is a subject standing alone (`focus`), when a tool
- * call was about that subject or a notice was tapped; from there one button leads to the whole screen.
+ * Four tabs (today, records, baby, more), and a page of its own for each subject inside them.
+ * A tool call opens the page it is about; the dashboard is read beside it, so the tabs work from there.
  */
 function Root() {
   const [data, setData] = useState<Dashboard | null>(null);
-  const [focus, setFocus] = useState<Focus | null>(null);
+  const [page, setPage] = useState<PageId>("today");
+  /** The tab a page was opened from: where back leads. */
+  const [tab, setTab] = useState<Tab>("today");
   const [formula, setFormula] = useState<FormulaView | null>(null);
   const [vaccines, setVaccines] = useState<VaccinesView | null>(null);
   const [period, setPeriod] = useState<RecordsView | null>(null);
@@ -45,7 +51,7 @@ function Root() {
 
   async function load(at: { baby?: string; date?: string } = {}) {
     const baby = at.baby ?? ready?.baby?.id;
-    const date = at.date ?? ready?.date;
+    const date = at.date ?? (ready?.date !== ready?.today ? ready?.date : undefined); // no date: today, also past midnight
     const d = (await call("get_dashboard", { ...(baby ? { baby } : {}), ...(date ? { date } : {}) })) as unknown as Dashboard;
     setData(d);
     return d;
@@ -66,30 +72,57 @@ function Root() {
     }
   }
 
+  /** The direction the next page slides in from. */
+  const dir = useRef(1);
+  function turn(next: PageId, from: Tab = tabOf(next)) {
+    dir.current = PAGES.indexOf(next) < PAGES.indexOf(page) ? -1 : 1;
+    setPage(next);
+    setTab(from);
+    window.scrollTo(0, 0);
+  }
+
+  /** Opens a page; what is not in the dashboard is read as it opens. */
+  function open(next: PageId) {
+    if (next === page) return;
+    setError(null);
+    turn(next, isTab(next) ? next : tab);
+    const baby = ready?.baby?.id;
+    if (next === "trend") {
+      setPeriod(null);
+      void during(() => fetchPeriod(7, null, baby));
+    }
+    if (next === "vaccines") {
+      if (vaccines?.baby.id !== baby) setVaccines(null);
+      void during(() => loadVaccines(baby));
+    }
+    if (next === "today" && ready && ready.date !== ready.today) void during(() => load({ date: ready.today }));
+  }
+
   const show = (o: Opening) => {
     setError(null);
     if ("now" in o) {
-      setData(o as Dashboard);
-      return setFocus(null);
+      const d = o as Dashboard;
+      setData(d);
+      return turn(d.family && d.date !== d.today ? "records" : "today");
     }
+    setData(null); // older than what was just opened
     if (o.view === "formula") {
       setFormula(o as FormulaView);
-      setData(null); // what it holds of the formula is older
-      return setFocus("formula");
+      turn("formula");
+      return void during(() => load());
     }
     if (o.view === "vaccines") {
-      setVaccines(o as VaccinesView);
-      return setFocus("vaccines");
+      const v = o as VaccinesView;
+      setVaccines(v);
+      turn("vaccines");
+      return void during(() => load({ baby: v.baby.id }));
     }
+    // One day, or one kind of measurement: the page where it can also be corrected. Else the trends.
     const v = o as RecordsView;
-    if (v.days > 1 && v.type !== "weight") {
-      setPeriod(v);
-      return setFocus("period");
-    }
-    // One day, or the weighings: the same cards as on the screen, which can also be corrected.
-    setData(null);
-    setFocus(v.type === "weight" ? "weight" : "day");
-    void during(() => load({ baby: v.baby?.id, date: v.type === "weight" ? undefined : v.from }));
+    const measure = isMeasure(v.type) ? v.type : null;
+    if (!measure && v.days > 1) setPeriod(v);
+    turn(measure ?? (v.days > 1 ? "trend" : "records"));
+    void during(() => load({ baby: v.baby?.id, date: measure || v.days > 1 ? undefined : v.from }));
   };
   useEffect(() => {
     push = show;
@@ -115,8 +148,7 @@ function Root() {
   const run: Run = (fn, after) =>
     change(fn, async () => {
       const d = await load(after);
-      // What was unfolded shows the change too.
-      if (d.family) await Promise.all([vaccines && loadVaccines(d.baby?.id), period && focus !== "period" && fetchPeriod(period.days, d.baby?.id)]);
+      if (d.family && page === "vaccines") await loadVaccines(d.baby?.id);
       return d;
     });
 
@@ -136,11 +168,9 @@ function Root() {
       async () => (ready ? load() : null),
     );
 
-  async function fetchPeriod(days: number, baby?: string) {
-    const type = focus === "period" ? period?.type : null;
+  async function fetchPeriod(days: number, type: RecordsView["type"], baby?: string) {
     setPeriod((await call("get_records", { days, ...(type ? { type } : {}), ...(baby ? { baby } : {}) })) as unknown as RecordsView);
   }
-  const loadPeriod = (days: number) => void during(() => fetchPeriod(days, focus === "period" ? period?.baby?.id : ready?.baby?.id));
 
   /** Search the formula catalog without leaving the screen (errors just mean no results). */
   async function search(query: string): Promise<CatalogItem[]> {
@@ -151,103 +181,133 @@ function Root() {
     }
   }
 
-  /** From a subject alone to the whole screen. Records may have been added in the chat meanwhile. */
-  function showAll() {
-    const baby = focus === "vaccines" ? vaccines?.baby.id : focus === "period" ? period?.baby?.id : undefined;
-    if (focus === "period") setPeriod(null); // may be of one type only
-    setFocus(null);
-    void during(() => load({ baby }));
-  }
-
   // The dashboard is loaded after every change, so its formula is the newest when there is one.
-  const formulaView: FormulaView | null = ready ? { view: "formula", message: null, today: ready.today, ...ready.formula, catalog: focus === "formula" ? formula?.catalog : undefined } : formula;
-  const babyName = focus === "vaccines" ? vaccines?.baby.name : focus === "period" ? period?.baby?.name : ready?.baby?.name;
-  const home = !focus && ready;
-  const screen = focus ?? (ready ? "home" : data ? "setup" : "loading");
+  const formulaView: FormulaView | null = ready ? { view: "formula", message: null, today: ready.today, ...ready.formula, catalog: page === "formula" ? formula?.catalog : undefined } : formula;
+  const babyName = page === "vaccines" ? vaccines?.baby.name : page === "trend" ? period?.baby?.name : ready?.baby?.name;
+  // The tabs come with a baby to show; before that there is only the family to set up.
+  const props: PageProps | null = ready?.baby ? { data: ready, run, load: (o) => void during(() => load(o)), open } : null;
+  const setup = data != null && !props;
 
   return (
     <LazyMotion features={domMax} strict>
       <MotionConfig reducedMotion="user" transition={SPRING}>
         <BusyBar busy={busy} />
-        <main
-          aria-busy={busy}
-          className={cn(
-            "mx-auto flex max-w-[480px] flex-col gap-6 px-[calc(1rem+var(--safe-left,0px))] pt-[calc(1rem+var(--safe-top,0px))] pb-[calc(1rem+var(--safe-bottom,0px))]",
-            busy && "pointer-events-none",
+        <div className="mx-auto max-w-[480px] overflow-x-clip pt-[calc(var(--safe-top,0px))] pr-[calc(var(--safe-right,0px))] pb-[calc(var(--safe-bottom,0px))] pl-[calc(var(--safe-left,0px))]">
+          {!setup && (
+            <div className="sticky top-0 z-10 px-4 pt-4">
+              <Card className="py-0">
+                <TabBar active={tab} to={(t) => () => open(t)} />
+              </Card>
+            </div>
           )}
-        >
-          {error && (
-            <Alert variant="destructive" onClick={() => setError(null)}>
-              <AlertCircle />
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <AnimatePresence mode="wait">
-            <m.div key={screen} variants={SCREEN} initial="enter" animate="center" exit="exit" className="flex flex-col gap-6">
-              {focus && (
-                <header className="flex min-h-11 items-center justify-between gap-2">
-                  <Button variant="ghost" className="-ml-3 h-11 gap-1 px-3" onClick={showAll}>
-                    <ChevronLeft className="size-5" />
-                    전체 기록 보기
-                  </Button>
-                  {focus !== "formula" && <span className="text-muted-foreground truncate text-[13px]">{babyName}</span>}
-                </header>
-              )}
-              {focus === "formula" && formulaView && (
-                <Section alone id="formula" icon={<Milk className="text-chart-1" />} title="분유">
-                  <FormulaSection v={formulaView} act={formulaAct} search={search} />
-                </Section>
-              )}
-              {focus === "vaccines" && (
-                <Section alone id="vaccines" icon={<Syringe />} title="예방접종">
-                  {vaccines ? <VaccinesSection v={vaccines} act={vaccineAct} run={run} /> : <Waiting />}
-                </Section>
-              )}
-              {focus === "period" && period && (
-                <Section alone id="period" icon={<TrendingUp />} title={period.type ? `${TYPE_NAME[period.type]} 추이` : "추이"}>
-                  <PeriodSection v={period} onDays={loadPeriod} />
-                </Section>
-              )}
-              {focus === "weight" && (
-                <Section alone id="weight" icon={<Weight className="text-chart-3" />} title="몸무게">
-                  {ready ? <WeightContent data={ready} /> : <Waiting />}
-                </Section>
-              )}
-              {focus === "day" && (ready ? <DayCard data={ready} run={run} /> : <Loading />)}
-              {home && (
-                <Home
-                  data={home}
-                  run={run}
-                  go={(o) => void during(() => load(o))}
-                  setFocus={(f) => {
-                    setFocus(f);
-                    if (f === "vaccines") void during(() => loadVaccines(home.baby?.id));
-                  }}
-                  formula={formulaView!}
-                  formulaAct={formulaAct}
-                  search={search}
-                  vaccines={vaccines?.baby.id === home.baby?.id ? vaccines : null}
-                  loadVaccines={() => void during(() => loadVaccines(home.baby?.id))}
-                  vaccineAct={vaccineAct}
-                  period={period?.baby?.id === home.baby?.id ? period : null}
-                  loadPeriod={loadPeriod}
-                />
-              )}
-              {!focus && !data && <Loading />}
-              {!focus && data && !data.family && <Setup name={data.me.name} run={run} />}
-            </m.div>
-          </AnimatePresence>
-        </main>
+          <main aria-busy={busy} className={cn("flex flex-col gap-4 p-4", busy && "pointer-events-none")}>
+            {error && (
+              <Alert variant="destructive" onClick={() => setError(null)}>
+                <AlertCircle />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <AnimatePresence mode="wait" initial={false} custom={dir.current}>
+              <m.div
+                key={setup ? "setup" : page}
+                data-page={setup ? "setup" : page}
+                custom={dir.current}
+                variants={PAGE}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                className={cn("flex flex-col", isTab(page) ? "gap-6" : "gap-4")}
+              >
+                {!setup && !isTab(page) && (
+                  <BackRow label={tabLabel(tab)} go={() => open(tab)}>
+                    {page !== "formula" && page !== "family" && babyName}
+                  </BackRow>
+                )}
+                {setup ? (
+                  data.family ? (
+                    <Card className="gap-4 px-4 py-4">
+                      <FamilySection data={data} run={run} />
+                    </Card>
+                  ) : (
+                    <Setup name={data.me.name} run={run} />
+                  )
+                ) : page === "formula" && formulaView ? (
+                  <Subject id="formula" icon={<Milk className="text-chart-1" />} title="분유">
+                    <FormulaSection v={formulaView} act={formulaAct} search={search} />
+                  </Subject>
+                ) : page === "vaccines" ? (
+                  <Subject id="vaccines" icon={<Syringe />} title="예방접종">
+                    {vaccines ? <VaccinesSection v={vaccines} act={vaccineAct} run={run} /> : <Waiting />}
+                  </Subject>
+                ) : page === "trend" ? (
+                  <Subject id="period" icon={<TrendingUp />} title={period?.type ? `${TYPE_NAME[period.type]} 추이` : "최근 추이"}>
+                    {period ? <PeriodSection v={period} onDays={(days) => void during(() => fetchPeriod(days, period.type, period.baby?.id))} /> : <Waiting />}
+                  </Subject>
+                ) : !props ? (
+                  <Loading />
+                ) : page === "family" ? (
+                  <Subject id="family" icon={<Users />} title="가족">
+                    <FamilySection data={props.data} run={run} />
+                  </Subject>
+                ) : page === "today" ? (
+                  <TodayPage {...props} />
+                ) : page === "records" ? (
+                  <RecordsPage {...props} />
+                ) : page === "baby" ? (
+                  <BabyPage {...props} />
+                ) : isMeasure(page) ? (
+                  <MeasurePage key={props.data.baby!.id} data={props.data} run={run} type={page} />
+                ) : (
+                  <MorePage data={props.data} open={open} />
+                )}
+              </m.div>
+            </AnimatePresence>
+          </main>
+        </div>
       </MotionConfig>
     </LazyMotion>
   );
 }
 
-const SCREEN = {
-  enter: { opacity: 0, y: 12 },
-  center: { opacity: 1, y: 0, transition: { y: SOFT, opacity: { duration: 0.2 } } },
-  exit: { opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } },
+/** A later page comes in from the right, an earlier one from the left. */
+const PAGE = {
+  enter: (dir: number) => ({ opacity: 0, x: dir * 48 }),
+  center: { opacity: 1, x: 0, transition: { x: SOFT, opacity: { duration: 0.18 } } },
+  exit: (dir: number) => ({ opacity: 0, x: dir * -24, transition: { duration: 0.1, ease: EASE_OUT } }),
 };
+
+/** A page about one subject: a card with its title. */
+function Subject({ id, icon, title, children }: { id: string; icon: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <Card data-section={id} className="gap-4 px-4 py-4">
+      <h2 className="flex items-center gap-2 font-semibold [&_svg]:size-4">
+        {icon}
+        {title}
+      </h2>
+      {children}
+    </Card>
+  );
+}
+
+/** What is set up once in a while: formula products, the family, and the report on the web. */
+function MorePage({ data, open }: { data: Ready; open: (page: PageId) => void }) {
+  const { products } = data.formula;
+  const formula = products.length > 1 ? `제품 ${products.length}개` : products[0] ? `새 통 ${products[0].stock}개` : "제품을 등록하세요";
+  return (
+    <>
+      <Card className="gap-0 divide-y overflow-hidden py-0">
+        <NavRow page="formula" icon={<Milk className="text-chart-1" />} title="분유" summary={formula} go={() => open("formula")} />
+        <NavRow page="family" icon={<Users />} title="가족" summary={`${data.family.members.length}명`} go={() => open("family")} />
+      </Card>
+      {data.web_url && app.getHostCapabilities()?.openLinks && (
+        <Button variant="ghost" className="text-muted-foreground h-11" onClick={() => void app.openLink({ url: `${data.web_url}/app` }).catch(() => {})}>
+          웹 리포트 열기
+          <ExternalLink />
+        </Button>
+      )}
+    </>
+  );
+}
 
 function Loading() {
   return (

@@ -1,5 +1,5 @@
 import type { Food, SupplementFood } from "@babylog/core/nutrition";
-import type { Baby, RecordRow } from "@babylog/core/records";
+import { isMeasure, latest, type Baby, type RecordRow } from "@babylog/core/records";
 import { vaccinePlan, type VaccinationRow } from "@babylog/core/vaccine-plan";
 import { daysInMonth } from "@babylog/report/calendar";
 import { ReportView, reportQuery } from "./report-view.js";
@@ -16,7 +16,7 @@ export interface Snapshot {
   email: string;
   family: { name: string; timezone: string };
   members: { name: string | null; email: string | null; role: string }[];
-  /** Records are newest first. */
+  /** Records are oldest first. */
   babies: (Baby & { records: RecordRow[]; vaccinations: VaccinationRow[] })[];
   /** What 100ml of each formula product holds, by product id (products with label values only). */
   foods: Record<string, Food>;
@@ -25,7 +25,7 @@ export interface Snapshot {
 }
 
 /** Raise when Snapshot changes shape: devices then fetch it anew instead of drawing an old one. */
-export const SNAPSHOT_SCHEMA = 3;
+export const SNAPSHOT_SCHEMA = 4;
 export const SNAPSHOT_URL = "/app/snapshot.json";
 
 /** The query flag that asks for a sync before the report is drawn. */
@@ -70,14 +70,11 @@ export function SnapshotReport({ snapshot, query, version }: { snapshot: Snapsho
       nowMin={minutes}
       records={records.filter((r) => r.local_date >= q.from)}
       monthRecords={records.filter((r) => r.local_date >= `${q.month}-01` && r.local_date <= monthEnd)}
-      weights={records.filter((r) => r.type === "weight").reverse()}
+      measured={records.filter((r) => isMeasure(r.type))}
       foods={snapshot.foods}
       supplements={snapshot.supplements}
       vaccines={vaccinePlan(q.baby.birth_date, today, vaccinations)}
-      last={{
-        feeding: records.find((r) => r.type === "feeding") ?? null,
-        diaper: records.find((r) => r.type === "diaper") ?? null,
-      }}
+      last={{ feeding: latest(records, "feeding"), diaper: latest(records, "diaper") }}
       members={snapshot.members}
       email={snapshot.email}
       syncedAt={snapshot.at}

@@ -330,6 +330,28 @@ const migrations: string[] = [
   );
   create index personal_tokens_user on personal_tokens (user_id, created_at);
   `,
+  // 15: a baby's basic facts and what is measured over time, kept apart. babies holds what does not
+  // change (sex, size at birth). Each measurement (weight, temperature, height, head size) is a
+  // record of its own type with its value in its own column, like weight since 9. Kinds and ranges
+  // are in MEASURES (records.ts). User data: no operator grants.
+  `
+  alter table babies
+    add column sex text check (sex in ('female', 'male')),
+    add column birth_weight_g integer check (birth_weight_g between 300 and 8000),
+    add column birth_height_mm integer check (birth_height_mm between 200 and 700);
+  alter table records
+    add column temp_c numeric(3,1) check (temp_c between 30 and 43),
+    add column height_mm integer check (height_mm between 200 and 1300),
+    add column head_mm integer check (head_mm between 200 and 600);
+  alter table records drop constraint records_type_check;
+  alter table records add constraint records_type_check
+    check (type in ('feeding', 'diaper', 'weight', 'temperature', 'height', 'head', 'supplement'));
+  alter table records add constraint records_measure_has_value check (
+    (type <> 'temperature' or temp_c is not null)
+    and (type <> 'height' or height_mm is not null)
+    and (type <> 'head' or head_mm is not null));
+  create index records_baby_type_at on records (baby_id, type, at desc);
+  `,
 ];
 
 /**

@@ -8,7 +8,7 @@ import type { CallAudit } from "@babylog/core/audit";
 import { guarded, ok } from "@babylog/mcp-kit";
 import type { User } from "@babylog/core/auth";
 import { config } from "./config.js";
-import { ago, babyAge, describeRecord, describeSummary, gramsDelta, kg } from "@babylog/core/format";
+import { ago, babyAge, describeRecord, describeSummary, measureDelta, measureText, SEX } from "@babylog/core/format";
 import * as catalog from "@babylog/core/catalog";
 import * as formula from "@babylog/core/formula";
 import { dayNutrition, describeNutrition, SUPPLEMENT_NUTRIENTS } from "@babylog/core/nutrition";
@@ -25,13 +25,28 @@ const atSchema = z
   .string()
   .describe("기록 시각. 'HH:MM'(가장 최근의 그 시각) 또는 ISO 8601. 생략하면 지금.");
 const babySchema = z.string().describe("아기 이름 또는 id. 아기가 한 명이면 생략.");
-const weightSchema = z.number().min(0.3).max(30).describe("몸무게(kg). 예: 6.24");
+/** An argument per kind of measurement, with the range the database accepts. */
+const measureSchema = (type: repo.MeasureType, example: number) => {
+  const { unit, min, max } = repo.MEASURES[type];
+  return z.number().min(min).max(max).describe(`${repo.TYPE_NAME[type]}(${unit}). 예: ${example}`);
+};
+const measureArgs = {
+  weight_kg: measureSchema("weight", 6.24).optional(),
+  temperature_c: measureSchema("temperature", 36.8).optional(),
+  height_cm: measureSchema("height", 62.5).optional(),
+  head_cm: measureSchema("head", 41.2).optional(),
+};
+type MeasureArgs = { [K in keyof typeof measureArgs]?: number };
+/** The measurements given in a tool call, as stored. */
+const measuresIn = (a: MeasureArgs) =>
+  repo.MEASURE_TYPES.flatMap((type) => {
+    const value = a[repo.MEASURES[type].arg];
+    return value === undefined ? [] : [{ type, value: repo.toStored(type, value) }];
+  });
 const formulaSchema = z.string().describe("분유 제품 이름 또는 id (manage_formula 에 등록한 것). 분유 수유에만 쓴다.");
 const doseSchema = z.number().positive().max(1000).describe("영양제를 먹인 양, 제품 단위로 (2방울이면 2)");
 
-
-
-/** Everything the MCP App's one screen shows for a baby and a chosen day (the month around it for the calendar). */
+/** Everything the MCP App's pages show for a baby and a chosen day (the month around it for the calendar). */
 async function dashboard(user: User, babyRef?: string, date?: string) {
   const ctx = await repo.getFamilyContext(user);
   const now = new Date();
@@ -44,15 +59,15 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   // The calendar's month, with the days of its first and last week.
   const monthStart = repo.shiftDate(`${day.slice(0, 7)}-01`, -6);
   const weekStart = repo.shiftDate(today, -6);
-  const [month, week, last, members, inventory, shots, foods, weights, supplementList, supplementFoods] = await Promise.all([
+  const [month, week, last, members, inventory, shots, foods, measured, supplementList, supplementFoods] = await Promise.all([
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: monthStart, days: 43, limit: 3000 }) : Promise.resolve([]),
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: weekStart, days: 7 }) : Promise.resolve([]),
-    baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve({ feeding: null, diaper: null, weight: null }),
+    baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve(null),
     repo.listMembers(ctx),
     formula.inventory(ctx),
     baby ? vaccines.listVaccinations(ctx, baby.id) : Promise.resolve([]),
     formula.foods(ctx),
-    baby ? repo.listWeights(ctx, baby.id) : Promise.resolve([]),
+    baby ? repo.listMeasurements(ctx, baby.id) : Promise.resolve([]),
     supplements.listSupplements(ctx),
     supplements.supplementFoods(ctx),
   ]);
@@ -60,7 +75,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   const days = repo.summarize(month);
   const records = month.filter((r) => r.local_date === day);
   const summary = days.find((s) => s.date === day) ?? repo.emptySummary(day);
-  const facts = { foods, supplements: supplementFoods, weights, birthDate: baby?.birth_date ?? null };
+  const facts = { foods, supplements: supplementFoods, weights: measured, birthDate: baby?.birth_date ?? null };
   // Beside an unfinished today: what the full days before it came to.
   const past = [1, 2, 3, 4, 5, 6].flatMap((i) => dayNutrition(repo.shiftDate(today, -i), { records: week, ...facts })?.kcal ?? []);
   return {
@@ -79,7 +94,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     records,
     nutrition: dayNutrition(day, { records, ...facts }),
     average_kcal: day === today && past.length ? Math.round(past.reduce((a, b) => a + b, 0) / past.length) : null,
-    weights: weights.slice(-100).map(({ id, at, local_date, local_time, weight_g }) => ({ id, at, local_date, local_time, weight_g })),
+    measures: repo.measurements(measured, 100),
     formula: { products: inventory.products, alerts: inventory.alerts },
     supplements: supplementList.map(({ id, name, unit, serving }) => ({ id, name, unit, serving })),
     // shots to see to now: past their window or in it
@@ -95,13 +110,29 @@ function ageNote(baby: { birth_date: string | null } | null | undefined, today: 
   return age ? ` · ${age}` : "";
 }
 
-/** " (지난번 6.1kg보다 +140g, 5일 만)" after a weighing, or nothing when it is the first. */
-function weightChange(r: repo.RecordRow, prev: repo.RecordRow | null): string {
-  if (!prev || r.weight_g == null || prev.weight_g == null) return "";
+/** " · 여아 · 출생 3.2kg, 50cm": the rest of a baby's basic facts, as far as they are known. */
+function birthNote(baby: repo.Baby): string {
+  const size = [
+    ...(baby.birth_weight_g != null ? [measureText("weight", baby.birth_weight_g)] : []),
+    ...(baby.birth_height_mm != null ? [measureText("height", baby.birth_height_mm)] : []),
+  ];
+  return `${baby.sex ? ` · ${SEX[baby.sex]}` : ""}${size.length ? ` · 출생 ${size.join(", ")}` : ""}`;
+}
+
+/** " (지난번 6.1kg보다 +140g, 5일 만)" after a measurement, or nothing when it is the first of its type. */
+function measureChange(r: repo.RecordRow, prev: repo.RecordRow | null): string {
+  if (!prev || !repo.isMeasure(r.type)) return "";
+  const { column } = repo.MEASURES[r.type];
+  const [now, before] = [r[column], prev[column]];
+  if (now == null || before == null) return "";
   const days = Math.round((Date.parse(r.local_date) - Date.parse(prev.local_date)) / 86_400_000);
   const when = days === 0 ? "같은 날" : `${days}일 만`;
-  return ` (지난번 ${kg(prev.weight_g)}보다 ${gramsDelta(r.weight_g - prev.weight_g)}, ${when})`;
+  return ` (지난번 ${measureText(r.type, before)}보다 ${measureDelta(r.type, now - before)}, ${when})`;
 }
+
+/** "최근 몸무게: …", a line for each type that was ever measured. */
+const latestMeasures = (last: repo.LastRecords | null): string[] =>
+  repo.MEASURE_TYPES.flatMap((t) => (last?.[t] ? [`최근 ${repo.TYPE_NAME[t]}: ${describeRecord(last[t])}`] : []));
 
 export function createMcpServer(user: User, audit: CallAudit | null = null): McpServer {
   const guard = guarded(audit);
@@ -119,7 +150,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     },
     {
       instructions:
-        "아기 수유·기저귀·몸무게·영양제 기록 서비스. 가족이 함께 기록을 공유한다. " +
+        "아기 수유·기저귀·측정(몸무게·체온·키·머리둘레)·영양제 기록 서비스. 가족이 함께 기록을 공유한다. " +
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
         "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
         "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
@@ -141,9 +172,9 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     {
       title: "아기 기록 화면",
       description:
-        "수유·기저귀·몸무게·영양제 기록 화면을 연다. 마지막 수유/기저귀 경과 시간, 최근 몸무게, 오늘 먹인 영양제, 하루 요약, 타임라인, 빠른 기록 버튼을 보여준다. " +
+        "베이비로그 화면을 연다. 오늘(마지막 수유/기저귀 경과 시간, 빠른 기록, 오늘 기록), 기록(달력과 날짜별 기록), 아기(기본정보, 몸무게·체온·키·머리둘레, 예방접종), 더보기(분유, 가족) 네 탭이다. date 를 주면 기록 탭에서 그날을 연다. " +
         "가족이 없으면 시작/참여 화면이 나온다.",
-      inputSchema: z.object({ baby: babySchema.optional(), date: dateSchema.optional().describe("볼 날짜. 기본 오늘") }),
+      inputSchema: z.object({ baby: babySchema.optional(), date: dateSchema.optional().describe("볼 날짜. 생략하면 오늘 탭") }),
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: UI_URI } },
     },
@@ -152,9 +183,9 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       if (!data.family) return ok("아직 가족이 없습니다. 화면에서 새로 시작하거나 초대 코드로 참여하세요.", data);
       const lines = [
         `${data.family.name} · ${data.baby?.name ?? "아기 없음"}${ageNote(data.baby, data.today)} · ${data.date}`,
-        data.last.feeding ? `마지막 수유: ${ago(data.last.feeding.at)} (${describeRecord(data.last.feeding)})` : "수유 기록 없음",
-        data.last.diaper ? `마지막 기저귀: ${ago(data.last.diaper.at)} (${describeRecord(data.last.diaper)})` : "기저귀 기록 없음",
-        ...(data.last.weight ? [`최근 몸무게: ${describeRecord(data.last.weight)}`] : []),
+        data.last?.feeding ? `마지막 수유: ${ago(data.last.feeding.at)} (${describeRecord(data.last.feeding)})` : "수유 기록 없음",
+        data.last?.diaper ? `마지막 기저귀: ${ago(data.last.diaper.at)} (${describeRecord(data.last.diaper)})` : "기저귀 기록 없음",
+        ...latestMeasures(data.last),
         ...(data.vaccines.length
           ? [`챙길 예방접종: ${data.vaccines.map((v) => `${v.name} ${v.dose}차${v.status === "overdue" ? "(시기 지남)" : ""}`).join(", ")} (manage_vaccines)`]
           : []),
@@ -240,25 +271,47 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     }),
   );
 
+  const whenArgs = { at: atSchema.optional(), baby: babySchema.optional(), memo: z.string().max(500).optional() };
+  const logMeasurement = async (a: MeasureArgs & { at?: string; baby?: string; memo?: string }) => {
+    const values = measuresIn(a);
+    if (values.length === 0) {
+      throw new repo.UserError("MISSING_ARG", `잰 값이 필요합니다: ${repo.MEASURE_TYPES.map((t) => repo.MEASURES[t].arg).join(", ")} 중 하나 이상.`);
+    }
+    const ctx = await repo.requireFamily(user);
+    const baby = repo.resolveBaby(ctx, a.baby);
+    const saved: { record: repo.RecordRow; previous: repo.RecordRow | null }[] = [];
+    for (const v of values) {
+      const record = await repo.addRecord(ctx, user, baby, v, a.at, a.memo);
+      saved.push({ record, previous: await repo.previousMeasurement(ctx, record) });
+    }
+    return ok(saved.map((x) => `기록했습니다: ${describeRecord(x.record)}${measureChange(x.record, x.previous)}`).join("\n"), {
+      ...saved[0]!,
+      records: saved.map((x) => x.record),
+    });
+  };
   server.registerTool(
+    "log_measurement",
+    {
+      title: "측정 기록",
+      description:
+        "아기를 잰 값을 기록한다: 몸무게(weight_kg), 체온(temperature_c), 키(height_cm), 머리둘레(head_cm). 함께 잰 것은 한 번에 넣는다. " +
+        "지난번 값과의 차이를 알려준다. 태어났을 때의 몸무게·키는 여기가 아니라 manage_family update_baby 에 넣는다.",
+      inputSchema: z.object({ ...measureArgs, ...whenArgs }),
+    },
+    guard(logMeasurement),
+  );
+  // The name this had when it took weights only. Programs that remember the old tool list, and screens
+  // opened before the change, still call it; it is kept from the model.
+  registerAppTool(
+    server,
     "log_weight",
     {
       title: "몸무게 기록",
-      description: "아기 몸무게를 kg 으로 기록한다(예: 6.24). 지난번 몸무게와의 차이를 함께 알려준다.",
-      inputSchema: z.object({
-        weight_kg: weightSchema,
-        at: atSchema.optional(),
-        baby: babySchema.optional(),
-        memo: z.string().max(500).optional(),
-      }),
+      description: "log_measurement 의 예전 이름.",
+      inputSchema: z.object({ weight_kg: measureSchema("weight", 6.24), ...whenArgs }),
+      _meta: { ui: { resourceUri: UI_URI, visibility: ["app"] } },
     },
-    guard(async (a) => {
-      const ctx = await repo.requireFamily(user);
-      const baby = repo.resolveBaby(ctx, a.baby);
-      const r = await repo.addRecord(ctx, user, baby, { type: "weight", weight_g: Math.round(a.weight_kg * 1000) }, a.at, a.memo);
-      const prev = await repo.previousWeight(ctx, baby.id, r.at, r.id);
-      return ok(`기록했습니다: ${describeRecord(r)}${weightChange(r, prev)}`, { record: r, previous: prev });
-    }),
+    guard(logMeasurement),
   );
 
   registerAppTool(
@@ -267,13 +320,13 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     {
       title: "기록 조회",
       description:
-        "수유·기저귀·몸무게·영양제 기록을 기간으로 조회하고 화면으로 보여준다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게 변화, 영양제를 먹였는지, 분유와 영양제로 먹은 열량과 영양소 균형 같은 질문에 쓴다. " +
+        "수유·기저귀·측정·영양제 기록을 기간으로 조회하고 화면으로 보여준다. 기록은 이른 시각부터 나온다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게·체온 변화, 영양제를 먹였는지, 분유와 영양제로 먹은 열량과 영양소 균형 같은 질문에 쓴다. " +
         "type=feeding 이면 수유 화면(양·횟수·직수 시간, 기간이면 일별 차트), type=diaper 면 기저귀 화면(소변·대변 구분, 기간이면 일별 차트), " +
-        "type=weight 면 몸무게 화면(기간 중 변화와 그래프), type=supplement 면 영양제 화면(제품별 먹인 날), 없으면 전부. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다. 영양은 등록한 분유와 영양제의 제품 표시값으로 계산하며 모유는 빠진다(의학적 판단이 아님).",
+        "type=weight·temperature·height·head 면 그 측정의 화면(변화와 그래프), type=supplement 면 영양제 화면(제품별 먹인 날), 없으면 전부. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다. 영양은 등록한 분유와 영양제의 제품 표시값으로 계산하며 모유는 빠진다(의학적 판단이 아님).",
       inputSchema: z.object({
         date: dateSchema.optional().describe("시작 날짜. 없으면 오늘로 끝나는 days일 (예: days=7 은 최근 7일)"),
         days: z.number().int().min(1).max(31).default(1).describe("date 부터 며칠"),
-        type: z.enum(repo.RECORD_TYPES).optional().describe("feeding=수유만, diaper=기저귀만, weight=몸무게만, supplement=영양제만, 없으면 전부"),
+        type: z.enum(repo.RECORD_TYPES).optional().describe("feeding=수유, diaper=기저귀, weight=몸무게, temperature=체온, height=키, head=머리둘레, supplement=영양제만. 없으면 전부"),
         baby: babySchema.optional(),
       }),
       annotations: { readOnlyHint: true },
@@ -292,7 +345,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       const last = baby ? await repo.lastRecords(ctx, baby.id) : null;
       const [foods, given, weights] =
         baby && withNutrition
-          ? await Promise.all([formula.foods(ctx), supplements.supplementFoods(ctx), repo.listWeights(ctx, baby.id)])
+          ? await Promise.all([formula.foods(ctx), supplements.supplementFoods(ctx), repo.listMeasurements(ctx, baby.id)])
           : [{}, {}, []];
       const nutrition = summary.flatMap((s) => dayNutrition(s.date, { records: all, foods, supplements: given, weights, birthDate: baby?.birth_date ?? null }) ?? []);
       const to = repo.shiftDate(from, a.days - 1);
@@ -300,7 +353,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         `기간: ${a.days === 1 ? from : `${from} ~ ${to}`} (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
         ...(last?.feeding ? [`마지막 수유: ${ago(last.feeding.at)}`] : []),
         ...(last?.diaper ? [`마지막 기저귀: ${ago(last.diaper.at)}`] : []),
-        ...(last?.weight ? [`최근 몸무게: ${describeRecord(last.weight)}`] : []),
+        ...latestMeasures(last),
         "",
         ...(summary.length ? summary.flatMap((s) => {
               const n = nutrition.find((x) => x.date === s.date);
@@ -335,8 +388,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         delete: z.boolean().optional(),
         at: atSchema.optional(),
         baby: z.string().optional(),
-        kind: z.string().optional().describe("수유면 breast/formula/pumped, 기저귀면 wet/dirty/both (몸무게·영양제 기록에는 없음)"),
-        weight_kg: weightSchema.optional().describe("몸무게 기록의 몸무게(kg)"),
+        kind: z.string().optional().describe("수유면 breast/formula/pumped, 기저귀면 wet/dirty/both (측정·영양제 기록에는 없음)"),
+        ...measureArgs,
         supplement: z.string().optional().describe("영양제 기록의 제품 이름 또는 id"),
         dose: doseSchema.optional(),
         amount_ml: z.number().int().min(0).max(1000).nullable().optional(),
@@ -359,12 +412,14 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       const patch: repo.RecordPatch = {
         at: a.at, baby: a.baby, amount_ml: a.amount_ml, duration_min: a.duration_min, side: a.side,
         stool_color: a.stool_color, stool_texture: a.stool_texture, memo: a.memo,
-        weight_g: a.weight_kg !== undefined ? Math.round(a.weight_kg * 1000) : undefined,
+        ...Object.fromEntries(measuresIn(a).map((x) => [repo.MEASURES[x.type].column, x.value])),
         supplement_id: a.supplement !== undefined ? (await supplements.findSupplement(ctx, a.supplement)).id : undefined,
         dose: a.dose,
       };
       if (a.kind !== undefined) {
-        if (current.type === "weight") throw new repo.UserError("BAD_KIND", "몸무게 기록에는 kind 가 없습니다. weight_kg 로 고치세요.");
+        if (repo.isMeasure(current.type)) {
+          throw new repo.UserError("BAD_KIND", `${repo.TYPE_NAME[current.type]} 기록에는 kind 가 없습니다. ${repo.MEASURES[current.type].arg} 로 고치세요.`);
+        }
         if (current.type === "supplement") throw new repo.UserError("BAD_KIND", "영양제 기록에는 kind 가 없습니다. supplement·dose 로 고치세요.");
         const allowed: readonly string[] = current.type === "feeding" ? repo.FEED_KINDS : repo.DIAPER_KINDS;
         if (!allowed.includes(a.kind)) throw new repo.UserError("BAD_KIND", `kind 는 ${allowed.join("/")} 중 하나여야 합니다.`);
@@ -680,13 +735,16 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       title: "가족·아기 관리",
       description:
         "status=현재 가족·아기(생일·나이)·구성원 보기, create=가족을 새로 만들고 첫 아기 등록(baby_name 필수), " +
-        "add_baby=아기 추가, update_baby=아기 이름/생일 수정(baby 지정), invite=가족 초대 코드 발급(7일, 1회용), " +
+        "add_baby=아기 추가, update_baby=아기 기본정보 수정(baby 지정; 이름·생일·성별·출생 몸무게·출생 키 중 바꿀 것만, null 이면 비움), invite=가족 초대 코드 발급(7일, 1회용), " +
         "join=초대 코드로 참여(code), leave=가족에서 나가기. " +
         "아기 나이(생후 며칠째·몇 개월)는 생일 birth_date 로 계산해 보여 준다. 나이를 알려 주면 생일을 물어 update_baby 로 기록한다.",
       inputSchema: z.object({
         action: z.enum(["status", "create", "add_baby", "update_baby", "invite", "join", "leave"]),
         baby_name: z.string().min(1).max(50).optional(),
         birth_date: dateSchema.optional().describe("아기 생일 YYYY-MM-DD (나이 계산에 씀)"),
+        sex: z.enum(repo.SEXES).nullable().optional().describe("female=여아, male=남아"),
+        birth_weight_kg: z.number().min(0.3).max(8).nullable().optional().describe("태어났을 때 몸무게(kg). 지금 몸무게는 log_measurement"),
+        birth_height_cm: z.number().min(20).max(70).nullable().optional().describe("태어났을 때 키(cm)"),
         baby: z.string().optional(),
         family_name: z.string().max(50).optional(),
         timezone: z.string().optional().describe("IANA 시간대. 기본 Asia/Seoul"),
@@ -695,6 +753,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       annotations: { destructiveHint: true },
     },
     guard(async (a) => {
+      const stored = (type: "weight" | "height", v: number | null | undefined) => (v == null ? v : repo.toStored(type, v));
+      const facts: repo.BabyInput = {
+        birthDate: a.birth_date, sex: a.sex, birthWeightG: stored("weight", a.birth_weight_kg), birthHeightMm: stored("height", a.birth_height_cm),
+      };
       switch (a.action) {
         case "status": {
           const ctx = await repo.getFamilyContext(user);
@@ -703,7 +765,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
           return ok(
             [
               `가족: ${ctx.familyName} (${ctx.timezone}) · 내 역할: ${ctx.role}`,
-              `아기: ${ctx.babies.map((b) => `${b.name}${b.birth_date ? ` (${b.birth_date} 출생${ageNote(b, today)})` : " (생일 미등록)"}`).join(", ") || "없음"}`,
+              `아기: ${ctx.babies.map((b) => `${b.name}${b.birth_date ? ` (${b.birth_date} 출생${ageNote(b, today)}${birthNote(b)})` : ` (생일 미등록${birthNote(b)})`}`).join(", ") || "없음"}`,
               `구성원: ${members.map((m) => m.name ?? m.email).join(", ")}`,
             ].join("\n"),
             {
@@ -716,21 +778,21 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         case "create": {
           if (!a.baby_name) throw new repo.UserError("MISSING_ARG", "baby_name 이 필요합니다.");
           const ctx = await repo.createFamily(user, {
-            familyName: a.family_name, babyName: a.baby_name, birthDate: a.birth_date, timezone: a.timezone,
+            familyName: a.family_name, timezone: a.timezone, baby: { ...facts, name: a.baby_name },
           });
           return ok(`'${ctx.familyName}' 가족을 만들고 ${ctx.babies[0]!.name}을(를) 등록했습니다.`, { babies: ctx.babies });
         }
         case "add_baby": {
           if (!a.baby_name) throw new repo.UserError("MISSING_ARG", "baby_name 이 필요합니다.");
           const ctx = await repo.requireFamily(user);
-          const baby = await repo.addBaby(ctx, a.baby_name, a.birth_date);
+          const baby = await repo.addBaby(ctx, { ...facts, name: a.baby_name });
           return ok(`${baby.name}을(를) 등록했습니다.`, { baby });
         }
         case "update_baby": {
           const ctx = await repo.requireFamily(user);
-          const baby = await repo.updateBaby(ctx, repo.resolveBaby(ctx, a.baby), { name: a.baby_name, birthDate: a.birth_date });
+          const baby = await repo.updateBaby(ctx, repo.resolveBaby(ctx, a.baby), { ...facts, name: a.baby_name });
           const today = await repo.today(ctx.timezone);
-          return ok(`수정했습니다: ${baby.name}${baby.birth_date ? ` (${baby.birth_date} 출생${ageNote(baby, today)})` : ""}`, { baby });
+          return ok(`수정했습니다: ${baby.name}${baby.birth_date ? ` (${baby.birth_date} 출생${ageNote(baby, today)}${birthNote(baby)})` : birthNote(baby)}`, { baby });
         }
         case "invite": {
           const ctx = await repo.requireFamily(user);

@@ -44,7 +44,7 @@ pwa.get("/manifest.webmanifest", (_req, res) => {
 /** The report page without its report: the worker puts one, drawn on the device, where REPORT_SLOT is. */
 const REPORT_SLOT = "%REPORT%";
 const shell = (
-  <Page title="내 기록" session={{ sub: "" }} area="app">
+  <Page title="내 기록" session={{ sub: "" }} area="app" tabs>
     {REPORT_SLOT}
   </Page>
 );

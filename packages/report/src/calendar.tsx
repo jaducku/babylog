@@ -1,12 +1,14 @@
-import { ChevronLeft, ChevronRight, Droplets, Milk, Pill, UserRound, Weight } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Droplets, Milk, Pill, Ruler, UserRound } from "lucide-react";
+import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@babylog/ui/components/table";
 import { cn } from "@babylog/ui/utils";
-import { COLOR, DIAPER, FEED, SIDE, TEXTURE, kg, recordDetail, supplementTimes, won } from "@babylog/core/format";
-import { emptySummary, shiftDate, TYPE_NAME, type DaySummary, type RecordRow } from "@babylog/core/records";
+import { COLOR, DIAPER, FEED, SIDE, TEXTURE, dayMeasure, measureText, recordDetail, supplementTimes, won } from "@babylog/core/format";
+import { emptySummary, HIGH_TEMP_C, isMeasure, MEASURE_TYPES, MEASURES, shiftDate, TYPE_NAME, type DaySummary, type RecordRow } from "@babylog/core/records";
 import { StackList, type StackItem } from "@babylog/web-kit/lists";
+import { isHigh, MEASURE_ICON, MeasureValue } from "./measures.js";
+import { Act, type Go } from "./nav.js";
 
 // ---------------------------------------------------------------- dates ("YYYY-MM-DD", "YYYY-MM")
 
@@ -31,13 +33,6 @@ export const emptyDay = emptySummary;
 
 // ---------------------------------------------------------------- month calendar
 
-/** Where a tap leads: an address (server-rendered pages) or a function (the MCP App). */
-export type Go = string | (() => void);
-
-function Act({ go, ...props }: { go: Go } & Omit<ComponentProps<"a"> & ComponentProps<"button">, "ref" | "type">) {
-  return typeof go === "string" ? <a href={go} {...props} /> : <button type="button" onClick={go} {...props} />;
-}
-
 export interface CalendarProps {
   /** "YYYY-MM" shown. */
   month: string;
@@ -52,7 +47,7 @@ export interface CalendarProps {
 
 /**
  * A month grid (Sunday first), or one week of it. Each past day leads to its records and shows the
- * day's feeding and diaper counts; future days are inert. Needs no script.
+ * day's feeding and diaper counts, a temperature and whether the baby was measured; future days are inert. Needs no script.
  */
 export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMonth, week = false }: CalendarProps) {
   const [y, m] = month.split("-").map(Number);
@@ -139,10 +134,12 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
   const future = date > todayStr;
   const isToday = date === todayStr;
   const isSel = date === selected;
-  const counts = sum && (sum.feedings + sum.diapers > 0 || sum.weight_g != null);
+  const measured = sum ? MEASURE_TYPES.map((t) => dayMeasure(sum, t)).filter(Boolean) : [];
+  const counts = sum && (sum.feedings + sum.diapers > 0 || measured.length > 0);
+  const temperature = sum?.measures.temperature?.value;
   const label = `${Number(date.slice(5, 7))}월 ${day}일${isToday ? " 오늘" : ""}${
     counts
-      ? `, 수유 ${sum.feedings}회, 기저귀 ${sum.diapers}회${sum.weight_g != null ? `, 몸무게 ${kg(sum.weight_g)}` : ""}`
+      ? `, 수유 ${sum.feedings}회, 기저귀 ${sum.diapers}회${measured.map((m) => `, ${m}`).join("")}${temperature != null && isHigh("temperature", temperature) ? `, ${HIGH_TEMP_C}℃ 이상` : ""}`
       : future
         ? ""
         : ", 기록 없음"
@@ -174,9 +171,12 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
               {sum.diapers}
             </span>
           )}
-          {sum.weight_g != null && (
+          {temperature != null && (
+            <span className={cn("text-center", isHigh("temperature", temperature) && "text-destructive font-semibold")}>{temperature.toFixed(1)}°</span>
+          )}
+          {(sum.measures.weight || sum.measures.height || sum.measures.head) && (
             <span className="inline-flex items-center justify-center">
-              <Weight aria-hidden="true" className="text-chart-3 size-3 shrink-0" />
+              <Ruler aria-hidden="true" className="text-chart-3 size-3 shrink-0" />
             </span>
           )}
         </span>
@@ -221,15 +221,21 @@ export function DayTotals({ sum }: { sum: DaySummary }) {
     <div className="grid grid-cols-2 gap-2">
       <Box icon={<Milk className="text-brand size-4" />} label="수유" value={`${sum.feedings}회`} facts={feed} extra={sum.formula_cost ? `분유 비용 ${won(sum.formula_cost)}` : undefined} />
       <Box icon={<Droplets className="text-chart-2 size-4" />} label="기저귀" value={`${sum.diapers}회`} facts={[`소변 ${sum.wet} · 대변 ${sum.dirty}`]} />
-      {sum.weight_g != null && (
-        <div className="bg-muted/50 col-span-2 flex items-center gap-2 rounded-lg border px-3 py-3">
-          <span className="text-muted-foreground flex items-center gap-2 text-[13px] font-medium">
-            <Weight className="text-chart-3 size-4" />
-            몸무게
-          </span>
-          <span className="ml-auto text-base font-semibold tabular-nums">{kg(sum.weight_g)}</span>
-        </div>
-      )}
+      {MEASURE_TYPES.map((type) => {
+        const m = sum.measures[type];
+        if (!m) return null;
+        const Icon = MEASURE_ICON[type];
+        return (
+          <div key={type} className="bg-muted/50 col-span-2 flex items-center gap-2 rounded-lg border px-3 py-3">
+            <span className="text-muted-foreground flex items-center gap-2 text-[13px] font-medium">
+              <Icon className="text-chart-3 size-4" />
+              {TYPE_NAME[type]}
+              {m.times > 1 && ` ${m.times}회${type === "temperature" ? " · 최고" : " · 마지막"}`}
+            </span>
+            <MeasureValue type={type} value={m.value} className="ml-auto" />
+          </div>
+        );
+      })}
       {supplementTimes(sum) && (
         <div className="bg-muted/50 col-span-2 flex items-center gap-3 rounded-lg border px-3 py-3">
           <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-[13px] font-medium">
@@ -264,7 +270,7 @@ function Box({ icon, label, value, facts, extra }: { icon: ReactNode; label: str
 }
 
 /** What a record is, split for a phone row: a short label, the one figure that matters, and the rest. */
-export function recordParts(r: RecordRow): { label: string; figure?: string; facts: string[] } {
+function recordParts(r: RecordRow): { label: string; figure?: string; facts: string[] } {
   if (r.type === "feeding") {
     const facts: string[] = [];
     if (r.formula_name) facts.push(r.formula_name);
@@ -278,7 +284,10 @@ export function recordParts(r: RecordRow): { label: string; figure?: string; fac
     if (r.formula_cost_won != null) facts.push(won(r.formula_cost_won));
     return { label: FEED[r.feed_kind ?? ""] ?? "수유", figure, facts };
   }
-  if (r.type === "weight") return { label: "몸무게", figure: r.weight_g != null ? kg(r.weight_g) : undefined, facts: [] };
+  if (isMeasure(r.type)) {
+    const value = r[MEASURES[r.type].column];
+    return { label: TYPE_NAME[r.type], figure: value != null ? measureText(r.type, value) : undefined, facts: [] };
+  }
   if (r.type === "supplement") {
     return { label: r.supplement_name ?? "영양제", figure: r.dose != null ? `${r.dose}${r.supplement_unit ?? ""}` : undefined, facts: [] };
   }
@@ -288,11 +297,15 @@ export function recordParts(r: RecordRow): { label: string; figure?: string; fac
   return { label: `기저귀 · ${DIAPER[r.diaper_kind ?? ""] ?? ""}`.replace(/ · $/, ""), facts };
 }
 
+/** The record's temperature when it is a high one. */
+const highTemp = (r: RecordRow) => (r.temp_c != null && isHigh("temperature", r.temp_c) ? r.temp_c : null);
+
 function TypeIcon({ r, className }: { r: RecordRow; className?: string }) {
-  if (r.type === "weight") {
+  if (isMeasure(r.type)) {
+    const Icon = MEASURE_ICON[r.type];
     return (
       <span className={cn("bg-chart-3/10 text-chart-3 flex size-8 shrink-0 items-center justify-center rounded-full", className)}>
-        <Weight className="size-4" />
+        <Icon className="size-4" />
       </span>
     );
   }
@@ -318,6 +331,7 @@ function TypeIcon({ r, className }: { r: RecordRow; className?: string }) {
 export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
   const p = recordParts(r);
   const author = showAuthor && r.created_by_name;
+  const high = highTemp(r);
   return {
     key: r.id,
     leading: (
@@ -327,7 +341,7 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
       </>
     ),
     title: <span className="text-foreground">{p.label}</span>,
-    aside: p.figure ? <span className="text-base font-semibold">{p.figure}</span> : undefined,
+    aside: high != null ? <MeasureValue type="temperature" value={high} className="text-base" /> : p.figure ? <span className="text-base font-semibold">{p.figure}</span> : undefined,
     lines: [
       p.facts.length ? [<span className="break-keep">{p.facts.join(" · ")}</span>] : [],
       r.memo ? [<span className="text-foreground/80 break-words whitespace-normal">“{r.memo}”</span>] : [],
@@ -343,7 +357,7 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
   };
 }
 
-/** The day's records: a phone list and a table from `sm`. */
+/** The day's records, earliest first: a phone list and a table from `sm`. */
 export function DayRecords({ records, showAuthor }: { records: RecordRow[]; showAuthor: boolean }) {
   if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-[13px]">이 날의 기록이 없습니다.</p>;
   return (
@@ -364,20 +378,24 @@ export function DayRecords({ records, showAuthor }: { records: RecordRow[]; show
           </TableRow>
         </TableHeader>
         <TableBody>
-          {records.map((r) => (
+          {records.map((r) => {
+            const Icon = isMeasure(r.type) ? MEASURE_ICON[r.type] : r.type === "feeding" ? Milk : r.type === "supplement" ? Pill : Droplets;
+            const high = highTemp(r);
+            return (
             <TableRow key={r.id}>
               <TableCell className="font-medium tabular-nums">{r.local_time}</TableCell>
               <TableCell>
                 <Badge variant="secondary" className="gap-1">
-                  {r.type === "feeding" ? <Milk className="text-brand" /> : r.type === "weight" ? <Weight className="text-chart-3" /> : r.type === "supplement" ? <Pill /> : <Droplets className="text-chart-2" />}
+                  <Icon className={cn(isMeasure(r.type) ? "text-chart-3" : r.type === "feeding" ? "text-brand" : r.type === "diaper" && "text-chart-2")} />
                   {TYPE_NAME[r.type]}
                 </Badge>
               </TableCell>
-              <TableCell className="tabular-nums">{recordDetail(r)}</TableCell>
+              <TableCell className="tabular-nums">{high != null ? <MeasureValue type="temperature" value={high} /> : recordDetail(r)}</TableCell>
               <TableCell className="text-muted-foreground min-w-40 whitespace-normal">{r.memo ?? ""}</TableCell>
               {showAuthor && <TableCell className="text-muted-foreground">{r.created_by_name ?? ""}</TableCell>}
             </TableRow>
-          ))}
+            );
+          })}
         </TableBody>
       </Table>
     </>

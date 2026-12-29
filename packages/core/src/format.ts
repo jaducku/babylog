@@ -1,8 +1,9 @@
-import { TYPE_NAME, type DaySummary, type RecordRow, type RecordType } from "./records.js";
+import { isMeasure, MEASURE_TYPES, MEASURES, TYPE_NAME, type DaySummary, type MeasureType, type RecordRow, type RecordType, type Sex } from "./records.js";
 
 export const FEED: Record<string, string> = { breast: "모유(직수)", formula: "분유", pumped: "유축 모유" };
 export const SIDE: Record<string, string> = { left: "왼쪽", right: "오른쪽", both: "양쪽" };
 export const DIAPER: Record<string, string> = { wet: "소변", dirty: "대변", both: "소변+대변" };
+export const SEX: Record<Sex, string> = { female: "여아", male: "남아" };
 export const COLOR: Record<string, string> = {
   yellow: "노랑", green: "초록", brown: "갈색", black: "검정", red: "빨강", white: "흰색", other: "기타",
 };
@@ -18,8 +19,9 @@ export function recordDetail(r: RecordRow): string {
     if (r.amount_ml != null) parts.push(`${r.amount_ml}ml`);
     if (r.duration_min != null) parts.push(`${r.duration_min}분`);
     if (r.formula_cost_won != null) parts.push(won(r.formula_cost_won));
-  } else if (r.type === "weight") {
-    parts.push(r.weight_g != null ? kg(r.weight_g) : "몸무게");
+  } else if (isMeasure(r.type)) {
+    const value = r[MEASURES[r.type].column];
+    parts.push(value != null ? measureText(r.type, value) : TYPE_NAME[r.type]);
   } else if (r.type === "supplement") {
     parts.push(r.supplement_name ?? "영양제");
     if (r.dose != null) parts.push(`${r.dose}${r.supplement_unit ?? ""}`);
@@ -40,8 +42,8 @@ export function describeRecord(r: RecordRow): string {
 
 /** A day's totals; with `type`, only that kind of record. */
 export function describeSummary(s: DaySummary, type?: RecordType): string {
-  const weight = s.weight_g != null ? `몸무게 ${kg(s.weight_g)}` : "";
-  if (type === "weight") return `${s.date}: ${weight || "몸무게 기록 없음"}`;
+  if (isMeasure(type)) return `${s.date}: ${dayMeasure(s, type) || `${TYPE_NAME[type]} 기록 없음`}`;
+  const measures = MEASURE_TYPES.map((t) => dayMeasure(s, t)).filter(Boolean).join(", ");
   const supplements = supplementTimes(s);
   if (type === "supplement") return `${s.date}: ${supplements || "영양제 기록 없음"}`;
   const diaper = `기저귀 ${s.diapers}회 (소변 ${s.wet}, 대변 ${s.dirty})`;
@@ -51,7 +53,7 @@ export function describeSummary(s: DaySummary, type?: RecordType): string {
   if (s.pumped_ml) feed.push(`유축 ${s.pumped_ml}ml`);
   if (s.breast_min) feed.push(`직수 ${s.breast_min}분`);
   if (type === "feeding") return `${s.date}: ${feed.join(", ")}`;
-  return `${s.date}: ${feed.join(", ")} / ${diaper}${supplements ? ` / 영양제 ${supplements}` : ""}${weight ? ` / ${weight}` : ""}`;
+  return `${s.date}: ${feed.join(", ")} / ${diaper}${supplements ? ` / 영양제 ${supplements}` : ""}${measures ? ` / ${measures}` : ""}`;
 }
 
 /** "비타민D, 유산균 2회": the day's supplements, or "" when none. */
@@ -59,6 +61,28 @@ export function supplementTimes(s: DaySummary): string {
   return Object.entries(s.supplements)
     .map(([name, n]) => (n > 1 ? `${name} ${n}회` : name))
     .join(", ");
+}
+
+/** "몸무게 6.24kg", "체온 최고 38.2℃ (3회)": what a day's measurements of a type came to, or "". */
+export function dayMeasure(s: DaySummary, type: MeasureType): string {
+  const m = s.measures[type];
+  if (!m) return "";
+  const many = m.times > 1;
+  return `${TYPE_NAME[type]} ${type === "temperature" && many ? "최고 " : ""}${measureText(type, m.value)}${many ? ` (${m.times}회)` : ""}`;
+}
+
+/** A stored measurement as people read it: "6.24kg", "36.8℃", "62.5cm". */
+export function measureText(type: MeasureType, value: number): string {
+  if (type === "weight") return kg(value);
+  if (type === "temperature") return `${value.toFixed(1)}℃`;
+  return `${(value / MEASURES[type].scale).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}cm`;
+}
+
+/** The change between two measurements: "+140g", "-0.4℃", "+1.5cm". */
+export function measureDelta(type: MeasureType, diff: number): string {
+  if (type === "weight") return gramsDelta(diff);
+  const d = type === "temperature" ? Math.round(diff * 10) / 10 : diff;
+  return `${d > 0 ? "+" : d < 0 ? "-" : "±"}${measureText(type, Math.abs(d))}`;
 }
 
 /** 6240 (g) → "6.24kg", 6200 → "6.2kg". */

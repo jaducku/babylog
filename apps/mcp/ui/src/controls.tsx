@@ -4,7 +4,8 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 import { Button } from "@babylog/ui/components/button";
 import { Label } from "@babylog/ui/components/label";
 import { ToggleGroup, ToggleGroupItem } from "@babylog/ui/components/toggle-group";
-import { gramsDelta, kg } from "./labels";
+import { MEASURES, toStored, type MeasureType } from "@babylog/core/records";
+import { measureDelta, measureText, TYPE_NAME } from "./labels";
 import { SegmentPill, SPRING, SwapText, useGroupId } from "./motion";
 
 /** Inputs shared by the forms of the app. */
@@ -94,20 +95,41 @@ export function Stepper({ value, step, unit, label, onChange }: { value: number;
   );
 }
 
-/** Weight in kg: typed with a decimal keypad, or nudged by 50 g; shows the change from the last weighing. */
-export function WeightField({ value, onChange, prevG, valid }: { value: string; onChange: (v: string) => void; prevG: number | null; valid: boolean }) {
+/** How a value is nudged, and where it starts when there is nothing to start from (stored units). */
+const NUDGE: Record<MeasureType, { step: number; from: number }> = {
+  weight: { step: 50, from: 3500 },
+  temperature: { step: 0.1, from: 36.5 },
+  height: { step: 5, from: 500 },
+  head: { step: 1, from: 350 },
+};
+
+/** The text of a stored value for its field: 6240 g → "6.24". */
+export const fieldText = (type: MeasureType, value: number) => String(Math.round((value / MEASURES[type].scale) * 1000) / 1000);
+
+/** What was typed, as stored; null when it is empty, not a number or out of range. */
+export function fieldValue(type: MeasureType, text: string): number | null {
+  const n = Number(text.replace(",", "."));
+  const { min, max } = MEASURES[type];
+  return text.trim() !== "" && n >= min && n <= max ? toStored(type, n) : null;
+}
+
+/** A measurement: typed with a decimal keypad, or nudged by a small step; shows the change from the last one. */
+export function MeasureField({ type, value, onChange, prev }: { type: MeasureType; value: string; onChange: (v: string) => void; prev: number | null }) {
   const [bump, setBump] = useState({ n: 0, dir: 0 });
-  const g = Math.round(Number(value.replace(",", ".")) * 1000);
+  const { unit, min, max } = MEASURES[type];
+  const { step, from } = NUDGE[type];
+  const stored = fieldValue(type, value);
   const nudge = (d: number) => {
-    const base = Number.isFinite(g) && g > 0 ? g : (prevG ?? 3500);
+    // An empty field begins at a usual value; a temperature does not carry on from an old one.
+    const next = stored != null ? toStored(type, (stored + d) / MEASURES[type].scale) : type === "temperature" ? from : (prev ?? from);
     setBump((b) => ({ n: b.n + 1, dir: Math.sign(d) }));
-    onChange(String(Math.max(300, base + d) / 1000));
+    onChange(fieldText(type, next));
   };
-  const delta = valid && prevG != null ? g - prevG : null;
+  const by = measureDelta(type, step).slice(1);
   return (
     <div className="grid gap-2">
       <div className="stepper flex items-center justify-between gap-2">
-        <TapButton type="button" variant="outline" size="icon-lg" whileTap={{ scale: 0.85 }} onClick={() => nudge(-50)} aria-label="50g 줄이기">
+        <TapButton type="button" variant="outline" size="icon-lg" whileTap={{ scale: 0.85 }} onClick={() => nudge(-step)} aria-label={`${by} 줄이기`}>
           <Minus />
         </TapButton>
         <label className="flex flex-1 items-baseline justify-center gap-1">
@@ -120,30 +142,29 @@ export function WeightField({ value, onChange, prevG, valid }: { value: string; 
             inputMode="decimal"
             autoComplete="off"
             value={value}
-            placeholder="0.00"
+            placeholder={type === "weight" ? "0.00" : "0.0"}
             onChange={(ev) => onChange(ev.target.value.replace(/[^0-9.,]/g, ""))}
             className="placeholder:text-muted-foreground/50 w-28 bg-transparent text-right text-[28px] font-semibold tracking-tight tabular-nums outline-none"
-            aria-label="몸무게 (kg)"
-            aria-invalid={value !== "" && !valid}
+            aria-label={`${TYPE_NAME[type]} (${unit})`}
+            aria-invalid={value !== "" && stored == null}
           />
-          <span className="text-muted-foreground text-base">kg</span>
+          <span className="text-muted-foreground text-base">{unit}</span>
         </label>
-        <TapButton type="button" variant="outline" size="icon-lg" whileTap={{ scale: 0.85 }} onClick={() => nudge(50)} aria-label="50g 늘리기">
+        <TapButton type="button" variant="outline" size="icon-lg" whileTap={{ scale: 0.85 }} onClick={() => nudge(step)} aria-label={`${by} 늘리기`}>
           <Plus />
         </TapButton>
       </div>
       <p className="text-muted-foreground text-center text-[13px] tabular-nums">
         <SwapText
           text={
-            value !== "" && !valid
-              ? "0.3 ~ 30kg 사이로 적어 주세요"
-              : delta != null && prevG != null
-                ? `지난번 ${kg(prevG)}보다 ${gramsDelta(delta)}`
-                : "kg 단위, 소수점 두 자리까지"
+            value !== "" && stored == null
+              ? `${min} ~ ${max}${unit} 사이로 적어 주세요`
+              : stored != null && prev != null
+                ? `지난번 ${measureText(type, prev)}보다 ${measureDelta(type, stored - prev)}`
+                : `${unit} 단위, 소수점 ${type === "weight" ? "두" : "한"} 자리까지`
           }
         />
       </p>
     </div>
   );
 }
-

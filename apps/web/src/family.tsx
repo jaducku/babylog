@@ -20,6 +20,8 @@ import {
 import { send } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 import { config } from "./config.js";
+import { BackRow } from "@babylog/report/nav";
+import { AppTabs } from "./app-tabs.js";
 import { Page } from "./page.js";
 import { syncUrl } from "./snapshot.js";
 
@@ -70,8 +72,10 @@ family.get("/app/family", async (req, res) => {
   const [members, invites] = await Promise.all([listMembers(ctx), listInvites(ctx)]);
   send(
     res,
-    <Page title="가족" session={req.session} area="app">
-      <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
+    <Page title="가족" session={req.session} area="app" tabs>
+      <AppTabs active="more" />
+      <div className="mx-auto grid max-w-md grid-cols-1 gap-6 md:pt-6">
+        <BackRow label="더보기" go="/app?view=more" />
         <h1 className="text-base font-semibold">{ctx.familyName}</h1>
         <Card>
           <CardHeader>
@@ -139,9 +143,6 @@ family.get("/app/family", async (req, res) => {
             </ul>
           </CardContent>
         </Card>
-        <Button asChild variant="ghost" className="h-11">
-          <a href="/app">리포트로 돌아가기</a>
-        </Button>
       </div>
       <script src={`/static/client/share.js?v=${version}`} defer />
     </Page>,
@@ -221,7 +222,7 @@ family.get("/join/:code", async (req, res) => {
           </>
         }
       >
-        <p>로그인하면 어느 가족의 초대인지 보여 드립니다. 참여하면 수유·기저귀·몸무게 기록을 함께 봅니다.</p>
+        <p>로그인하면 어느 가족의 초대인지 보여 드립니다. 참여하면 수유·기저귀·측정 기록을 함께 봅니다.</p>
       </JoinPage>,
     );
   }

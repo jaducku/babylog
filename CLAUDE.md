@@ -56,7 +56,11 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 - 유저 웹앱은 PWA다. 기록 동기화는 사용자가 당겨서 새로고침할 때만 한다(예외: 로그인 직후, 기기에 저장된 기록이 없을 때). 자동 동기화·폴링을 넣지 않는다.
   리포트 화면(`apps/web/src/snapshot.tsx`와 거기서 쓰는 `packages/report` 컴포넌트)은 서비스 워커에서도 그리므로 DB·Node 코드를 import 하지 않는다(`@babylog/core/records`·`vaccine-plan`·`format`, `@babylog/web-kit/lists`를 쓴다).
   `Snapshot` 구조를 바꾸면 `SNAPSHOT_SCHEMA`를 올린다.
-- MCP App은 웹 리포트와 같은 순서의 한 화면이다. 지금·달력·하루·몸무게·접종은 `packages/report` 컴포넌트를 웹과 같이 쓰고, 화면을 새로 나누지 말고 제자리에서 펼친다.
+- MCP App과 웹 리포트는 같은 네 탭(오늘·기록·아기·더보기)이고, 탭 안의 항목은 "뒤로"가 있는 페이지로 연다. 탭과 페이지 목록은 `packages/report/src/nav.tsx` 한 곳에 둔다.
+  새 기능은 탭을 늘리지 말고 네 탭 안의 페이지로 넣는다. 입력·수정 폼은 페이지를 옮기지 않고 제자리에서 펼친다. 웹 페이지 주소는 `/app?view=…`로 둔다(서비스 워커가 `/app`만 그린다).
+- 기록 목록은 어디서나 이른 시각부터 보인다. `listRecords()`·`Snapshot`의 기록도 이 순서다.
+- 아기 정보는 둘로 나눈다. 바뀌지 않는 기본정보(이름·생일·성별·출생 몸무게와 키)는 `babies`, 잰 값(몸무게·체온·키·머리둘레)은 종류별 `records`다.
+  재는 종류는 `packages/core/src/records.ts`의 `MEASURES` 한 곳에서 정한다(칸·단위·범위·도구 인자). 체온 38℃ 이상 표시는 눈에 띄게 하는 것일 뿐이며, 진단이나 해열제 안내를 붙이지 않는다.
 - 도구는 적게 유지한다. 새 기능은 기존 도구의 인자/액션으로 먼저 넣을 수 있는지 본다.
 - 인증은 Keycloak(렐름 `baby-log`)이 맡고, MCP 서버는 JWT의 `iss`와 `aud`(= `PUBLIC_URL/mcp`)만 검증한다.
   예외는 사용자가 웹에서 만든 개인 액세스 토큰(`blp_…`, `packages/core/src/tokens.ts`)이다. 서비스 MCP(`apps/mcp`)만 받고 어드민 MCP는 받지 않는다. 해시만 저장하고, 쓸 때 계정이 정지되지 않았는지 Keycloak에 확인한다. 토큰을 로그에 남기지 않는다.
