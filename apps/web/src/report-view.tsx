@@ -233,11 +233,12 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
   const byDate = new Map(summarize(monthRecords).map((d) => [d.date, d]));
   const thisMonth = todayStr.slice(0, 7);
   const at = (o: Record<string, string | undefined>) => `${link({ view: "records", baby: babyQ, ...o })}#calendar`;
+  const dot = "size-1.5 rounded-full";
   const legend = [
-    { icon: <Milk className="text-brand size-3" />, text: "수유" },
-    { icon: <Droplets className="text-chart-2 size-3" />, text: "기저귀 횟수" },
-    { icon: <Thermometer className="text-chart-3 size-3" />, text: "체온(가장 높은 값)" },
-    { icon: <Ruler className="text-chart-3 size-3" />, text: "몸무게·키 잰 날" },
+    { icon: <span className={cn(dot, "bg-chart-1")} />, text: "수유" },
+    { icon: <span className={cn(dot, "bg-chart-2")} />, text: "기저귀" },
+    { icon: <span className={cn(dot, "bg-chart-3")} />, text: "측정" },
+    { icon: <span className="text-destructive font-semibold tabular-nums">38.0°</span>, text: "38℃ 이상인 날의 체온" },
   ];
   return (
     <div data-cal-root className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
@@ -246,7 +247,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
           <CardTitle>달력</CardTitle>
           <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>날짜를 누르면 그날 기록을 보여 줍니다.</span>
-            <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+            <span aria-hidden="true" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
               {legend.map((l) => (
                 <span key={l.text} className="inline-flex items-center gap-1">
                   {l.icon}

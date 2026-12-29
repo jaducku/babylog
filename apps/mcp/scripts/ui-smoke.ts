@@ -205,12 +205,15 @@ try {
   await app.click(".day button[aria-label='기저귀 기록']");
   check(await app.locator(`.day label:has-text('${inDays(-7).slice(5).replace("-", "/")} 시각')`).count(), "a record for an earlier day asks for its time");
   await app.click(".day button:has-text('취소')");
-  await app.click("button:has-text('한 달 보기')");
+  await shot(page, "5-week");
+  await app.click(".calendar button[aria-expanded=false]:has([data-cal-title])");
   await app.waitForFunction(() => document.querySelectorAll("[data-cal-grid] tbody tr").length >= 4);
   check(true, "the calendar unfolds to the month");
   await shot(page, "5-month");
-  await app.click("button:has-text('한 주만 보기')");
-  await app.click("[data-cal-title] + a, [data-cal-title] + button");
+  await app.click(".calendar button[aria-expanded=true]:has([data-cal-title])");
+  await app.waitForFunction(() => document.querySelectorAll("[data-cal-grid] tbody tr").length === 1);
+  check(true, "and folds back to the week from its title");
+  await app.click(".calendar :text-is('오늘')");
   await app.waitForSelector(`[aria-current=date][data-cal-date='${inDays(0)}']`);
   await app.waitForSelector(row("양 많음"));
 
