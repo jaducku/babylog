@@ -1,11 +1,10 @@
-import { ChevronDown, ChevronRight, TrendingUp } from "lucide-react";
+import { ChevronRight, TrendingUp } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { MonthCalendar, recordItem } from "@babylog/report/calendar";
 import { DayFigures, dayLabel } from "@babylog/report/day";
 import { NavRow } from "@babylog/report/nav";
 import { StackRow } from "@babylog/web-kit/lists";
-import { Button } from "@babylog/ui/components/button";
 import { Card } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
 import { call } from "./app";
@@ -21,9 +20,10 @@ export function RecordsPage({ data, run, load, open }: PageProps) {
   const [month, setMonth] = useState(false);
   return (
     <>
-      <Card className="calendar gap-1 px-2 pt-2 pb-1">
+      <Card className="calendar gap-1 px-2 py-2">
         <MonthCalendar
           week={!month}
+          onToggle={() => setMonth(!month)}
           month={date.slice(0, 7)}
           todayStr={today}
           selected={date}
@@ -31,12 +31,6 @@ export function RecordsPage({ data, run, load, open }: PageProps) {
           toDay={(d) => () => load({ date: d })}
           toMonth={(mo) => () => load({ date: mo === today.slice(0, 7) ? today : lastDay(mo) })}
         />
-        <Button variant="ghost" className="text-muted-foreground h-11 w-full" aria-expanded={month} onClick={() => setMonth(!month)}>
-          {month ? "한 주만 보기" : "한 달 보기"}
-          <m.span animate={{ rotate: month ? 180 : 0 }}>
-            <ChevronDown />
-          </m.span>
-        </Button>
       </Card>
       <DayCard data={data} run={run} />
       <Card className="overflow-hidden py-0">

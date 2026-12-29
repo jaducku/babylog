@@ -2,7 +2,7 @@ import type { DayNutrition } from "@babylog/core/nutrition";
 import { shiftDate, type DaySummary, type RecordRow } from "@babylog/core/records";
 import { DayTotals } from "./calendar.js";
 import { NutritionPanel } from "./nutrition.js";
-import { DayTrack, HourAxis } from "./rhythm.js";
+import { DayTrack } from "./rhythm.js";
 
 /** "12월 25일 (금) · 오늘" */
 export function dayLabel(date: string, todayStr: string): string {
@@ -32,10 +32,7 @@ export function DayFigures({
 }) {
   return (
     <div className="grid grid-cols-1 gap-3">
-      <div className="grid grid-cols-1 gap-1">
-        <DayTrack records={records} size="lg" nowMin={isToday ? nowMin : undefined} />
-        <HourAxis />
-      </div>
+      <DayTrack records={records} nowMin={isToday ? nowMin : undefined} />
       <DayTotals sum={sum} />
       {nutrition && <NutritionPanel n={nutrition} soFar={isToday} average={averageKcal} />}
     </div>
