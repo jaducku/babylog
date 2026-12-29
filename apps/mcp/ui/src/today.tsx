@@ -8,7 +8,6 @@ import { Input } from "@babylog/ui/components/input";
 import { Tabs, TabsList, TabsTrigger } from "@babylog/ui/components/tabs";
 import { cn } from "@babylog/ui/utils";
 import { call } from "./app";
-import { babyAge } from "./labels";
 import { Collapse } from "./motion";
 import { DayRecords } from "./records";
 import { Recorder } from "./recorder";
@@ -83,33 +82,31 @@ export function BabyTabs({ data, load }: Pick<PageProps, "data" | "load">) {
   );
 }
 
-/** The baby's name and age, as on the web; the birth date is asked for right here when it is missing. */
+/** Above the today page: the babies to switch between, and the birth date asked for right here when it is missing. */
 export function BabyHeader({ data, run, load }: Pick<PageProps, "data" | "run" | "load">) {
   const { today } = data;
   const baby = data.baby!;
   const [asking, setAsking] = useState(false);
   const [birth, setBirth] = useState("");
+  if (data.babies.length < 2 && baby.birth_date) return null;
   return (
-    <header className="grid gap-2">
+    <div className="baby grid gap-2">
       <BabyTabs data={data} load={load} />
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h1 className="font-semibold">{baby.name}</h1>
-        {baby.birth_date ? (
-          <p className="text-[15px] font-medium tabular-nums">{babyAge(baby.birth_date, today) ?? `${baby.birth_date} 출생 예정`}</p>
-        ) : (
-          <button type="button" aria-expanded={asking} className="text-muted-foreground min-h-11 text-[13px] underline underline-offset-4" onClick={() => setAsking(!asking)}>
+      {!baby.birth_date && (
+        <>
+          <button type="button" aria-expanded={asking} className="text-muted-foreground min-h-11 justify-self-start text-[13px] underline underline-offset-4" onClick={() => setAsking(!asking)}>
             생일 등록하기
           </button>
-        )}
-      </div>
-      <Collapse show={asking && !baby.birth_date}>
-        <div className="flex gap-2 p-1">
-          <Input className="h-11 flex-1" type="date" max={today} value={birth} onChange={(e) => setBirth(e.target.value)} aria-label="생일" />
-          <Button className="h-11" disabled={!birth} onClick={() => run(() => call("manage_family", { action: "update_baby", baby: baby.id, birth_date: birth }))}>
-            저장
-          </Button>
-        </div>
-      </Collapse>
-    </header>
+          <Collapse show={asking}>
+            <div className="flex gap-2 p-1">
+              <Input className="h-11 flex-1" type="date" max={today} value={birth} onChange={(e) => setBirth(e.target.value)} aria-label="생일" />
+              <Button className="h-11" disabled={!birth} onClick={() => run(() => call("manage_family", { action: "update_baby", baby: baby.id, birth_date: birth }))}>
+                저장
+              </Button>
+            </div>
+          </Collapse>
+        </>
+      )}
+    </div>
   );
 }
