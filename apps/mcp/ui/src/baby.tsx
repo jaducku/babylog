@@ -1,5 +1,5 @@
 import { Pencil, Syringe } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MeasureBody, MeasureTable } from "@babylog/report/measures";
 import { NavRow } from "@babylog/report/nav";
 import { ProfileTable } from "@babylog/report/profile";
@@ -77,6 +77,7 @@ const SEX_NAME = { female: "여아", male: "남아" } as const;
 function ProfileForm({ baby, today, run, onDone }: { baby: Baby; today: string; run: Run; onDone: () => void }) {
   const [name, setName] = useState(baby.name);
   const [birth, setBirth] = useState(baby.birth_date ?? "");
+  const birthField = useRef<HTMLInputElement>(null);
   const [sex, setSex] = useState(baby.sex);
   const [weight, setWeight] = useState(baby.birth_weight_g != null ? fieldText("weight", baby.birth_weight_g) : "");
   const [height, setHeight] = useState(baby.birth_height_mm != null ? fieldText("height", baby.birth_height_mm) : "");
@@ -89,9 +90,11 @@ function ProfileForm({ baby, today, run, onDone }: { baby: Baby; today: string; 
   const cm = size(height, MEASURES.height.min, 70);
   const decimal = (set: (v: string) => void) => (e: { target: { value: string } }) => set(e.target.value.replace(/[^0-9.,]/g, ""));
   async function save() {
+    // A half-typed date reads as empty: it must not clear the birthday.
+    if (birthField.current?.reportValidity() === false) return;
     const args = {
       ...(name.trim() !== baby.name ? { baby_name: name.trim() } : {}),
-      ...(birth && birth !== baby.birth_date ? { birth_date: birth } : {}),
+      ...(birth !== (baby.birth_date ?? "") ? { birth_date: birth || null } : {}),
       sex,
       birth_weight_kg: kilos,
       birth_height_cm: cm,
@@ -105,7 +108,7 @@ function ProfileForm({ baby, today, run, onDone }: { baby: Baby; today: string; 
           <Input className="h-11" value={name} maxLength={50} onChange={(e) => setName(e.target.value)} aria-label="이름" />
         </Field>
         <Field label="생일">
-          <Input className="h-11" type="date" max={today} value={birth} onChange={(e) => setBirth(e.target.value)} aria-label="생일" />
+          <Input ref={birthField} className="h-11" type="date" max={today} value={birth} onChange={(e) => setBirth(e.target.value)} aria-label="생일" />
         </Field>
       </div>
       <Segmented label="성별" value={sex} options={SEX_NAME} onChange={setSex} allowEmpty />

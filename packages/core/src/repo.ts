@@ -36,7 +36,7 @@ const babyColumns = sql`id, name, to_char(birth_date, 'YYYY-MM-DD') as birth_dat
 /** A baby's basic facts to write. Undefined leaves a fact as it is; null clears it. */
 export interface BabyInput {
   name?: string;
-  birthDate?: string;
+  birthDate?: string | null;
   sex?: Sex | null;
   birthWeightG?: number | null;
   birthHeightMm?: number | null;

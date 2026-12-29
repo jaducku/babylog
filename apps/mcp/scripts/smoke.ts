@@ -181,6 +181,9 @@ const born = await call("manage_family", { action: "update_baby", baby: "하율"
 assert(text(born).includes("여아 · 출생 3.25kg, 50cm"), "a baby's sex and size at birth are kept");
 const kept = (await call("manage_family", { action: "update_baby", baby: "하율", birth_height_cm: null })).structuredContent as { baby: { birth_height_mm: number | null; birth_weight_g: number; sex: string } };
 assert(kept.baby.birth_height_mm === null && kept.baby.birth_weight_g === 3250 && kept.baby.sex === "female", "one fact is cleared and the others stay");
+const undated = (await call("manage_family", { action: "update_baby", baby: "하율", birth_date: null })).structuredContent as { baby: { birth_date: string | null; birth_weight_g: number } };
+assert(undated.baby.birth_date === null && undated.baby.birth_weight_g === 3250, "a birth date can be cleared");
+await call("manage_family", { action: "update_baby", baby: "하율", birth_date: "2026-11-02" });
 const wRecs = await call("get_records", { type: "weight", days: 2 });
 assert((wRecs.structuredContent as { records: { type: string }[] }).records.every((r) => r.type === "weight"), "get_records(type=weight) lists only weighings");
 assert(text(await call("show_baby_log", {})).includes("최근 몸무게"), "the dashboard tells the latest weight");

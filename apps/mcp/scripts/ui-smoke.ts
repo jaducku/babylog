@@ -262,6 +262,22 @@ try {
   await app.click(`${facts} button:has-text('저장')`);
   await app.waitForSelector("[data-profile]:has-text('3.2kg'):has-text('50.5cm'):has-text('여아')");
   check(true, "the basic facts are filled in on the baby page");
+  const birthField = `${facts} input[aria-label='생일']`;
+  await app.click(`${facts} button:has-text('고치기')`);
+  await app.focus(birthField);
+  await page.keyboard.press("Backspace"); // empties one part of the date only
+  check(await app.locator(birthField).evaluate((e: HTMLInputElement) => e.value === "" && e.validity.badInput), "the birthday is half typed");
+  await app.click(`${facts} button:has-text('저장')`);
+  await app.waitForTimeout(600);
+  check(await app.locator(birthField).isVisible(), "a half-typed birthday is not saved");
+  await app.fill(birthField, "");
+  await app.click(`${facts} button:has-text('저장')`);
+  await app.waitForFunction(() => /생일\s*없음/.test(document.querySelector("[data-profile]")?.textContent ?? ""));
+  check(true, "a cleared birthday is gone");
+  await app.click(`${facts} button:has-text('고치기')`);
+  await app.fill(birthField, inDays(-66));
+  await app.click(`${facts} button:has-text('저장')`);
+  await app.waitForSelector("[data-profile]:has-text('생후 67일째')");
   check(await app.locator("[data-to=weight]:has-text('4.29kg')").count() && await app.locator("[data-to=temperature]:has-text('38.2℃')").count(), "the latest of each measurement is listed");
   await app.waitForTimeout(400);
   await shot(page, "21-baby");

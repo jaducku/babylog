@@ -741,7 +741,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       inputSchema: z.object({
         action: z.enum(["status", "create", "add_baby", "update_baby", "invite", "join", "leave"]),
         baby_name: z.string().min(1).max(50).optional(),
-        birth_date: dateSchema.optional().describe("아기 생일 YYYY-MM-DD (나이 계산에 씀)"),
+        birth_date: dateSchema.nullable().optional().describe("아기 생일 YYYY-MM-DD (나이 계산에 씀)"),
         sex: z.enum(repo.SEXES).nullable().optional().describe("female=여아, male=남아"),
         birth_weight_kg: z.number().min(0.3).max(8).nullable().optional().describe("태어났을 때 몸무게(kg). 지금 몸무게는 log_measurement"),
         birth_height_cm: z.number().min(20).max(70).nullable().optional().describe("태어났을 때 키(cm)"),
