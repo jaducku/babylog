@@ -146,6 +146,7 @@ await turn(page, "[data-back]", "baby");
 await turn(page, "[data-to=temperature]", "temperature");
 check((await page.textContent("[data-measure=temperature]"))!.includes("38℃ 이상"), "a high temperature says so in words");
 check((await page.locator("[data-measure=temperature] [data-high-line]").count()) === 1 && (await page.locator("[data-measure=temperature] [data-dose-mark]").count()) === 2, "the temperature line has 38℃ drawn in, and the medicines given");
+check((await page.textContent("[data-line=temperature]"))!.includes("21:40"), "a medicine given after the last reading widens the line to its own time");
 await page.goBack();
 await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "baby");
 check(true, "browser back returns to the page before");

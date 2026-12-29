@@ -161,7 +161,7 @@ function measureChange(r: repo.RecordRow, prev: repo.RecordRow | null): string {
 }
 
 /** How a measurement went over a period, and against the size at birth. */
-function course(type: repo.MeasureType, records: repo.RecordRow[], baby?: repo.Baby): string[] {
+function course(type: repo.MeasureType, records: repo.RecordRow[], baby: repo.Baby): string[] {
   const { column } = repo.MEASURES[type];
   const points = records.flatMap((r) => (r.type === type && r[column] != null ? [{ date: r.local_date, value: r[column]! }] : []));
   const [first, last] = [points[0], points.at(-1)];
@@ -175,8 +175,8 @@ function course(type: repo.MeasureType, records: repo.RecordRow[], baby?: repo.B
     const days = Math.round((Date.parse(last.date) - Date.parse(first.date)) / 86_400_000);
     lines.push(`기간 중 ${name}: ${measureText(type, first.value)} → ${measureText(type, last.value)} (${measureDelta(type, last.value - first.value)}, ${days}일 사이 ${points.length}회)`);
   }
-  const born = type === "weight" ? baby?.birth_weight_g : type === "height" ? baby?.birth_height_mm : null;
-  if (born != null) lines.push(`출생 때 ${measureText(type, born)}보다 ${measureDelta(type, last.value - born)}${baby?.birth_date ? ` (${baby.birth_date} 출생)` : ""}`);
+  const born = type === "weight" ? baby.birth_weight_g : type === "height" ? baby.birth_height_mm : null;
+  if (born != null) lines.push(`출생 때 ${measureText(type, born)}보다 ${measureDelta(type, last.value - born)}${baby.birth_date ? ` (${baby.birth_date} 출생)` : ""}`);
   return lines;
 }
 
@@ -429,7 +429,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         ...(last?.diaper ? [`마지막 기저귀: ${ago(last.diaper.at)}`] : []),
         ...latestMeasures(last),
         ...(dose ? [`최근 먹인 약: ${describeRecord(dose)}`] : []),
-        ...(measure ? course(measure, records, baby) : []),
+        // one baby's course: with several babies and none chosen, the records are not one series
+        ...(measure && baby ? course(measure, records, baby) : []),
         "",
         ...(summary.length ? summary.flatMap((s) => {
               const n = nutrition.find((x) => x.date === s.date);

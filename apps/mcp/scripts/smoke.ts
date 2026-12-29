@@ -349,7 +349,7 @@ const badMed = await call("manage_supplements", { action: "add", name: "해열�
 assert(badMed.isError, "a medicine takes no label values");
 const med = await call("manage_supplements", { action: "add", name: "해열제", kind: "medicine", unit: "ml", serving: 2.5, memo: "처방" });
 assert(text(med).includes("약을 등록했습니다") && text(med).includes("[약] 해열제"), "a medicine is registered by name, unit and dose");
-const dosed = await call("manage_supplements", { action: "log", supplement: "해열제", entries: [{ at: `${yesterday}T09:10` }, { at: `${yesterday}T15:20`, dose: 3 }] });
+const dosed = await call("manage_supplements", { action: "log", supplement: "해열제", entries: [{ at: `${yesterday}T09:10` }, { at: `${yesterday}T21:40`, dose: 3 }] });
 const dosedData = dosed.structuredContent as { text: string; records: { supplement_kind: string; dose: number }[] };
 assert(dosedData.records.length === 2 && dosedData.records.every((r) => r.supplement_kind === "medicine") && dosedData.records[1]!.dose === 3 && text(dosed).includes("약 해열제 · 2.5ml"), "doses of a medicine are logged with their amount and time");
 const medDay = (await call("get_records", { date: yesterday })).structuredContent as unknown as { summary: { medicines: Record<string, number>; supplements: Record<string, number> }[]; nutrition: SupDay[] };

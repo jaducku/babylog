@@ -257,8 +257,11 @@ function MeasureLine({ type, points, doses }: { type: MeasureType; points: Measu
   const fever = type === "temperature";
   const values = points.map((p) => p.value);
   const { yMin, yMax } = scale(type, values);
-  const first = points[0]!;
-  const last = points.at(-1)!;
+  // The line runs from the first to the last of what is on it: a medicine given before the first reading
+  // or after the last one widens it, so each mark stands at its own time.
+  const shown: (Timed & { id: string })[] = [...points, ...doses].sort((a, b) => time(a) - time(b));
+  const first = shown[0]!;
+  const last = shown.at(-1)!;
   const [t0, t1] = [time(first), time(last)];
   // 4% inset on both ends so the end points are not cut by the edge
   const xAt = (t: number) => 0.04 + (t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 0.5) * 0.92;
@@ -268,7 +271,7 @@ function MeasureLine({ type, points, doses }: { type: MeasureType; points: Measu
   const name = TYPE_NAME[type];
   // A temperature's days are told apart by a line at each midnight.
   const nights = fever ? Array.from({ length: Math.floor(t1 / DAY) - Math.floor(t0 / DAY) }, (_, i) => (Math.floor(t0 / DAY) + i + 1) * DAY) : [];
-  const edge = (r: Measurement) => (r.id === "birth" ? `출생 ${short(r.local_date)}` : fever ? `${short(r.local_date)} ${r.local_time}` : short(r.local_date));
+  const edge = (r: Timed & { id: string }) => (r.id === "birth" ? `출생 ${short(r.local_date)}` : fever ? `${short(r.local_date)} ${r.local_time}` : short(r.local_date));
   return (
     <div data-rise data-line={type} className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
       <svg aria-hidden="true" className="h-32 w-8 overflow-visible text-[13px] tabular-nums sm:h-40">

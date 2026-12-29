@@ -500,7 +500,6 @@ try {
   check(await fits(supReport.app), "the supplement trend counts the days");
   check(await supReport.app.locator(".medicine-days:has-text('해열제')").count(), "and medicines have their own days");
   await supReport.page.close();
-  await mcp.close();
 
   // a second baby: tabs above the name switch between them
   const two = await open("light");
@@ -521,6 +520,11 @@ try {
   await two.app.click("[role=tab]:has-text('하율')");
   await two.app.waitForSelector(row("비타민D"));
   check(await fits(two.app), "tabs switch between two babies");
+  // two babies' weights are two series: their change is told for a chosen baby only
+  await mcp.callTool({ name: "log_measurement", arguments: { baby: "하준", weight_kg: 7 } });
+  const said = async (args: object) => ((await mcp.callTool({ name: "get_records", arguments: { type: "weight", date: inDays(-10), days: 11, ...args } })).content as { text?: string }[]).map((c) => c.text ?? "").join("\n");
+  check(!(await said({})).includes("기간 중 몸무게") && (await said({ baby: "하율" })).includes("기간 중 몸무게"), "a measurement's change is not told across babies");
+  await mcp.close();
   await shot(two.page, "16-two-babies");
   await two.page.close();
 
