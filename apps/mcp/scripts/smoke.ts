@@ -174,6 +174,26 @@ assert((await call("edit_record", { id: tId, weight_kg: 4 })).isError, "a temper
 assert((await call("log_measurement", { temperature_c: 98.6 })).isError, "a temperature in ℉ is refused");
 const temps = (await call("get_records", { type: "temperature", days: 2 })).structuredContent as { records: { type: string }[]; summary: { measures: { temperature: { value: number; times: number } } }[] };
 assert(temps.records.length === 2 && temps.summary[0]!.measures.temperature.value === 38.2 && temps.summary[0]!.measures.temperature.times === 2, "a day's temperature is its highest");
+// several at once (a page of a notebook): all or none, likely doubles pointed out, and the words are in the data too
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const page1 = await call("log_measurement", { entries: [{ temperature_c: 37.1, at: `${daysAgo(4)}T14:00` }, { temperature_c: 37.6, at: `${daysAgo(4)}T18:00`, memo: "접종 후" }, { temperature_c: 37.3, weight_kg: 4.0, at: `${daysAgo(4)}T22:00` }] });
+const page1Data = page1.structuredContent as { text: string; records: { id: string; type: string; memo: string | null }[]; repeats: unknown[] };
+assert(!page1.isError && page1Data.records.length === 4 && page1Data.repeats.length === 0 && text(page1).includes("4건 기록했습니다"), "several measurements are written in one call");
+assert(page1Data.text === text(page1) && page1Data.records[1]!.memo === "접종 후", "what is said is in the structured result too, and an entry keeps its own note");
+const twice = await call("log_measurement", { temperature_c: 37.1, at: `${daysAgo(4)}T14:00` });
+assert((twice.structuredContent as { repeats: unknown[] }).repeats.length === 1 && text(twice).includes("중복이면"), "the same kind in the same minute is pointed out as a likely double");
+await call("edit_record", { id: (twice.structuredContent as { record: { id: string } }).record.id, delete: true });
+const before = ((await call("get_records", { date: daysAgo(5), days: 2 })).structuredContent as { records: unknown[] }).records.length;
+const half = await call("log_diaper", { kind: "wet", entries: [{ at: `${daysAgo(5)}T08:00` }, { at: "2099-01-01T00:00:00Z" }] });
+assert(half.isError && text(half).includes("2번째 항목"), "one wrong entry is named");
+assert(((await call("get_records", { date: daysAgo(5), days: 2 })).structuredContent as { records: unknown[] }).records.length === before, "and nothing of that call is written");
+const feeds = await call("log_feeding", { kind: "breast", entries: [{ at: `${daysAgo(5)}T08:00`, side: "left", duration_min: 10 }, { at: `${daysAgo(5)}T11:00`, kind: "pumped", amount_ml: 60 }] });
+assert(text(feeds).includes("직수") && text(feeds).includes("유축") && (feeds.structuredContent as { records: unknown[] }).records.length === 2, "an entry changes what differs and keeps the rest");
+// what a tool does to what is there: adding tools say they destroy nothing
+const marks = Object.fromEntries(tools.tools.map((t) => [t.name, t.annotations ?? {}]));
+assert(["log_feeding", "log_diaper", "log_measurement"].every((t) => marks[t]!.destructiveHint === false) && marks.edit_record!.destructiveHint === true, "tools that only add are marked so");
+assert(tools.tools.every((t) => t.annotations?.openWorldHint === false), "no tool reaches outside the service");
+assert(/진단하지 말고/.test(mcp.getInstructions() ?? "") && /용량/.test(mcp.getInstructions() ?? ""), "the instructions say a temperature is only recorded");
 const inOrder = (await call("get_records", { days: 2 })).structuredContent as { records: { at: string }[] };
 assert(inOrder.records.length > 5 && inOrder.records.every((r, i, all) => i === 0 || Date.parse(all[i - 1]!.at) <= Date.parse(r.at)), "records are listed in the order of time");
 // basic facts are the baby's own, apart from what is measured
@@ -184,6 +204,11 @@ assert(kept.baby.birth_height_mm === null && kept.baby.birth_weight_g === 3250 &
 const undated = (await call("manage_family", { action: "update_baby", baby: "하율", birth_date: null })).structuredContent as { baby: { birth_date: string | null; birth_weight_g: number } };
 assert(undated.baby.birth_date === null && undated.baby.birth_weight_g === 3250, "a birth date can be cleared");
 await call("manage_family", { action: "update_baby", baby: "하율", birth_date: "2026-11-02" });
+// a measurement over months, against the size at birth; everything else stays within a month
+const grown = await call("get_records", { type: "weight", date: "2026-11-02", days: 120 });
+assert(!grown.isError && text(grown).includes("기간 중 몸무게: 4kg → 4.25kg") && text(grown).includes("출생 때 3.25kg보다 +1kg"), "a weight over months is told with its change and against birth");
+assert((grown.structuredContent as { baby: { birth_weight_g: number } }).baby.birth_weight_g === 3250, "and the size at birth is in the data");
+assert((await call("get_records", { days: 120 })).isError, "other records are listed a month at most");
 const wRecs = await call("get_records", { type: "weight", days: 2 });
 assert((wRecs.structuredContent as { records: { type: string }[] }).records.every((r) => r.type === "weight"), "get_records(type=weight) lists only weighings");
 assert(text(await call("show_baby_log", {})).includes("최근 몸무게"), "the dashboard tells the latest weight");
@@ -319,6 +344,20 @@ await call("manage_supplements", { action: "remove", supplement: "이름만" });
 const homeSup = (await call("show_baby_log", {})).structuredContent as unknown as { supplements: { name: string }[]; summary: { supplements: Record<string, number> } };
 assert(homeSup.supplements.map((s) => s.name).join() === "비타민D,유산균", "the home screen lists supplements in use");
 assert(homeSup.summary.supplements["이름만"] === 1, "a removed supplement keeps its records");
+// medicines: registered beside supplements, the fact of a dose only, no part in the nutrition
+const badMed = await call("manage_supplements", { action: "add", name: "해열제", kind: "medicine", unit: "ml", serving: 2.5, nutrients: { iron_mg: 1 } });
+assert(badMed.isError, "a medicine takes no label values");
+const med = await call("manage_supplements", { action: "add", name: "해열제", kind: "medicine", unit: "ml", serving: 2.5, memo: "처방" });
+assert(text(med).includes("약을 등록했습니다") && text(med).includes("[약] 해열제"), "a medicine is registered by name, unit and dose");
+const dosed = await call("manage_supplements", { action: "log", supplement: "해열제", entries: [{ at: `${yesterday}T09:10` }, { at: `${yesterday}T21:40`, dose: 3 }] });
+const dosedData = dosed.structuredContent as { text: string; records: { supplement_kind: string; dose: number }[] };
+assert(dosedData.records.length === 2 && dosedData.records.every((r) => r.supplement_kind === "medicine") && dosedData.records[1]!.dose === 3 && text(dosed).includes("약 해열제 · 2.5ml"), "doses of a medicine are logged with their amount and time");
+const medDay = (await call("get_records", { date: yesterday })).structuredContent as unknown as { summary: { medicines: Record<string, number>; supplements: Record<string, number> }[]; nutrition: SupDay[] };
+assert(medDay.summary[0]!.medicines["해열제"] === 2 && !medDay.summary[0]!.supplements["해열제"], "the day counts medicines apart from supplements");
+assert(!medDay.nutrition.some((d) => d.left_out.some((x) => x.includes("해열제")) || d.supplements.includes("해열제")), "a medicine is no part of the nutrition");
+const medHome = await call("show_baby_log", {});
+assert(text(medHome).includes("최근 먹인 약: ") && text(medHome).includes("해열제"), "the home screen tells the model the last medicine");
+assert((medHome.structuredContent as unknown as { supplements: { name: string; kind: string }[] }).supplements.find((s) => s.name === "해열제")?.kind === "medicine", "and lists it with its kind");
 // a day with supplements only
 const past = await call("manage_supplements", { action: "log", supplement: "비타민D", at: "2026-01-15T09:00" });
 assert(!past.isError, "an earlier dose can be logged");

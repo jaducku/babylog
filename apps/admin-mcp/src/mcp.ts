@@ -3,7 +3,7 @@ import type { User } from "@babylog/core/auth";
 import * as catalog from "@babylog/core/catalog";
 import { NUTRIENTS } from "@babylog/core/nutrition";
 import { UserError } from "@babylog/core/repo";
-import { guarded, ok } from "@babylog/mcp-kit";
+import { guarded, ok, say } from "@babylog/mcp-kit";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -78,7 +78,7 @@ export function createOperatorServer(user: User, audit: CallAudit | null): McpSe
         code: z.string().max(80).optional(),
         items: z.array(item).min(1).max(50).optional(),
       }),
-      annotations: { destructiveHint: true },
+      annotations: { destructiveHint: true, openWorldHint: false },
     },
     guard(async (a) => {
       const need = (v: unknown, what: string) => {
@@ -90,7 +90,7 @@ export function createOperatorServer(user: User, audit: CallAudit | null): McpSe
           const missing = (h: catalog.CatalogHit) =>
             [h.serving_g == null && h.form !== "liquid" && "조유", h.use_within_days == null && "개봉후일수", h.kcal_per_100ml == null && "kcal", !Object.keys(h.nutrients ?? {}).length && "영양성분"]
               .filter(Boolean).join("·");
-          return ok(
+          return say(
             hits.length
               ? `${hits.length}개${hits.length === 100 ? "(최대 100개, 검색어를 좁히세요)" : ""}:\n` +
                   hits.map((h) => `- ${catalog.describeCatalog(h)}${missing(h) ? ` [없음: ${missing(h)}]` : ""}`).join("\n")
@@ -108,7 +108,7 @@ export function createOperatorServer(user: User, audit: CallAudit | null): McpSe
           need(a.items, "items");
           const saved = await catalog.saveCatalog(a.items!, user.id);
           const made = saved.filter((s) => s.created).length;
-          return ok(
+          return say(
             `저장했습니다: 새 제품 ${made}개, 수정 ${saved.length - made}개\n` +
               saved.map((s) => `- ${s.created ? "추가" : "수정"} ${s.name} (code: ${s.code})`).join("\n"),
             { saved },

@@ -248,7 +248,8 @@ export function dayNutrition(date: string, { records, foods, supplements, birthD
   const given: { name: string; servings: number; nutrients: SupplementNutrients }[] = [];
   const unknown = new Map<string, number>(); // supplements without label values
   for (const r of records) {
-    if (r.type === "supplement" && r.local_date === date) {
+    // A medicine is given by the dose like a supplement, but is no part of the nutrition.
+    if (r.type === "supplement" && r.supplement_kind !== "medicine" && r.local_date === date) {
       const name = r.supplement_name ?? "영양제";
       const s = r.supplement_id ? supplements[r.supplement_id] : undefined;
       if (s && r.dose != null && Object.keys(s.nutrients).length) given.push({ name, servings: r.dose / s.serving, nutrients: s.nutrients });

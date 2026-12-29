@@ -352,6 +352,12 @@ const migrations: string[] = [
     and (type <> 'head' or head_mm is not null));
   create index records_baby_type_at on records (baby_id, type, at desc);
   `,
+  // 16: medicines beside supplements. Both are products given by the dose, so they share the table and
+  // the 'supplement' record type; the kind tells them apart (a medicine has no label values and stays
+  // out of the nutrition). User data: no operator grants.
+  `
+  alter table supplements add column kind text not null default 'supplement' check (kind in ('supplement', 'medicine'));
+  `,
 ];
 
 /**

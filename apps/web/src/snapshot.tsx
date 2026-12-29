@@ -25,7 +25,7 @@ export interface Snapshot {
 }
 
 /** Raise when Snapshot changes shape: devices then fetch it anew instead of drawing an old one. */
-export const SNAPSHOT_SCHEMA = 4;
+export const SNAPSHOT_SCHEMA = 5;
 export const SNAPSHOT_URL = "/app/snapshot.json";
 
 /** The query flag that asks for a sync before the report is drawn. */

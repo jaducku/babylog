@@ -1,6 +1,6 @@
 import { Pencil, Syringe } from "lucide-react";
 import { useRef, useState } from "react";
-import { MeasureBody, MeasureTable } from "@babylog/report/measures";
+import { birthOf, MeasureBody, MeasureTable } from "@babylog/report/measures";
 import { NavRow } from "@babylog/report/nav";
 import { ProfileTable } from "@babylog/report/profile";
 import { isMeasure, MEASURES, type MeasureType } from "@babylog/core/records";
@@ -137,7 +137,7 @@ export function MeasurePage({ data, run, type }: { data: Ready; run: Run; type: 
     <Card data-section={type} className="gap-4 px-4 py-4">
       <h2 className="font-semibold">{TYPE_NAME[type]}</h2>
       {points.length > 0 ? (
-        <MeasureBody type={type} points={points} todayStr={data.today} />
+        <MeasureBody type={type} points={points} todayStr={data.today} birth={birthOf(type, data.baby!)} doses={data.doses} />
       ) : (
         <p className="text-muted-foreground text-[13px]">아직 기록이 없어요. 아래 버튼이나 대화로 남길 수 있어요.</p>
       )}

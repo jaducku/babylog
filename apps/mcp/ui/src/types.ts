@@ -49,6 +49,8 @@ export type Dashboard =
       measures: Measurements;
       formula: { products: FormulaProduct[]; alerts: FormulaAlert[] };
       supplements: Supplement[];
+      /** Medicines given in the last 7 days, oldest first. */
+      doses: RecordRow[];
       /** National doses to see to now (past their window or in it). */
       vaccines: PlanItem[];
       vaccine_counts: VaccinePlan["counts"] | null;
@@ -57,10 +59,11 @@ export type Dashboard =
 
 export type Ready = Extract<Dashboard, { family: object }>;
 
-/** A supplement the family gives; a usual dose is `serving` of its unit. */
+/** A supplement or a medicine the family gives; a usual dose is `serving` of its unit. */
 export interface Supplement {
   id: string;
   name: string;
+  kind: "supplement" | "medicine";
   unit: string;
   serving: number;
 }
@@ -73,7 +76,7 @@ export interface RecordsView {
   days: number;
   today: string;
   timezone: string;
-  baby: { id: string; name: string } | null;
+  baby: Baby | null;
   babies: { id: string; name: string }[];
   summary: DaySummary[];
   /** Days with formula or supplements that have label values. */

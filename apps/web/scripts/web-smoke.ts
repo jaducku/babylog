@@ -145,6 +145,8 @@ check(true, "weight points are shown once the page is open");
 await turn(page, "[data-back]", "baby");
 await turn(page, "[data-to=temperature]", "temperature");
 check((await page.textContent("[data-measure=temperature]"))!.includes("38℃ 이상"), "a high temperature says so in words");
+check((await page.locator("[data-measure=temperature] [data-high-line]").count()) === 1 && (await page.locator("[data-measure=temperature] [data-dose-mark]").count()) === 2, "the temperature line has 38℃ drawn in, and the medicines given");
+check((await page.textContent("[data-line=temperature]"))!.includes("21:40"), "a medicine given after the last reading widens the line to its own time");
 await page.goBack();
 await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "baby");
 check(true, "browser back returns to the page before");
@@ -257,6 +259,7 @@ const csvText = await csv.text();
 check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
 check(csvText.includes("몸무게,") && csvText.includes(",4.25,") && csvText.includes(",38.2,") && csvText.includes(",55.5,"), "CSV export has the measurements");
 check(csvText.includes("비타민D,2방울"), "CSV export has the supplements");
+check(/,약,.*해열제,2\.5ml/.test(csvText), "and the medicines, named as such");
 const anon = await (await fetch(`${BASE}/app/export.csv`, { redirect: "manual" })).status;
 check(anon === 302, "CSV export needs a session");
 
