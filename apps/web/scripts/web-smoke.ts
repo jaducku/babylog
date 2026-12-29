@@ -155,6 +155,7 @@ check(await page.locator("a:has-text('액세스 토큰')").count(), "account and
 await turn(page, "[data-tab=records]", "records");
 check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "pages change without a page load");
 check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-label"))?.includes("오늘"), "calendar selects today");
+check(await page.evaluate(() => ((r) => r.bottom === innerHeight && r.left === 0 && r.width === document.documentElement.clientWidth)(document.querySelector("[data-tabbar]")!.getBoundingClientRect())), "the tabs stand at the bottom of a wide screen too");
 check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
 check(/비타민 D13µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
 check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0, "report draws today's track with feeding marks");

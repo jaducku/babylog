@@ -163,7 +163,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
 
   // ------------------------------------------------------------ UI
   registerAppResource(server, "아기 기록", UI_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-    contents: [{ uri: UI_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(UI_FILE, "utf8") }],
+    contents: [{ uri: UI_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(UI_FILE, "utf8"), _meta: { ui: { availableDisplayModes: ["inline", "fullscreen"] } } }],
   }));
 
   registerAppTool(

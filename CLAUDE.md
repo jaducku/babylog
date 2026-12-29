@@ -56,7 +56,7 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 - 유저 웹앱은 PWA다. 기록 동기화는 사용자가 당겨서 새로고침할 때만 한다(예외: 로그인 직후, 기기에 저장된 기록이 없을 때). 자동 동기화·폴링을 넣지 않는다.
   리포트 화면(`apps/web/src/snapshot.tsx`와 거기서 쓰는 `packages/report` 컴포넌트)은 서비스 워커에서도 그리므로 DB·Node 코드를 import 하지 않는다(`@babylog/core/records`·`vaccine-plan`·`format`, `@babylog/web-kit/lists`를 쓴다).
   `Snapshot` 구조를 바꾸면 `SNAPSHOT_SCHEMA`를 올린다.
-- MCP App과 웹 리포트는 같은 네 탭(오늘·기록·아기·더보기)이고, 탭 안의 항목은 "뒤로"가 있는 페이지로 연다. 탭과 페이지 목록은 `packages/report/src/nav.tsx` 한 곳에 둔다.
+- MCP App과 웹 리포트는 같은 네 탭(오늘·기록·아기·더보기)이고, 탭 안의 항목은 "뒤로"가 있는 페이지로 연다. 탭과 페이지 목록은 `packages/report/src/nav.tsx` 한 곳에 둔다. 탭은 늘 화면 맨 아래에 붙이고, MCP App은 화면에 맞춘 높이 안에서 스크롤한다(`autoResize`를 켜지 않는다).
   새 기능은 탭을 늘리지 말고 네 탭 안의 페이지로 넣는다. 입력·수정 폼은 페이지를 옮기지 않고 제자리에서 펼친다. 웹 페이지 주소는 `/app?view=…`로 둔다(서비스 워커가 `/app`만 그린다).
 - 기록 목록은 어디서나 이른 시각부터 보인다. `listRecords()`·`Snapshot`의 기록도 이 순서다.
 - 아기 정보는 둘로 나눈다. 바뀌지 않는 기본정보(이름·생일·성별·출생 몸무게와 키)는 `babies`, 잰 값(몸무게·체온·키·머리둘레)은 종류별 `records`다.

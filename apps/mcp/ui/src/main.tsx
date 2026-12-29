@@ -1,6 +1,6 @@
 import { AlertCircle, ExternalLink, Milk, Syringe, TrendingUp, Users } from "lucide-react";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isMeasure } from "@babylog/core/records";
 import { BackRow, isTab, NavRow, PAGES, TabBar, tabLabel, tabOf, type PageId, type Tab } from "@babylog/report/nav";
@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from "@babylog/ui/components/alert";
 import { Button } from "@babylog/ui/components/button";
 import { Card } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
-import { app, applyContext, call, syncModelContext } from "./app";
+import { app, applyContext, call, fitScreen, syncModelContext } from "./app";
 import { BabyPage, MeasurePage } from "./baby";
 import { FamilySection, Setup } from "./family";
 import { FormulaSection } from "./formula";
@@ -31,7 +31,10 @@ app.ontoolresult = (result) => {
   pending = sc;
   push(sc);
 };
-app.onhostcontextchanged = applyContext;
+app.onhostcontextchanged = (ctx) => {
+  applyContext(ctx);
+  fitScreen();
+};
 
 /**
  * Four tabs (today, records, baby, more), and a page of its own for each subject inside them.
@@ -74,16 +77,22 @@ function Root() {
 
   /** The direction the next page slides in from. */
   const dir = useRef(1);
+  /** What scrolls, where each page was scrolled to when it was left, and where the next one starts. */
+  const view = useRef<HTMLElement>(null);
+  const left = useRef(new Map<PageId, number>());
+  const start = useRef(0);
   function turn(next: PageId, from: Tab = tabOf(next)) {
     dir.current = PAGES.indexOf(next) < PAGES.indexOf(page) ? -1 : 1;
+    left.current.set(page, view.current?.scrollTop ?? 0);
+    // Back to the tab a page was opened from: where it was. Anywhere else begins at the top.
+    start.current = next === tab && !isTab(page) ? (left.current.get(next) ?? 0) : 0;
     setPage(next);
     setTab(from);
-    window.scrollTo(0, 0);
   }
 
   /** Opens a page; what is not in the dashboard is read as it opens. */
   function open(next: PageId) {
-    if (next === page) return;
+    if (next === page) return view.current?.scrollTo({ top: 0, behavior: "smooth" });
     setError(null);
     turn(next, isTab(next) ? next : tab);
     const baby = ready?.baby?.id;
@@ -192,77 +201,79 @@ function Root() {
     <LazyMotion features={domMax} strict>
       <MotionConfig reducedMotion="user" transition={SPRING}>
         <BusyBar busy={busy} />
-        <div className="mx-auto max-w-[480px] overflow-x-clip pt-[calc(var(--safe-top,0px))] pr-[calc(var(--safe-right,0px))] pb-[calc(var(--safe-bottom,0px))] pl-[calc(var(--safe-left,0px))]">
+        {/* As tall as the frame: the page scrolls, the tabs do not. */}
+        <div className="flex h-dvh flex-col pt-[calc(var(--safe-top,0px))] pr-[calc(var(--safe-right,0px))] pl-[calc(var(--safe-left,0px))]">
+          <main ref={view} aria-busy={busy} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+            <div className={cn("mx-auto flex max-w-[480px] flex-col gap-4 p-4", busy && "pointer-events-none")}>
+              {error && (
+                <Alert variant="destructive" onClick={() => setError(null)}>
+                  <AlertCircle />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+              <AnimatePresence mode="wait" initial={false} custom={dir.current}>
+                <m.div
+                  key={setup ? "setup" : page}
+                  data-page={setup ? "setup" : page}
+                  custom={dir.current}
+                  variants={PAGE}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  className={cn("flex flex-col", isTab(page) ? "gap-6" : "gap-4")}
+                >
+                  <ScrollStart view={view} at={start} />
+                  {!setup && !isTab(page) && (
+                    <BackRow label={tabLabel(tab)} go={() => open(tab)}>
+                      {page !== "formula" && page !== "family" && babyName}
+                    </BackRow>
+                  )}
+                  {setup ? (
+                    data.family ? (
+                      <Card className="gap-4 px-4 py-4">
+                        <FamilySection data={data} run={run} />
+                      </Card>
+                    ) : (
+                      <Setup name={data.me.name} run={run} />
+                    )
+                  ) : page === "formula" && formulaView ? (
+                    <Subject id="formula" icon={<Milk className="text-chart-1" />} title="분유">
+                      <FormulaSection v={formulaView} act={formulaAct} search={search} />
+                    </Subject>
+                  ) : page === "vaccines" ? (
+                    <Subject id="vaccines" icon={<Syringe />} title="예방접종">
+                      {vaccines ? <VaccinesSection v={vaccines} act={vaccineAct} run={run} /> : <Waiting />}
+                    </Subject>
+                  ) : page === "trend" ? (
+                    <Subject id="period" icon={<TrendingUp />} title={period?.type ? `${TYPE_NAME[period.type]} 추이` : "최근 추이"}>
+                      {period ? <PeriodSection v={period} onDays={(days) => void during(() => fetchPeriod(days, period.type, period.baby?.id))} /> : <Waiting />}
+                    </Subject>
+                  ) : !props ? (
+                    <Loading />
+                  ) : page === "family" ? (
+                    <Subject id="family" icon={<Users />} title="가족">
+                      <FamilySection data={props.data} run={run} />
+                    </Subject>
+                  ) : page === "today" ? (
+                    <TodayPage {...props} />
+                  ) : page === "records" ? (
+                    <RecordsPage {...props} />
+                  ) : page === "baby" ? (
+                    <BabyPage {...props} />
+                  ) : isMeasure(page) ? (
+                    <MeasurePage key={props.data.baby!.id} data={props.data} run={run} type={page} />
+                  ) : (
+                    <MorePage data={props.data} open={open} />
+                  )}
+                </m.div>
+              </AnimatePresence>
+            </div>
+          </main>
           {!setup && (
-            <div className="sticky top-0 z-10 px-4 pt-4">
-              <Card className="py-0">
-                <TabBar active={tab} to={(t) => () => open(t)} />
-              </Card>
+            <div data-tabbar className="bg-card shrink-0 border-t px-4 pb-[calc(var(--safe-bottom,0px))]">
+              <TabBar active={tab} to={(t) => () => open(t)} className="mx-auto max-w-[480px]" />
             </div>
           )}
-          <main aria-busy={busy} className={cn("flex flex-col gap-4 p-4", busy && "pointer-events-none")}>
-            {error && (
-              <Alert variant="destructive" onClick={() => setError(null)}>
-                <AlertCircle />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            <AnimatePresence mode="wait" initial={false} custom={dir.current}>
-              <m.div
-                key={setup ? "setup" : page}
-                data-page={setup ? "setup" : page}
-                custom={dir.current}
-                variants={PAGE}
-                initial="enter"
-                animate="center"
-                exit="exit"
-                className={cn("flex flex-col", isTab(page) ? "gap-6" : "gap-4")}
-              >
-                {!setup && !isTab(page) && (
-                  <BackRow label={tabLabel(tab)} go={() => open(tab)}>
-                    {page !== "formula" && page !== "family" && babyName}
-                  </BackRow>
-                )}
-                {setup ? (
-                  data.family ? (
-                    <Card className="gap-4 px-4 py-4">
-                      <FamilySection data={data} run={run} />
-                    </Card>
-                  ) : (
-                    <Setup name={data.me.name} run={run} />
-                  )
-                ) : page === "formula" && formulaView ? (
-                  <Subject id="formula" icon={<Milk className="text-chart-1" />} title="분유">
-                    <FormulaSection v={formulaView} act={formulaAct} search={search} />
-                  </Subject>
-                ) : page === "vaccines" ? (
-                  <Subject id="vaccines" icon={<Syringe />} title="예방접종">
-                    {vaccines ? <VaccinesSection v={vaccines} act={vaccineAct} run={run} /> : <Waiting />}
-                  </Subject>
-                ) : page === "trend" ? (
-                  <Subject id="period" icon={<TrendingUp />} title={period?.type ? `${TYPE_NAME[period.type]} 추이` : "최근 추이"}>
-                    {period ? <PeriodSection v={period} onDays={(days) => void during(() => fetchPeriod(days, period.type, period.baby?.id))} /> : <Waiting />}
-                  </Subject>
-                ) : !props ? (
-                  <Loading />
-                ) : page === "family" ? (
-                  <Subject id="family" icon={<Users />} title="가족">
-                    <FamilySection data={props.data} run={run} />
-                  </Subject>
-                ) : page === "today" ? (
-                  <TodayPage {...props} />
-                ) : page === "records" ? (
-                  <RecordsPage {...props} />
-                ) : page === "baby" ? (
-                  <BabyPage {...props} />
-                ) : isMeasure(page) ? (
-                  <MeasurePage key={props.data.baby!.id} data={props.data} run={run} type={page} />
-                ) : (
-                  <MorePage data={props.data} open={open} />
-                )}
-              </m.div>
-            </AnimatePresence>
-          </main>
         </div>
       </MotionConfig>
     </LazyMotion>
@@ -275,6 +286,14 @@ const PAGE = {
   center: { opacity: 1, x: 0, transition: { x: SOFT, opacity: { duration: 0.18 } } },
   exit: (dir: number) => ({ opacity: 0, x: dir * -24, transition: { duration: 0.1, ease: EASE_OUT } }),
 };
+
+/** Puts the view where the page that just came in starts. */
+function ScrollStart({ view, at }: { view: RefObject<HTMLElement | null>; at: RefObject<number> }) {
+  useLayoutEffect(() => {
+    if (view.current) view.current.scrollTop = at.current;
+  }, [view, at]);
+  return null;
+}
 
 /** A page about one subject: a card with its title. */
 function Subject({ id, icon, title, children }: { id: string; icon: ReactNode; title: string; children: ReactNode }) {
@@ -327,6 +346,7 @@ app
   .then(async () => {
     const ctx = app.getHostContext();
     if (ctx) applyContext(ctx);
+    fitScreen();
     // The host normally sends the result of the opening call right after connecting; fetch only if it doesn't.
     for (let i = 0; i < 15 && !pending; i++) await new Promise((r) => setTimeout(r, 100));
     if (!pending) {

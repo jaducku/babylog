@@ -72,11 +72,9 @@
 
 /* ---------------------------------------------------------------- pages (client/report.ts) */
 
-/* The tab bar stands still at the bottom of a phone's screen; the page ends above it. */
-@media (max-width: 47.99rem) {
-  [data-tabbar] { padding-bottom: env(safe-area-inset-bottom); }
-  body:has([data-tabbar]) { padding-bottom: calc(3.5rem + env(safe-area-inset-bottom)); }
-}
+/* The tab bar stands still at the bottom of the screen; the page ends above it. */
+[data-tabbar] { padding-bottom: env(safe-area-inset-bottom); }
+body:has([data-tabbar]) { padding-bottom: calc(3.5rem + 1px + env(safe-area-inset-bottom)); }
 body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 
 /* Another page: it slides in from the side it lies on, under the header and the tabs. */

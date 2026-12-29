@@ -51,12 +51,24 @@ async function open(theme: "light" | "dark", extra = "", width = 390): Promise<{
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
   await page.waitForTimeout(500); // forms unfold and marks move into place
+  // The page scrolls inside its frame: stretch the frame so the picture has all of it.
+  const frame = page.locator("iframe");
+  const before = await frame.evaluate((e) => (e as HTMLElement).style.height);
+  const tall = await page.frames()[1]!.evaluate(() => document.querySelector("main")!.scrollHeight - document.querySelector("main")!.clientHeight);
+  await frame.evaluate((e, h) => ((e as HTMLElement).style.height = `${e.clientHeight + h}px`), tall);
   await page.screenshot({ path: `${SHOTS}/ui-${name}.png`, fullPage: true });
+  await frame.evaluate((e, h) => ((e as HTMLElement).style.height = h), before);
 };
+/** The tabs are at the bottom edge of the frame, and the frame fits the screen. */
+const barFits = (app: Frame) =>
+  app.evaluate(() => {
+    const bar = document.querySelector("[data-tabbar]")!.getBoundingClientRect();
+    return Math.abs(bar.bottom - innerHeight) < 1 && bar.left === 0 && bar.width === innerWidth && innerHeight <= screen.height && document.documentElement.scrollHeight <= innerHeight;
+  });
 /** No sideways scroll once the screen has slid in; a screen that stays too wide fails. */
 const fits = (app: Frame) =>
   app
-    .waitForFunction(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth, null, { timeout: 3000 })
+    .waitForFunction(() => [document.documentElement, document.querySelector("main")!].every((e) => e.scrollWidth <= e.clientWidth), null, { timeout: 3000 })
     .then(() => true, () => false);
 const modelContext = (page: Page) => page.evaluate(() => (window as { modelContext?: string }).modelContext ?? "");
 
@@ -89,6 +101,7 @@ try {
   await app.waitForSelector("h1:has-text('하율')");
   check((await app.locator("[data-tabs] [data-tab]").count()) === 4, "family created from the setup screen, and the tabs come with it");
 
+  check(await barFits(app), "the tabs stand at the bottom of a frame that fits the screen");
   // the birth date is asked for where it is missing
   const seoul = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(d);
   const inDays = (n: number) => seoul(new Date(Date.now() + n * 86_400_000));
@@ -168,6 +181,16 @@ try {
   await tab(app, "records");
   check((await app.locator("section[aria-label='지금']").count()) === 0 && (await app.getAttribute("[data-tab=records]", "aria-current")) === "page", "the records tab opens in place of today");
   await tappable(app, "records");
+  await app.evaluate(() => document.querySelector("main")!.scrollTo(0, 9999));
+  const scrolled = await app.evaluate(() => document.querySelector("main")!.scrollTop);
+  check(scrolled > 0 && (await barFits(app)), "a long page scrolls above the tabs, which stay");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ui-28-fit.png` });
+  await into(app, "trend");
+  check((await app.evaluate(() => document.querySelector("main")!.scrollTop)) === 0, "a page opens at its top");
+  await app.click("[data-back]");
+  await arrive(app, "records");
+  await app.waitForFunction((y) => Math.abs(document.querySelector("main")!.scrollTop - y) < 2, scrolled);
+  check(true, "back returns to where the tab was scrolled to");
 
   // calendar: a week, the week before, the month; a day shows its records and takes new ones
   await app.click("button[aria-label='이전 주']");
@@ -483,6 +506,7 @@ try {
     const wide = await open("light", "", 1280);
     await wide.app.waitForSelector("button.row");
     await shot(wide.page, "17-home-desktop");
+    await wide.page.screenshot({ path: `${SHOTS}/ui-29-fit-desktop.png` });
     await tab(wide.app, "records");
     await shot(wide.page, "27-records-desktop");
   }

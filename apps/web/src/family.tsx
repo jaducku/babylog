@@ -74,7 +74,7 @@ family.get("/app/family", async (req, res) => {
     res,
     <Page title="가족" session={req.session} area="app" tabs>
       <AppTabs active="more" />
-      <div className="mx-auto grid max-w-md grid-cols-1 gap-6 md:pt-6">
+      <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
         <BackRow label="더보기" go="/app?view=more" />
         <h1 className="text-base font-semibold">{ctx.familyName}</h1>
         <Card>
