@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Droplets, Milk, Pill, Ruler, Tablets, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Droplets, Milk, Pill, Tablets, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -43,13 +43,16 @@ export interface CalendarProps {
   toMonth: (month: string) => Go;
   /** Only the week of the selected day; the arrows then move by a week. */
   week?: boolean;
+  /** Makes the title a button that unfolds the week to its month and back (an app's calendar). */
+  onToggle?: () => void;
 }
 
 /**
- * A month grid (Sunday first), or one week of it. Each past day leads to its records and shows the
- * day's feeding and diaper counts, a temperature and whether the baby was measured; future days are inert. Needs no script.
+ * A month grid (Sunday first), or one week of it. Each past day leads to its records and shows what
+ * was recorded as a dot for each kind (feeding, diaper, measurement), or the temperature when it was a
+ * high one; the numbers are in the day below. Future days are inert. Needs no script.
  */
-export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMonth, week = false }: CalendarProps) {
+export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMonth, week = false, onToggle }: CalendarProps) {
   const [y, m] = month.split("-").map(Number);
   const first = `${month}-01`;
   const lead = weekday(first);
@@ -67,7 +70,7 @@ export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMont
   const away = week ? !cells.includes(todayStr) : month !== thisMonth;
 
   return (
-    <div className="grid grid-cols-1 gap-3">
+    <div className="grid grid-cols-1 gap-1">
       <div className="flex items-center justify-between gap-2">
         <Button asChild variant="ghost" size="icon-lg">
           <Act go={prev} data-cal-link="prev" aria-label={`이전 ${unit}`} title={`이전 ${unit}`}>
@@ -75,9 +78,18 @@ export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMont
           </Act>
         </Button>
         <div className="flex items-center gap-2">
-          <h3 data-cal-title className="text-base font-semibold tabular-nums">
-            {y}년 {m}월
-          </h3>
+          {onToggle ? (
+            <Button variant="ghost" className="h-11 gap-1 px-2" aria-expanded={!week} aria-label={`${y}년 ${m}월, ${week ? "한 달 보기" : "한 주만 보기"}`} onClick={onToggle}>
+              <h3 data-cal-title className="text-base font-semibold tabular-nums">
+                {y}년 {m}월
+              </h3>
+              <ChevronDown className={cn("text-muted-foreground transition-transform duration-200", !week && "rotate-180")} />
+            </Button>
+          ) : (
+            <h3 data-cal-title className="text-base font-semibold tabular-nums">
+              {y}년 {m}월
+            </h3>
+          )}
           {away && (
             <Button asChild variant="outline">
               <Act go={week ? toDay(todayStr) : toMonth(thisMonth)} data-cal-link={month < thisMonth ? "next" : "prev"}>
@@ -99,7 +111,7 @@ export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMont
         )}
       </div>
 
-      <table data-cal-grid className="w-full table-fixed border-separate border-spacing-x-0 border-spacing-y-1">
+      <table data-cal-grid className="w-full table-fixed border-separate border-spacing-0">
         <thead>
           <tr>
             {[...WEEKDAYS].map((w) => (
@@ -137,9 +149,10 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
   const measured = sum ? MEASURE_TYPES.map((t) => dayMeasure(sum, t)).filter(Boolean) : [];
   const counts = sum && (sum.feedings + sum.diapers > 0 || measured.length > 0);
   const temperature = sum?.measures.temperature?.value;
+  const high = temperature != null && isHigh("temperature", temperature);
   const label = `${Number(date.slice(5, 7))}월 ${day}일${isToday ? " 오늘" : ""}${
     counts
-      ? `, 수유 ${sum.feedings}회, 기저귀 ${sum.diapers}회${measured.map((m) => `, ${m}`).join("")}${temperature != null && isHigh("temperature", temperature) ? `, ${HIGH_TEMP_C}℃ 이상` : ""}`
+      ? `, 수유 ${sum.feedings}회, 기저귀 ${sum.diapers}회${measured.map((m) => `, ${m}`).join("")}${high ? `, ${HIGH_TEMP_C}℃ 이상` : ""}`
       : future
         ? ""
         : ", 기록 없음"
@@ -149,7 +162,7 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
     <>
       <span
         className={cn(
-          "flex size-7 items-center justify-center rounded-full text-[15px] tabular-nums transition-colors duration-200",
+          "flex size-8 items-center justify-center rounded-full text-[15px] tabular-nums transition-colors duration-200",
           isToday && "ring-foreground font-semibold ring-1 ring-inset",
           // Selection follows aria-current so the page script can move it the moment a day is tapped.
           "group-aria-[current=date]:bg-primary group-aria-[current=date]:text-primary-foreground group-aria-[current=date]:font-semibold group-aria-[current=date]:ring-0",
@@ -157,33 +170,23 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
       >
         {day}
       </span>
-      {counts && (
-        <span className="grid gap-1 text-[13px] leading-none tabular-nums">
-          {sum.feedings > 0 && (
-            <span className="inline-flex items-center justify-center gap-1">
-              <Milk aria-hidden="true" className="text-brand size-3 shrink-0" />
-              {sum.feedings}
-            </span>
-          )}
-          {sum.diapers > 0 && (
-            <span className="inline-flex items-center justify-center gap-1">
-              <Droplets aria-hidden="true" className="text-chart-2 size-3 shrink-0" />
-              {sum.diapers}
-            </span>
-          )}
-          {temperature != null && (
-            <span className={cn("text-center", isHigh("temperature", temperature) && "text-destructive font-semibold")}>{temperature.toFixed(1)}°</span>
-          )}
-          {(sum.measures.weight || sum.measures.height || sum.measures.head) && (
-            <span className="inline-flex items-center justify-center">
-              <Ruler aria-hidden="true" className="text-chart-3 size-3 shrink-0" />
-            </span>
-          )}
-        </span>
-      )}
+      {/* One line under the number, the same height on every day: what was recorded, or a high temperature. */}
+      <span aria-hidden="true" className="flex h-4 items-center justify-center gap-1 text-[13px] leading-none tabular-nums">
+        {high ? (
+          <span className="text-destructive font-semibold">{temperature.toFixed(1)}°</span>
+        ) : (
+          counts && (
+            <>
+              {sum.feedings > 0 && <span className="bg-chart-1 size-1.5 rounded-full" />}
+              {sum.diapers > 0 && <span className="bg-chart-2 size-1.5 rounded-full" />}
+              {measured.length > 0 && <span className="bg-chart-3 size-1.5 rounded-full" />}
+            </>
+          )
+        )}
+      </span>
     </>
   );
-  const cls = "flex min-h-16 flex-col items-center gap-1 rounded-lg py-1";
+  const cls = "flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg py-1";
   if (future) {
     return (
       <span className={cn(cls, "text-muted-foreground/50")} aria-label={label}>
@@ -211,67 +214,48 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
 
 // ---------------------------------------------------------------- the chosen day
 
-/** Two boxes side by side: the day's feedings and diapers with their breakdown. */
+/** The day in a line for each kind recorded: feedings and diapers with their breakdown, then what was measured and given. */
 export function DayTotals({ sum }: { sum: DaySummary }) {
   const feed: string[] = [];
   if (sum.formula_ml) feed.push(`분유 ${sum.formula_ml}ml`);
   if (sum.pumped_ml) feed.push(`유축 ${sum.pumped_ml}ml`);
   if (sum.breast_min) feed.push(`직수 ${sum.breast_min}분`);
+  if (sum.formula_cost) feed.push(`분유 비용 ${won(sum.formula_cost)}`);
   return (
-    <div className="grid grid-cols-2 gap-2">
-      <Box icon={<Milk className="text-brand size-4" />} label="수유" value={`${sum.feedings}회`} facts={feed} extra={sum.formula_cost ? `분유 비용 ${won(sum.formula_cost)}` : undefined} />
-      <Box icon={<Droplets className="text-chart-2 size-4" />} label="기저귀" value={`${sum.diapers}회`} facts={[`소변 ${sum.wet} · 대변 ${sum.dirty}`]} />
+    <ul data-totals className="bg-muted/50 divide-y rounded-lg border">
+      <Total icon={<Milk className="text-chart-1" />} label="수유" value={`${sum.feedings}회`} facts={feed.join(" · ")} />
+      <Total icon={<Droplets className="text-chart-2" />} label="기저귀" value={`${sum.diapers}회`} facts={`소변 ${sum.wet} · 대변 ${sum.dirty}`} />
       {MEASURE_TYPES.map((type) => {
         const m = sum.measures[type];
         if (!m) return null;
         const Icon = MEASURE_ICON[type];
         return (
-          <div key={type} className="bg-muted/50 col-span-2 flex items-center gap-2 rounded-lg border px-3 py-3">
-            <span className="text-muted-foreground flex items-center gap-2 text-[13px] font-medium">
-              <Icon className="text-chart-3 size-4" />
-              {TYPE_NAME[type]}
-              {m.times > 1 && ` ${m.times}회${type === "temperature" ? " · 최고" : " · 마지막"}`}
-            </span>
-            <MeasureValue type={type} value={m.value} className="ml-auto" />
-          </div>
+          <Total
+            key={type}
+            icon={<Icon className="text-chart-3" />}
+            label={`${TYPE_NAME[type]}${m.times > 1 ? ` ${m.times}회${type === "temperature" ? " · 최고" : " · 마지막"}` : ""}`}
+            value={<MeasureValue type={type} value={m.value} />}
+          />
         );
       })}
-      {[
-        { key: "supplements", icon: <Pill className="size-4" />, label: "영양제", text: supplementTimes(sum) },
-        { key: "medicines", icon: <Tablets className="size-4" />, label: "약", text: medicineTimes(sum) },
-      ].map(
-        (given) =>
-          given.text && (
-            <div key={given.key} data-given={given.key} className="bg-muted/50 col-span-2 flex items-center gap-3 rounded-lg border px-3 py-3">
-              <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-[13px] font-medium">
-                {given.icon}
-                {given.label}
-              </span>
-              <span className="ml-auto text-right text-[15px] font-semibold break-keep">{given.text}</span>
-            </div>
-          ),
-      )}
-    </div>
+      {supplementTimes(sum) && <Total given="supplements" icon={<Pill />} label="영양제" value={supplementTimes(sum)} />}
+      {medicineTimes(sum) && <Total given="medicines" icon={<Tablets />} label="약" value={medicineTimes(sum)} />}
+    </ul>
   );
 }
 
-function Box({ icon, label, value, facts, extra }: { icon: ReactNode; label: string; value: string; facts: string[]; extra?: string }) {
+function Total({ icon, label, value, facts, given }: { icon: ReactNode; label: string; value: ReactNode; facts?: string; given?: string }) {
   return (
-    <div className="bg-muted/50 grid content-start gap-1 rounded-lg border p-3">
-      <div className="text-muted-foreground flex items-center gap-2 text-[13px] font-medium">
-        {icon}
-        {label}
+    <li data-given={given} className="grid gap-1 px-3 py-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-[13px] font-medium [&_svg]:size-4">
+          {icon}
+          {label}
+        </span>
+        <span className="text-right text-[15px] font-semibold break-keep tabular-nums">{value}</span>
       </div>
-      <div className="text-base font-semibold tracking-tight tabular-nums">{value}</div>
-      {facts.length > 0 && (
-        <div className="text-muted-foreground grid text-[13px] leading-relaxed tabular-nums">
-          {facts.map((f) => (
-            <span key={f}>{f}</span>
-          ))}
-        </div>
-      )}
-      {extra && <div className="text-muted-foreground text-[13px] tabular-nums">{extra}</div>}
-    </div>
+      {facts && <p className="text-muted-foreground text-[13px] break-keep tabular-nums">{facts}</p>}
+    </li>
   );
 }
 

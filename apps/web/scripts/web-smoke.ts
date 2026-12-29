@@ -160,7 +160,8 @@ check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-l
 check(await page.evaluate(() => ((r) => r.bottom === innerHeight && r.left === 0 && r.width === document.documentElement.clientWidth)(document.querySelector("[data-tabbar]")!.getBoundingClientRect())), "the tabs stand at the bottom of a wide screen too");
 check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
 check(/비타민 D13µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
-check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0, "report draws today's track with feeding marks");
+check((await page.locator("[data-cal-day] [data-track-of=feeding] [data-pop]").count()) > 0 && (await page.locator("[data-cal-day] [data-track-of=diaper] [data-pop]").count()) > 0, "report draws today's timeline with a track for feedings and one for diapers");
+check((await page.locator("#calendar a[aria-current=date]").evaluate((e) => e.getBoundingClientRect().height)) < 64, "a day of the calendar is a compact cell");
 const dayTitle = () => page.textContent("[data-cal-day] [data-slot=card-title]");
 const todayTitle = await dayTitle();
 await page.click("#calendar a[aria-label='이전 달']");
