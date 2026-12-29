@@ -12,6 +12,8 @@ import { send } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 import { config } from "./config.js";
 import { signedIn } from "./family.js";
+import { BackRow } from "@babylog/report/nav";
+import { AppTabs } from "./app-tabs.js";
 import { Page } from "./page.js";
 
 /**
@@ -103,8 +105,10 @@ async function tokenPage(req: Request, res: Response, { made, error }: { made?: 
   ) : null;
   send(
     res,
-    <Page title="액세스 토큰" session={req.session} area="app">
+    <Page title="액세스 토큰" session={req.session} area="app" tabs>
+      <AppTabs active="more" />
       <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
+        <BackRow label="더보기" go="/app?view=more" />
         <div className="grid grid-cols-1 gap-2">
           <h1 className="text-base font-semibold">액세스 토큰</h1>
           <p className="text-muted-foreground text-[15px] leading-relaxed break-keep">
@@ -173,9 +177,6 @@ async function tokenPage(req: Request, res: Response, { made, error }: { made?: 
             </CardContent>
           </Card>
         )}
-        <Button asChild variant="ghost" className="h-11">
-          <a href="/app">리포트로 돌아가기</a>
-        </Button>
       </div>
       {made && <script src={`/static/client/token.js?v=${version}`} defer />}
     </Page>,

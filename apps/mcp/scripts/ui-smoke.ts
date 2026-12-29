@@ -4,9 +4,9 @@
  *
  *   npx tsx scripts/ui-smoke.ts            (SHOTS=<dir> to save screenshots)
  *
- * New account → start a family → log, correct and delete records in place → the calendar and an
- * earlier day → the folded subjects (weight, trends, family, vaccinations, formula) → what each
- * tool opens. Claude receives what was done in the screen through updateModelContext.
+ * New account → start a family → log, correct and delete records in place → the records tab (calendar,
+ * an earlier day, trends) → the baby tab (facts, measurements, vaccinations) → the rest (formula, family)
+ * → the page each tool opens. Claude receives what was done in the screen through updateModelContext.
  */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -51,17 +51,37 @@ async function open(theme: "light" | "dark", extra = "", width = 390): Promise<{
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
   await page.waitForTimeout(500); // forms unfold and marks move into place
+  // The page scrolls inside its frame: stretch the frame so the picture has all of it.
+  const frame = page.locator("iframe");
+  const before = await frame.evaluate((e) => (e as HTMLElement).style.height);
+  const tall = await page.frames()[1]!.evaluate(() => document.querySelector("main")!.scrollHeight - document.querySelector("main")!.clientHeight);
+  await frame.evaluate((e, h) => ((e as HTMLElement).style.height = `${e.clientHeight + h}px`), tall);
   await page.screenshot({ path: `${SHOTS}/ui-${name}.png`, fullPage: true });
+  await frame.evaluate((e, h) => ((e as HTMLElement).style.height = h), before);
 };
+/** The tabs are at the bottom edge of the frame, and the frame fits the screen. */
+const barFits = (app: Frame) =>
+  app.evaluate(() => {
+    const bar = document.querySelector("[data-tabbar]")!.getBoundingClientRect();
+    return Math.abs(bar.bottom - innerHeight) < 1 && bar.left === 0 && bar.width === innerWidth && innerHeight <= screen.height && document.documentElement.scrollHeight <= innerHeight;
+  });
 /** No sideways scroll once the screen has slid in; a screen that stays too wide fails. */
 const fits = (app: Frame) =>
   app
-    .waitForFunction(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth, null, { timeout: 3000 })
+    .waitForFunction(() => [document.documentElement, document.querySelector("main")!].every((e) => e.scrollWidth <= e.clientWidth), null, { timeout: 3000 })
     .then(() => true, () => false);
 const modelContext = (page: Page) => page.evaluate(() => (window as { modelContext?: string }).modelContext ?? "");
 
-/** Unfold one of the subjects at the end of the screen. */
-const unfold = (app: Frame, id: string) => app.click(`[data-section=${id}] > button`);
+/** Goes to a tab, or opens a page inside the one that shows, and waits until the last page is gone. */
+const arrive = (app: Frame, page: string) => app.waitForFunction((p) => document.querySelectorAll("[data-page]").length === 1 && document.querySelector(`[data-page=${p}]`), page);
+async function tab(app: Frame, name: string) {
+  await app.click(`[data-tab=${name}]`);
+  await arrive(app, name);
+}
+async function into(app: Frame, page: string) {
+  await app.click(`[data-to=${page}]`);
+  await arrive(app, page);
+}
 const row = (text: string) => `button.row:has-text('${text}')`;
 /** Every control can be hit with a thumb. */
 async function tappable(app: Frame, what: string) {
@@ -79,8 +99,9 @@ try {
   await app.fill("input[placeholder='아기 이름']", "하율");
   await app.click("button:has-text('시작하기')");
   await app.waitForSelector("h1:has-text('하율')");
-  check(true, "family created from the setup screen");
+  check((await app.locator("[data-tabs] [data-tab]").count()) === 4, "family created from the setup screen, and the tabs come with it");
 
+  check(await barFits(app), "the tabs stand at the bottom of a frame that fits the screen");
   // the birth date is asked for where it is missing
   const seoul = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(d);
   const inDays = (n: number) => seoul(new Date(Date.now() + n * 86_400_000));
@@ -124,6 +145,8 @@ try {
   await app.click(".recorder button:has-text('저장')");
   await app.waitForSelector(row("양 많음"));
   check(true, "diaper with color, texture and memo saved");
+  const times = await app.$$eval(".day button.row", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
+  check(times.length === 3 && times.every((t, i) => i === 0 || times[i - 1]! <= t) && (await app.locator(".day button.row").last().innerText()).includes("양 많음"), "today's records are in the order they happened");
   const ctx = await modelContext(page);
   check(ctx.includes("기록했습니다") && ctx.includes("다시 기록하지 말 것"), "Claude is told what was recorded in the screen");
 
@@ -151,7 +174,23 @@ try {
     for (let k = 0; k < 3 + (i % 3); k++)
       await mcp.callTool({ name: "log_diaper", arguments: { kind: (["wet", "dirty", "both"] as const)[(k + i) % 3], at: `${day}T${String(8 + k * 3).padStart(2, "0")}:30` } });
     if (i % 2 === 0) await mcp.callTool({ name: "log_weight", arguments: { weight_kg: 4.3 - i * 0.03, at: `${day}T10:00` } });
+    if (i % 3 === 0) await mcp.callTool({ name: "log_measurement", arguments: { temperature_c: 36.5 + i * 0.1, height_cm: 57 - i * 0.2, at: `${day}T19:00` } });
   }
+
+  // tabs: today's page gives way to the records, and comes back
+  await tab(app, "records");
+  check((await app.locator("section[aria-label='지금']").count()) === 0 && (await app.getAttribute("[data-tab=records]", "aria-current")) === "page", "the records tab opens in place of today");
+  await tappable(app, "records");
+  await app.evaluate(() => document.querySelector("main")!.scrollTo(0, 9999));
+  const scrolled = await app.evaluate(() => document.querySelector("main")!.scrollTop);
+  check(scrolled > 0 && (await barFits(app)), "a long page scrolls above the tabs, which stay");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ui-28-fit.png` });
+  await into(app, "trend");
+  check((await app.evaluate(() => document.querySelector("main")!.scrollTop)) === 0, "a page opens at its top");
+  await app.click("[data-back]");
+  await arrive(app, "records");
+  await app.waitForFunction((y) => Math.abs(document.querySelector("main")!.scrollTop - y) < 2, scrolled);
+  check(true, "back returns to where the tab was scrolled to");
 
   // calendar: a week, the week before, the month; a day shows its records and takes new ones
   await app.click("button[aria-label='이전 주']");
@@ -170,22 +209,9 @@ try {
   await app.click("[data-cal-title] + a, [data-cal-title] + button");
   await app.waitForSelector(`[aria-current=date][data-cal-date='${inDays(0)}']`);
   await app.waitForSelector(row("양 많음"));
-  check((await app.locator("circle[data-ring]").count()) === 2, "the rings fill toward the usual gap");
-
-  // weight: the form starts from the last weighing and tells the change; the section draws the line
-  await app.click("button[aria-label='몸무게 기록']");
-  check((await app.inputValue("input[aria-label='몸무게 (kg)']")) === "4.24", "weight form starts from the last weighing");
-  await app.click("button[aria-label='50g 늘리기']");
-  check(await app.locator("text=지난번 4.24kg보다 +50g").count(), "weight form shows the change");
-  await app.click(".recorder button:has-text('저장')");
-  await app.waitForSelector("[data-section=weight]:has-text('4.29kg')");
-  await unfold(app, "weight");
-  await app.waitForSelector("[data-section=weight] svg[aria-label^='몸무게 변화']");
-  check(true, "a weighing logged, and the weight section draws the line");
-  await unfold(app, "weight");
 
   // trends
-  await unfold(app, "period");
+  await into(app, "trend");
   await app.waitForSelector("[data-section=period] svg[aria-label='일별 수유']");
   await app.click("[data-section=period] svg[aria-label='일별 수유']", { position: { x: 80, y: 60 } });
   check(/\d+회 · \d+ml/.test((await app.textContent("[data-section=period] [aria-live=polite]")) ?? ""), "tapping a day of the trend reads its values");
@@ -193,19 +219,100 @@ try {
   await app.waitForFunction(() => document.querySelector("[data-section=period]")?.textContent?.includes("하루 평균") && document.querySelector("[data-section=period] [data-state=on]")?.textContent === "14일");
   check(true, "the trend covers a longer period");
   await shot(page, "6-trend");
-  await unfold(app, "period");
+  await app.click("[data-back]:has-text('기록')");
+  await arrive(app, "records");
+  check(true, "back leads to the tab the page was opened from");
+
+  // measurements: one button, one form for all four; weight starts from the last one, a temperature is read afresh
+  await tab(app, "today");
+  check((await app.locator("circle[data-ring]").count()) === 2, "the rings fill toward the usual gap");
+  await app.click("button[aria-label='측정 기록']");
+  check((await app.inputValue("input[aria-label='몸무게 (kg)']")) === "4.24", "weight form starts from the last weighing");
+  await app.click("button[aria-label='50g 늘리기']");
+  check(await app.locator("text=지난번 4.24kg보다 +50g").count(), "weight form shows the change");
+  await app.click(".recorder button:has-text('저장')");
+  await app.waitForSelector(row("4.29kg"));
+  await app.waitForSelector(".recorder .record-form", { state: "detached" });
+  await app.click("button[aria-label='측정 기록']");
+  await app.click(".recorder [role=radio]:has-text('체온')");
+  check((await app.inputValue("input[aria-label='체온 (℃)']")) === "", "the temperature field starts empty");
+  check(await app.locator(".recorder button:has-text('저장')").isDisabled(), "nothing to save before a temperature is typed");
+  await app.fill("input[aria-label='체온 (℃)']", "98");
+  check(await app.locator("text=30 ~ 43℃ 사이로 적어 주세요").count(), "an impossible temperature is pointed out");
+  await app.fill("input[aria-label='체온 (℃)']", "38.2");
+  await tappable(app, "measurement form");
+  await shot(page, "18-temperature-form");
+  await app.click(".recorder button:has-text('저장')");
+  await app.waitForSelector(row("38.2℃"));
+  check((await app.innerText(row("38.2℃"))).includes("38℃ 이상"), "a temperature is logged, and a high one says so in words");
+  await shot(page, "19-today");
+
+  // the baby: facts, and the latest of each measurement
+  await tab(app, "baby");
+  await tappable(app, "baby");
+  const facts = "[data-section=profile]";
+  await app.click(`${facts} button:has-text('고치기')`);
+  await app.click(`${facts} [role=radio]:has-text('여아')`);
+  await app.fill(`${facts} input[aria-label='출생 몸무게']`, "32");
+  check(await app.locator(`${facts} button:has-text('저장')`).isDisabled(), "an impossible weight at birth is not saved");
+  await app.fill(`${facts} input[aria-label='출생 몸무게']`, "3.2");
+  await app.fill(`${facts} input[aria-label='출생 키']`, "50.5");
+  await tappable(app, "the baby's facts, open");
+  await shot(page, "20-baby-edit");
+  await app.click(`${facts} button:has-text('저장')`);
+  await app.waitForSelector("[data-profile]:has-text('3.2kg'):has-text('50.5cm'):has-text('여아')");
+  check(true, "the basic facts are filled in on the baby page");
+  const birthField = `${facts} input[aria-label='생일']`;
+  await app.click(`${facts} button:has-text('고치기')`);
+  await app.focus(birthField);
+  await page.keyboard.press("Backspace"); // empties one part of the date only
+  check(await app.locator(birthField).evaluate((e: HTMLInputElement) => e.value === "" && e.validity.badInput), "the birthday is half typed");
+  await app.click(`${facts} button:has-text('저장')`);
+  await app.waitForTimeout(600);
+  check(await app.locator(birthField).isVisible(), "a half-typed birthday is not saved");
+  await app.fill(birthField, "");
+  await app.click(`${facts} button:has-text('저장')`);
+  await app.waitForFunction(() => /생일\s*없음/.test(document.querySelector("[data-profile]")?.textContent ?? ""));
+  check(true, "a cleared birthday is gone");
+  await app.click(`${facts} button:has-text('고치기')`);
+  await app.fill(birthField, inDays(-66));
+  await app.click(`${facts} button:has-text('저장')`);
+  await app.waitForSelector("[data-profile]:has-text('생후 67일째')");
+  check(await app.locator("[data-to=weight]:has-text('4.29kg')").count() && await app.locator("[data-to=temperature]:has-text('38.2℃')").count(), "the latest of each measurement is listed");
+  await app.waitForTimeout(400);
+  await shot(page, "21-baby");
+  await into(app, "weight");
+  await app.waitForSelector("[data-section=weight] svg[aria-label^='몸무게 변화']");
+  check(true, "a measurement opens its own page with the line");
+  await shot(page, "22-weight");
+  await app.click("[data-back]");
+  await arrive(app, "baby");
+  await into(app, "temperature");
+  await app.click("button:has-text('체온 기록하기')");
+  await app.fill("input[aria-label='체온 (℃)']", "37.4");
+  await app.click(".record-form button:has-text('저장')");
+  await app.waitForSelector("[data-section=temperature] li:has-text('37.4℃')");
+  const listed = await app.$$eval("[data-section=temperature] li", (els) => els.map((e) => e.textContent ?? ""));
+  check(listed.at(-1)!.includes("37.4℃") && listed.at(-2)!.includes("38.2℃"), "a new temperature is added at the end of its list");
+  await tappable(app, "temperature");
+  await shot(page, "23-temperature");
+  await app.click("[data-back]");
+  await arrive(app, "baby");
 
   // family: invite
-  await unfold(app, "family");
+  await tab(app, "more");
+  await tappable(app, "more");
+  await shot(page, "24-more");
+  await into(app, "family");
   await app.click("[data-section=family] button:has-text('가족 초대')");
   await app.waitForSelector(".invite code");
   check(/(\/join\/)?[A-Z0-9]{8}$/.test((await app.textContent(".invite code"))!.trim()), "an invite to send is shown");
   await tappable(app, "family");
   await shot(page, "7-family");
-  await unfold(app, "family");
 
   // vaccinations: due at two months, recorded in place
-  await unfold(app, "vaccines");
+  await tab(app, "baby");
+  await into(app, "vaccines");
   await app.waitForSelector(".todo .shot");
   const before = await app.locator(".todo .shot").count();
   await app.click(".todo .shot button >> nth=0");
@@ -215,10 +322,10 @@ try {
   await app.click("[data-section=vaccines] button:has-text('국가예방접종 전체')");
   await tappable(app, "vaccinations");
   await shot(page, "8-vaccines");
-  await unfold(app, "vaccines");
 
   // formula: register from the catalog list or by hand, open a can, add more
-  await unfold(app, "formula");
+  await tab(app, "more");
+  await into(app, "formula");
   await app.fill(".catalog-picker input[type=search]", "1단계");
   await app.waitForSelector(".catalog-hits button");
   check(true, "catalog search lists products");
@@ -261,16 +368,15 @@ try {
   check(true, "a can is removed from inside its row");
   await tappable(app, "formula");
   await shot(page, "10-formula");
-  await unfold(app, "formula");
 
-  // a notice leads to its subject alone, and one button back
+  // a notice leads to its page, and back to today
+  await tab(app, "today");
   await app.click(".notices button:has-text('유통기한')");
-  await app.waitForSelector("button:has-text('전체 기록 보기')");
+  await arrive(app, "formula");
   await app.waitForSelector(".product");
-  check((await app.locator("section[aria-label='지금']").count()) === 0, "a notice opens its subject alone");
-  await app.click("button:has-text('전체 기록 보기')");
-  await app.waitForSelector("section[aria-label='지금']");
-  check(true, "one button leads back to the whole screen");
+  await app.click("[data-back]:has-text('오늘')");
+  await arrive(app, "today");
+  check(true, "a notice opens its page, and back leads to today");
 
   await app.click("button[aria-label='수유 기록']");
   await app.click("[role=radio]:has-text('분유')");
@@ -291,17 +397,17 @@ try {
     (async () => {
       const t = await tool("manage_formula", { action: "list" });
       await t.app.waitForSelector(".product:has-text('100ml당 68kcal')");
-      check((await t.app.locator("section[aria-label='지금']").count()) === 0, "manage_formula opens the formula alone, with its energy");
-      await tappable(t.app, "formula alone");
+      check((await t.app.locator("section[aria-label='지금']").count()) === 0, "manage_formula opens the formula page, with its energy");
+      await tappable(t.app, "formula page");
       await t.page.close();
     })(),
     (async () => {
       const t = await tool("manage_vaccines", { action: "schedule" });
       await t.app.waitForSelector("[data-section=vaccines] .todo .shot");
-      await tappable(t.app, "vaccinations alone");
-      await t.app.click("button:has-text('전체 기록 보기')");
+      await tappable(t.app, "vaccinations page");
+      await tab(t.app, "today");
       await t.app.waitForSelector("section[aria-label='지금']");
-      check(true, "manage_vaccines opens the schedule alone, then the whole screen");
+      check(true, "manage_vaccines opens the schedule, and the tabs lead on from there");
       await t.page.close();
     })(),
     (async () => {
@@ -316,14 +422,27 @@ try {
     (async () => {
       const t = await tool("get_records", { type: "weight", days: 30 });
       await t.app.waitForSelector("svg[aria-label^='몸무게 변화']");
-      check(true, "get_records for weight opens the weight line");
+      check(true, "get_records for weight opens the weight page");
+      await t.page.close();
+    })(),
+    (async () => {
+      const t = await tool("get_records", { type: "temperature", days: 1 });
+      await t.app.waitForSelector("[data-page=temperature] svg[aria-label^='체온 변화']");
+      check(true, "get_records for temperature opens the temperature page");
+      await t.page.close();
+    })(),
+    (async () => {
+      const t = await tool("show_baby_log", { date: inDays(-3) });
+      await t.app.waitForSelector(`[data-page=records] [aria-current=date][data-cal-date='${inDays(-3)}']`);
+      await t.app.waitForSelector(row("36.8℃"));
+      check(true, "show_baby_log for a day opens the records tab on it");
       await t.page.close();
     })(),
     (async () => {
       const t = await tool("get_records", { date: inDays(-2), days: 1 });
       await t.app.waitForSelector(".day h2:has-text('일 (')");
       await t.app.waitForSelector(row("110ml"));
-      check(true, "get_records for one day opens that day's card");
+      check(true, "get_records for one day opens the records tab on that day");
       await t.page.close();
     })(),
   ]);
@@ -351,14 +470,17 @@ try {
   await sup.app.click(".day button:has-text('저장')");
   await sup.app.waitForSelector(row("1방울"));
   check(true, "a supplement's dose can be fixed");
+  await tab(sup.app, "records");
   await sup.app.click("button[aria-label='이전 주']");
   await sup.app.click(".day .supplements button:has-text('비타민D')");
   await sup.app.waitForSelector(".day input[aria-label='먹인 양']");
-  check(await sup.app.locator(".recorder button[aria-label*='비타민D'][aria-label*='오늘 먹임']").count(), "with another day chosen, today's buttons still say what was given today");
   check((await sup.app.locator(".day .recorder input[type=time]").count()) === 1, "an earlier day asks for the time");
   await sup.app.click(".day .recorder button:has-text('저장')");
   await sup.app.waitForSelector(row("2방울"));
-  await tappable(sup.app, "the whole screen");
+  await tab(sup.app, "today");
+  await sup.app.waitForSelector(".supplements button[aria-label*='비타민D'][aria-label*='더 먹임']");
+  check(true, "the today tab is today again, whatever day was open");
+  await tappable(sup.app, "today");
   await sup.page.close();
   const supReport = await tool("get_records", { type: "supplement", days: 14 });
   await supReport.app.waitForSelector(".supplement-days:has-text('14일 중 2일')");
@@ -366,15 +488,16 @@ try {
   await supReport.page.close();
   await mcp.close();
 
-  // a second baby: tabs on top switch between them, and an open trend follows
+  // a second baby: tabs above the name switch between them
   const two = await open("light");
   await two.app.waitForSelector("button.row");
-  await unfold(two.app, "period");
-  await two.app.waitForSelector("svg[aria-label='일별 수유']");
-  await unfold(two.app, "family");
+  await tab(two.app, "more");
+  await into(two.app, "family");
   await two.app.click("[data-section=family] button:has-text('아기 추가')");
   await two.app.fill("[data-section=family] input[aria-label='아기 이름']", "하준");
   await two.app.click("[data-section=family] button:text-is('추가')");
+  await two.app.waitForSelector("[data-section=family] li:has-text('하준')");
+  await tab(two.app, "today");
   await two.app.click("[role=tab]:has-text('하준')");
   await two.app.waitForSelector("h1:has-text('하준')");
   await two.app.waitForSelector("text=기록이 없어요");
@@ -390,13 +513,18 @@ try {
   if (SHOTS) {
     const dark = await open("dark");
     await dark.app.waitForSelector("button.row");
-    await unfold(dark.app, "weight");
-    await dark.page.waitForTimeout(600);
     await shot(dark.page, "15-home-dark");
+    await tab(dark.app, "baby");
+    await shot(dark.page, "25-baby-dark");
+    await into(dark.app, "temperature");
+    await shot(dark.page, "26-temperature-dark");
 
     const wide = await open("light", "", 1280);
     await wide.app.waitForSelector("button.row");
     await shot(wide.page, "17-home-desktop");
+    await wide.page.screenshot({ path: `${SHOTS}/ui-29-fit-desktop.png` });
+    await tab(wide.app, "records");
+    await shot(wide.page, "27-records-desktop");
   }
   console.log("\nui smoke passed");
 } finally {

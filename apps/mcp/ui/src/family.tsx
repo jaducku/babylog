@@ -1,16 +1,15 @@
 import { Check, Copy, Plus, UserPlus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { Input } from "@babylog/ui/components/input";
 import { call } from "./app";
 import { Field } from "./controls";
-import type { Run } from "./home";
 import { babyAge } from "./labels";
 import { Collapse } from "./motion";
 import markUrl from "./mark.png";
-import type { Baby, Ready } from "./types";
+import type { Ready, Run } from "./types";
 
 /** Before there is a family: start one, or join by a code. */
 export function Setup({ name, run }: { name: string | null; run: Run }) {
@@ -70,29 +69,6 @@ export function Setup({ name, run }: { name: string | null; run: Run }) {
   );
 }
 
-/** A baby's name and age, with the birth date to set or correct. */
-function BabyRow({ baby, today, run }: { baby: Baby; today: string; run: Run }) {
-  const [birth, setBirth] = useState(baby.birth_date ?? "");
-  useEffect(() => setBirth(baby.birth_date ?? ""), [baby.birth_date]);
-  const changed = birth !== "" && birth !== baby.birth_date;
-  return (
-    <li className="grid gap-2 py-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[15px] font-medium">{baby.name}</span>
-        <span className="text-muted-foreground text-[13px] tabular-nums">{baby.birth_date ? babyAge(baby.birth_date, today) : "생일 미등록"}</span>
-      </div>
-      <div className="flex gap-2">
-        <Input className="h-11 flex-1" type="date" max={today} value={birth} onChange={(e) => setBirth(e.target.value)} aria-label={`${baby.name} 생일`} />
-        {changed && (
-          <Button className="h-11" onClick={() => run(() => call("manage_family", { action: "update_baby", baby: baby.id, birth_date: birth }))}>
-            저장
-          </Button>
-        )}
-      </div>
-    </li>
-  );
-}
-
 interface Invite {
   code: string;
   expires_at: string;
@@ -132,7 +108,7 @@ function InviteBox({ invite }: { invite: Invite }) {
   );
 }
 
-/** Members and inviting, then the babies. */
+/** Members and inviting, then the babies (their facts are on the baby page). */
 export function FamilySection({ data, run }: { data: Ready; run: Run }) {
   const [invite, setInvite] = useState<Invite | null>(null);
   const [adding, setAdding] = useState(data.babies.length === 0);
@@ -157,7 +133,10 @@ export function FamilySection({ data, run }: { data: Ready; run: Run }) {
       )}
       <ul className="divide-y border-t">
         {data.babies.map((b) => (
-          <BabyRow key={b.id} baby={b} today={data.today} run={run} />
+          <li key={b.id} className="flex min-h-11 items-center justify-between gap-2 py-2">
+            <span className="text-[15px] font-medium">{b.name}</span>
+            <span className="text-muted-foreground text-[13px] tabular-nums">{b.birth_date ? babyAge(b.birth_date, data.today) : "생일 미등록"}</span>
+          </li>
         ))}
       </ul>
       {!adding && (

@@ -8,9 +8,8 @@ import { Input } from "@babylog/ui/components/input";
 import { Label } from "@babylog/ui/components/label";
 import { cn } from "@babylog/ui/utils";
 import { call } from "./app";
-import type { Run } from "./home";
 import { Collapse, listItem } from "./motion";
-import type { PlanItem, VaccinationRow, VaccinesView } from "./types";
+import type { PlanItem, Run, VaccinationRow, VaccinesView } from "./types";
 
 /** Run manage_vaccines with these arguments (the baby is added); false when it failed. */
 export type VaccineAct = (args: Record<string, unknown>) => Promise<boolean>;

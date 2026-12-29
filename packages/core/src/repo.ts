@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "./db.js";
 import type { User } from "./auth.js";
-import { RECORD_TYPES, TYPE_NAME, type Baby, type RecordRow, type RecordType } from "./records.js";
+import { MEASURE_TYPES, MEASURES, RECORD_TYPES, TYPE_NAME, type Baby, type MeasureType, type RecordRow, type RecordType, type Sex } from "./records.js";
 
 export * from "./records.js";
 
@@ -31,6 +31,29 @@ export const STOOL_TEXTURES = ["watery", "loose", "soft", "formed", "hard"] as c
 
 // ---------------------------------------------------------------- family
 
+const babyColumns = sql`id, name, to_char(birth_date, 'YYYY-MM-DD') as birth_date, sex, birth_weight_g, birth_height_mm`;
+
+/** A baby's basic facts to write. Undefined leaves a fact as it is; null clears it. */
+export interface BabyInput {
+  name?: string;
+  birthDate?: string | null;
+  sex?: Sex | null;
+  birthWeightG?: number | null;
+  birthHeightMm?: number | null;
+}
+
+/** The columns a BabyInput sets. */
+function babyValues(input: BabyInput): Record<string, unknown> {
+  const all = {
+    name: input.name?.trim(),
+    birth_date: input.birthDate,
+    sex: input.sex,
+    birth_weight_g: input.birthWeightG,
+    birth_height_mm: input.birthHeightMm,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined));
+}
+
 export async function getFamilyContext(user: User): Promise<FamilyContext | null> {
   const [fam] = await sql<{ id: string; name: string; timezone: string; role: "owner" | "member" }[]>`
     select f.id, f.name, f.timezone, m.role
@@ -38,8 +61,7 @@ export async function getFamilyContext(user: User): Promise<FamilyContext | null
     where m.user_id = ${user.id}`;
   if (!fam) return null;
   const babies = await sql<Baby[]>`
-    select id, name, to_char(birth_date, 'YYYY-MM-DD') as birth_date
-    from babies where family_id = ${fam.id} order by created_at`;
+    select ${babyColumns} from babies where family_id = ${fam.id} order by created_at`;
   return { familyId: fam.id, familyName: fam.name, timezone: fam.timezone, role: fam.role, babies };
 }
 
@@ -64,40 +86,32 @@ function validTimezone(tz: string): boolean {
 
 export async function createFamily(
   user: User,
-  input: { familyName?: string; babyName: string; birthDate?: string; timezone?: string },
+  input: { familyName?: string; timezone?: string; baby: BabyInput & { name: string } },
 ): Promise<FamilyContext> {
   if (await getFamilyContext(user)) throw new UserError("ALREADY_IN_FAMILY", "이미 가족에 속해 있습니다.");
   const tz = input.timezone ?? "Asia/Seoul";
   if (!validTimezone(tz)) throw new UserError("BAD_TIMEZONE", `알 수 없는 시간대입니다: ${tz}`);
-  const familyName = input.familyName?.trim() || `${input.babyName.trim()}네`;
+  const familyName = input.familyName?.trim() || `${input.baby.name.trim()}네`;
   await sql.begin(async (tx) => {
     const [fam] = await tx<{ id: string }[]>`
       insert into families (name, timezone) values (${familyName}, ${tz}) returning id`;
     await tx`insert into family_members (family_id, user_id, role) values (${fam!.id}, ${user.id}, 'owner')`;
-    await tx`insert into babies (family_id, name, birth_date)
-             values (${fam!.id}, ${input.babyName.trim()}, ${input.birthDate ?? null})`;
+    await tx`insert into babies ${tx({ family_id: fam!.id, ...babyValues(input.baby) })}`;
   });
   return (await getFamilyContext(user))!;
 }
 
-export async function addBaby(ctx: FamilyContext, name: string, birthDate?: string): Promise<Baby> {
+export async function addBaby(ctx: FamilyContext, input: BabyInput & { name: string }): Promise<Baby> {
   const [baby] = await sql<Baby[]>`
-    insert into babies (family_id, name, birth_date) values (${ctx.familyId}, ${name.trim()}, ${birthDate ?? null})
-    returning id, name, to_char(birth_date, 'YYYY-MM-DD') as birth_date`;
+    insert into babies ${sql({ family_id: ctx.familyId, ...babyValues(input) })} returning ${babyColumns}`;
   return baby!;
 }
 
-export async function updateBaby(
-  ctx: FamilyContext,
-  baby: Baby,
-  input: { name?: string; birthDate?: string },
-): Promise<Baby> {
+export async function updateBaby(ctx: FamilyContext, baby: Baby, input: BabyInput): Promise<Baby> {
+  const set = babyValues(input);
+  if (Object.keys(set).length === 0) return baby;
   const [row] = await sql<Baby[]>`
-    update babies set
-      name = coalesce(${input.name?.trim() ?? null}, name),
-      birth_date = coalesce(${input.birthDate ?? null}::date, birth_date)
-    where id = ${baby.id} and family_id = ${ctx.familyId}
-    returning id, name, to_char(birth_date, 'YYYY-MM-DD') as birth_date`;
+    update babies set ${sql(set)} where id = ${baby.id} and family_id = ${ctx.familyId} returning ${babyColumns}`;
   return row!;
 }
 
@@ -264,8 +278,9 @@ export interface DiaperInput {
   stool_color?: (typeof STOOL_COLORS)[number];
   stool_texture?: (typeof STOOL_TEXTURES)[number];
 }
-export interface WeightInput {
-  weight_g: number;
+export interface MeasureInput {
+  /** In the unit of the type's column (MEASURES): grams, ℃, mm. */
+  value: number;
 }
 export interface SupplementGiven {
   supplement_id: string;
@@ -280,7 +295,8 @@ function recordSelect(tz: string) {
       to_char(r.at at time zone ${tz}, 'YYYY-MM-DD') as local_date,
       r.feed_kind, r.side, r.amount_ml, r.duration_min,
       r.diaper_kind, r.stool_color, r.stool_texture, r.memo,
-      r.formula_product_id, fp.name as formula_name, r.formula_cost_won, r.weight_g,
+      r.formula_product_id, fp.name as formula_name, r.formula_cost_won,
+      r.weight_g, r.temp_c::float8 as temp_c, r.height_mm, r.head_mm,
       r.supplement_id, sp.name as supplement_name, sp.unit as supplement_unit, r.dose::float8 as dose,
       u.name as created_by_name
     from records r
@@ -304,7 +320,7 @@ export async function addRecord(
   input:
     | ({ type: "feeding" } & FeedingInput)
     | ({ type: "diaper" } & DiaperInput)
-    | ({ type: "weight" } & WeightInput)
+    | ({ type: MeasureType } & MeasureInput)
     | ({ type: "supplement" } & SupplementGiven),
   at?: string,
   memo?: string,
@@ -312,7 +328,7 @@ export async function addRecord(
   const t = await resolveTime(at, ctx.timezone);
   const f = input.type === "feeding" ? input : null;
   const d = input.type === "diaper" ? input : null;
-  const w = input.type === "weight" ? input : null;
+  const measured = (type: MeasureType) => (input.type === type ? input.value : null);
   const s = input.type === "supplement" ? input : null;
   if (f && f.feed_kind !== "breast" && f.side) f.side = undefined;
   if (f && f.feed_kind !== "formula") f.formula_product_id = undefined;
@@ -322,12 +338,13 @@ export async function addRecord(
   }
   const [row] = await sql<{ id: string }[]>`
     insert into records (family_id, baby_id, type, at, feed_kind, side, amount_ml, duration_min, formula_product_id,
-                         diaper_kind, stool_color, stool_texture, weight_g, supplement_id, dose, memo, created_by)
+                         diaper_kind, stool_color, stool_texture, weight_g, temp_c, height_mm, head_mm, supplement_id, dose, memo, created_by)
     values (${ctx.familyId}, ${baby.id}, ${input.type}, ${t},
             ${f?.feed_kind ?? null}, ${f?.side ?? null}, ${f?.amount_ml ?? null}, ${f?.duration_min ?? null},
             ${f?.formula_product_id ?? null},
             ${d?.diaper_kind ?? null}, ${d?.stool_color ?? null}, ${d?.stool_texture ?? null},
-            ${w?.weight_g ?? null}, ${s?.supplement_id ?? null}, ${s?.dose ?? null}, ${memo?.trim() || null}, ${user.id})
+            ${measured("weight")}, ${measured("temperature")}, ${measured("height")}, ${measured("head")},
+            ${s?.supplement_id ?? null}, ${s?.dose ?? null}, ${memo?.trim() || null}, ${user.id})
     returning id`;
   await priceRecord(row!.id);
   return getRecord(ctx, row!.id);
@@ -369,6 +386,9 @@ export interface RecordPatch {
   stool_color?: DiaperInput["stool_color"] | null;
   stool_texture?: DiaperInput["stool_texture"] | null;
   weight_g?: number;
+  temp_c?: number;
+  height_mm?: number;
+  head_mm?: number;
   supplement_id?: string;
   dose?: number;
   memo?: string | null;
@@ -383,7 +403,10 @@ export async function updateRecord(ctx: FamilyContext, id: string, patch: Record
   const keys = {
     feeding: ["feed_kind", "side", "amount_ml", "duration_min", "formula_product_id"],
     diaper: ["diaper_kind", "stool_color", "stool_texture"],
-    weight: ["weight_g"],
+    weight: [MEASURES.weight.column],
+    temperature: [MEASURES.temperature.column],
+    height: [MEASURES.height.column],
+    head: [MEASURES.head.column],
     supplement: ["supplement_id", "dose"],
   } as const;
   for (const k of keys[current.type]) {
@@ -409,12 +432,13 @@ export async function deleteRecord(ctx: FamilyContext, id: string): Promise<Reco
   return row;
 }
 
+/** Records of some days, oldest first (the latest `limit`). */
 export async function listRecords(
   ctx: FamilyContext,
   opts: { babyId?: string; from: string; days: number; type?: RecordType; limit?: number },
 ): Promise<RecordRow[]> {
   const tz = ctx.timezone;
-  return sql<RecordRow[]>`
+  const rows = await sql<RecordRow[]>`
     ${recordSelect(tz)}
     where r.family_id = ${ctx.familyId}
       and r.at >= (${opts.from}::date::timestamp at time zone ${tz})
@@ -423,6 +447,7 @@ export async function listRecords(
       ${opts.type ? sql`and r.type = ${opts.type}` : sql``}
     order by r.at desc, r.created_at desc
     limit ${opts.limit ?? 1000}`;
+  return rows.reverse();
 }
 
 /** Every record of the family, oldest first (CSV export). */
@@ -433,38 +458,37 @@ export async function exportRecords(ctx: FamilyContext, babyId?: string): Promis
     order by r.at, r.created_at`;
 }
 
-export async function lastRecords(ctx: FamilyContext, babyId: string) {
-  const rows = await sql<RecordRow[]>`
-    select * from (
-      (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'feeding' order by r.at desc, r.created_at desc limit 1)
-      union all
-      (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'diaper' order by r.at desc, r.created_at desc limit 1)
-      union all
-      (${recordSelect(ctx.timezone)} where r.baby_id = ${babyId} and r.type = 'weight' order by r.at desc, r.created_at desc limit 1)
-    ) x`;
-  return {
-    feeding: rows.find((r) => r.type === "feeding") ?? null,
-    diaper: rows.find((r) => r.type === "diaper") ?? null,
-    weight: rows.find((r) => r.type === "weight") ?? null,
-  };
+export type LastRecords = Record<Exclude<RecordType, "supplement">, RecordRow | null>;
+
+/** The baby's latest record of each type. */
+export async function lastRecords(ctx: FamilyContext, babyId: string): Promise<LastRecords> {
+  const types = RECORD_TYPES.filter((t) => t !== "supplement");
+  const last = await Promise.all(
+    types.map((t) => sql<RecordRow[]>`
+      ${recordSelect(ctx.timezone)}
+      where r.baby_id = ${babyId} and r.type = ${t} order by r.at desc, r.created_at desc limit 1`),
+  );
+  return Object.fromEntries(types.map((t, i) => [t, last[i]![0] ?? null])) as LastRecords;
 }
 
-/** A baby's weighings, oldest first (the latest `limit`). */
-export async function listWeights(ctx: FamilyContext, babyId: string, limit = 400): Promise<RecordRow[]> {
-  const rows = await sql<RecordRow[]>`
+/** A baby's measurements, oldest first (the latest `limit` of each type). */
+export async function listMeasurements(ctx: FamilyContext, babyId: string, limit = 400): Promise<RecordRow[]> {
+  return sql<RecordRow[]>`
     ${recordSelect(ctx.timezone)}
-    where r.family_id = ${ctx.familyId} and r.baby_id = ${babyId} and r.type = 'weight'
-    order by r.at desc, r.created_at desc
-    limit ${limit}`;
-  return rows.reverse();
+    where r.family_id = ${ctx.familyId} and r.id in (
+      select id from (
+        select id, row_number() over (partition by type order by at desc, created_at desc) as n
+        from records where baby_id = ${babyId} and type in ${sql(MEASURE_TYPES)}
+      ) x where n <= ${limit})
+    order by r.at, r.created_at`;
 }
 
-/** The weighing before `at` (to say how much was gained), or null. */
-export async function previousWeight(ctx: FamilyContext, babyId: string, at: string | Date, exceptId?: string): Promise<RecordRow | null> {
+/** The measurement of the same type before this one (to say how it changed), or null. */
+export async function previousMeasurement(ctx: FamilyContext, r: RecordRow): Promise<RecordRow | null> {
   const [row] = await sql<RecordRow[]>`
     ${recordSelect(ctx.timezone)}
-    where r.family_id = ${ctx.familyId} and r.baby_id = ${babyId} and r.type = 'weight' and r.at < ${new Date(at)}
-      ${exceptId ? sql`and r.id <> ${exceptId}` : sql``}
+    where r.family_id = ${ctx.familyId} and r.baby_id = ${r.baby_id} and r.type = ${r.type}
+      and r.at < ${new Date(r.at)} and r.id <> ${r.id}
     order by r.at desc, r.created_at desc limit 1`;
   return row ?? null;
 }

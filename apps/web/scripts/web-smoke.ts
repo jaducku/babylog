@@ -117,9 +117,48 @@ await page.goto(`${BASE}/app`);
 let body = await text(page);
 check(body.includes("하율"), "report shows the baby");
 check(body.includes("양 많음"), "report lists today's records with memo");
-check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-label"))?.includes("오늘"), "calendar selects today");
 check(/^(방금|\d+분 전|\d+시간)/.test((await page.textContent("time[data-ago]")) ?? ""), "last feeding shows elapsed time");
+// today's page: figures and records, earliest first
+check(body.includes("140ml"), "report reflects the edited amount");
+check(((await page.textContent("[data-cal-day]")) ?? "").includes("유산균"), "the day lists supplements");
+const clocks = await page.$$eval("[data-cal-day] tbody tr", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
+check(clocks.length > 3 && clocks.every((t, i) => i === 0 || clocks[i - 1]! <= t), "today's records are in the order they happened");
+check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
+await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
+check(true, "held-back elements are shown once the page script has run");
+
+// pages: a tab swaps the page without loading it, and the browser's back leads through them
+/** Follows a tab or a line, and waits until the page it opens has slid in. */
+const turn = async (p: Page, link: string, view: string) => {
+  await p.click(link);
+  await p.waitForFunction((v) => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === v && !document.documentElement.dataset.pageNav, view);
+};
 await page.evaluate(() => ((window as unknown as { __noReload: boolean }).__noReload = true));
+await turn(page, "[data-tab=baby]", "baby");
+check(page.url() === `${BASE}/app?view=baby` && (await page.getAttribute("[data-tab=baby]", "aria-current")) === "page", "a tab opens its page");
+check(/여아/.test((await page.textContent("[data-profile]")) ?? "") && (await page.textContent("[data-profile]"))!.includes("3.25kg"), "the baby page has the basic facts");
+check((await page.textContent("[data-to=weight]"))!.includes("4.25kg") && (await page.textContent("[data-to=temperature]"))!.includes("36.9℃"), "and the latest of each measurement");
+await turn(page, "[data-to=weight]", "weight");
+check((await page.locator("[data-line=weight] circle").count()) >= 2, "report draws the weight line");
+await page.waitForFunction(() => [...document.querySelectorAll("[data-line] circle")].every((e) => getComputedStyle(e).opacity === "1"));
+check(true, "weight points are shown once the page is open");
+await turn(page, "[data-back]", "baby");
+await turn(page, "[data-to=temperature]", "temperature");
+check((await page.textContent("[data-measure=temperature]"))!.includes("38℃ 이상"), "a high temperature says so in words");
+await page.goBack();
+await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "baby");
+check(true, "browser back returns to the page before");
+await turn(page, "[data-to=vaccines]", "vaccines");
+check((await text(page)).includes("국가예방접종 전체"), "vaccinations have their own page");
+await turn(page, "[data-tab=more]", "more");
+check(await page.locator("a:has-text('액세스 토큰')").count(), "account and family are under more");
+await turn(page, "[data-tab=records]", "records");
+check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "pages change without a page load");
+check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-label"))?.includes("오늘"), "calendar selects today");
+check(await page.evaluate(() => ((r) => r.bottom === innerHeight && r.left === 0 && r.width === document.documentElement.clientWidth)(document.querySelector("[data-tabbar]")!.getBoundingClientRect())), "the tabs stand at the bottom of a wide screen too");
+check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
+check(/비타민 D13µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
+check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0, "report draws today's track with feeding marks");
 const dayTitle = () => page.textContent("[data-cal-day] [data-slot=card-title]");
 const todayTitle = await dayTitle();
 await page.click("#calendar a[aria-label='이전 달']");
@@ -133,19 +172,9 @@ check((await text(page)).includes("양 많음"), "calendar returns to this month
 await page.goBack();
 await page.waitForFunction((t) => document.querySelector("[data-cal-day] [data-slot=card-title]")?.textContent !== t, todayTitle);
 check(/month=/.test(page.url()), "browser back returns to the previous month");
+await page.goto(`${BASE}/app?month=${new Date().toISOString().slice(0, 7)}`);
+check(await page.locator("#calendar").count(), "a link to a month from before there were pages opens the records");
 await page.goto(`${BASE}/app`);
-check(body.includes("140ml"), "report reflects the edited amount");
-check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
-check(/비타민 D13µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
-check(((await page.textContent("[data-cal-day]")) ?? "").includes("유산균"), "the day lists supplements");
-check((await page.locator("[data-cal-day] svg circle.fill-chart-1").count()) > 0, "report draws today's track with feeding marks");
-check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
-await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
-check(true, "held-back elements are shown once the page script has run");
-check((await text(page)).includes("4.25kg") && (await page.locator("[data-weight] circle").count()) >= 2, "report draws the weight line");
-await page.locator("[data-weight]").scrollIntoViewIfNeeded();
-await page.waitForFunction(() => [...document.querySelectorAll("[data-weight] circle")].every((e) => getComputedStyle(e).opacity === "1"));
-check(true, "weight points are shown once scrolled into view");
 {
   // pull to refresh, on a phone with the same session
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "ko-KR", storageState: await page.context().storageState() });
@@ -177,13 +206,17 @@ check(true, "weight points are shown once scrolled into view");
     if (new URL(r.url()).pathname === "/app" && !r.fromServiceWorker()) reached.push(r.url());
   });
   await p.reload();
+  await p.waitForSelector("html.pull-on");
+  await turn(p, "[data-tab=records]", "records");
+  const bar = await p.evaluate(() => document.querySelector("[data-tabbar]")!.getBoundingClientRect().bottom === innerHeight);
+  check(bar, "on a phone the tabs stand at the bottom of the screen");
+  check((await p.locator("section[aria-label='영양']").count()) === 1, "the device works out nutrition too");
   const month = await p.textContent("[data-cal-title]");
   await p.click("#calendar a[aria-label='이전 달']");
   await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
   await p.goto(`${BASE}/app`);
   check((await p.innerText("body")).includes("양 많음"), "the device draws the report from its records");
-  check((await p.locator("section[aria-label='영양']").count()) === 1, "the device works out nutrition too");
-  check(syncs === 0 && reached.length === 0, "opening, reloading and the calendar do not ask the server for records");
+  check(syncs === 0 && reached.length === 0, "opening, reloading, the tabs and the calendar do not ask the server for records");
   await p.waitForSelector("html.pull-on");
   await pull(460);
   await p.waitForFunction(() => document.querySelector("[data-pull-label]")?.textContent === "새로고침했어요");
@@ -191,6 +224,9 @@ check(true, "weight points are shown once scrolled into view");
   await phone.setOffline(true);
   await p.goto(`${BASE}/app`);
   check((await p.innerText("body")).includes("양 많음"), "the report opens without a connection");
+  await turn(p, "[data-tab=baby]", "baby");
+  check((await p.innerText("body")).includes("36.9℃"), "and so do its other pages");
+  await turn(p, "[data-tab=today]", "today");
   await p.waitForSelector("html.pull-on");
   await pull(460);
   await p.waitForFunction(() => document.querySelector("[data-pull-label]")?.textContent?.startsWith("불러오지 못했어요"));
@@ -219,7 +255,7 @@ check(true, "weight points are shown once scrolled into view");
 const csv = await page.request.get(`${BASE}/app/export.csv`);
 const csvText = await csv.text();
 check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
-check(csvText.includes("몸무게,") && csvText.includes(",4.25,"), "CSV export has the weights");
+check(csvText.includes("몸무게,") && csvText.includes(",4.25,") && csvText.includes(",38.2,") && csvText.includes(",55.5,"), "CSV export has the measurements");
 check(csvText.includes("비타민D,2방울"), "CSV export has the supplements");
 const anon = await (await fetch(`${BASE}/app/export.csv`, { redirect: "manual" })).status;
 check(anon === 302, "CSV export needs a session");
@@ -227,7 +263,7 @@ check(anon === 302, "CSV export needs a session");
 // family: an invite link from the web, joined by a new account and by one with an unused family
 {
   const makeInvite = async () => {
-    await page.goto(`${BASE}/app`);
+    await page.goto(`${BASE}/app?view=more`);
     await page.click("a:has-text('가족 초대')");
     const before = await page.locator("[data-invite]").count();
     await page.click("form[action='/app/family/invites'] button");
@@ -331,7 +367,7 @@ check((await kc(`/users/${kcUser.id}/role-mappings/realm`, { method: "POST", bod
     });
     return { status: res.status, body: await res.text() };
   };
-  await p.goto(`${BASE}/app`);
+  await p.goto(`${BASE}/app?view=more`);
   await p.click("a:has-text('액세스 토큰')");
   await p.fill("#name", "스모크 노트북");
   await p.click("button:has-text('토큰 만들기')");
@@ -427,13 +463,13 @@ check((await page.locator(`form[action^='/accounts/${kcUser.id}/']`).count()) ==
 }
 
 await page.setViewportSize({ width: 390, height: 844 });
-const pages = [...["/", "/connect", "/privacy", "/app", "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
+const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "baby", "weight", "temperature", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
 for (const path of pages) {
   await page.goto(path);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
   await tappable(page, path);
-  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app`) {
+  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app` || path === `${BASE}/app?view=records`) {
     const shown = await page.evaluate(() => ({
       tables: [...document.querySelectorAll("[data-slot=table-container]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
       lists: [...document.querySelectorAll("[data-slot=stack-list]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
@@ -477,6 +513,11 @@ const screens = [
   ["connect", `${BASE}/connect`],
   ["privacy", `${BASE}/privacy`],
   ["report", `${BASE}/app`],
+  ["records", `${BASE}/app?view=records`],
+  ["baby", `${BASE}/app?view=baby`],
+  ["temperature", `${BASE}/app?view=temperature`],
+  ["vaccines", `${BASE}/app?view=vaccines`],
+  ["more", `${BASE}/app?view=more`],
   ["family", `${BASE}/app/family`],
   ["tokens", `${BASE}/app/tokens`],
   ["offline", `${BASE}/static/app/offline`],

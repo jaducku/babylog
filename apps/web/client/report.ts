@@ -9,6 +9,8 @@
  * - Calendar: a tapped day or month is fetched and only the calendar block is
  *   swapped, inside a view transition where the browser has one; the day's track
  *   and rows then come in.
+ * - Pages: a tapped tab or line (a[data-nav]) is fetched and the report swapped, sliding in from the
+ *   side it lies on; going back returns to where the page was scrolled to.
  * - Pull to refresh: pulling down from the top of the page (touch) asks for the
  *   same address with the sync flag and swaps the report in place. This is the
  *   only thing that fetches new records: with the service worker (sw/sw.tsx)
@@ -98,14 +100,15 @@ function intro() {
   }
   rise($$("[data-rise]"), 0.1);
 
-  const weight = document.querySelector("[data-weight]");
-  if (weight) inView(weight, () => popMarks(weight, 0.15), { amount: 0.3 });
+  const line = document.querySelector("[data-line]");
+  if (line) inView(line, () => popMarks(line, 0.15), { amount: 0.3 });
   const day = document.querySelector("[data-cal-day]");
   if (day) inView(day, () => popMarks(day, 0.1), { amount: 0.2 });
 }
 
 // ---------------------------------------------------------------- calendar navigation
 
+const REPORT = "[data-report]";
 const ROOT = "[data-cal-root]";
 /** The request in flight, if any: a calendar move or a refresh. A calendar move replaces either. */
 let ctrl: AbortController | undefined;
@@ -136,7 +139,7 @@ async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement 
     const swap = () => root.replaceWith(next);
     const html = document.documentElement;
     html.dataset.calNav = kind;
-    const vt = (document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } }).startViewTransition;
+    const vt = (document as Transitions).startViewTransition;
     if (vt && !reduce.matches) {
       const t = vt.call(document, swap);
       // The new day's marks and rows come in while the card itself rises.
@@ -172,19 +175,87 @@ function arrive(root: HTMLElement) {
   rise($$("[data-cal-body] [data-slot=stack-list] > li, [data-cal-body] tbody > tr", day).slice(0, 14), 0.05);
 }
 
+// ---------------------------------------------------------------- pages
+
+type Transitions = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+
+/** The page an address shows, as its query names it. */
+const viewOf = (url: string) => {
+  const q = new URL(url, location.href).searchParams;
+  return q.get("view") ?? (q.has("date") || q.has("month") ? "records" : "today");
+};
+
+let turns = 0;
+
+/** Swap to another page of the report. `y`: where it was scrolled to, when going back to it. */
+async function turn(url: string, opts: { push?: boolean; y?: number } = {}) {
+  const now = document.querySelector<HTMLElement>(REPORT);
+  if (!now || outdated) return location.assign(url);
+  ctrl?.abort();
+  const own = (ctrl = new AbortController());
+  try {
+    const res = await fetch(url, { signal: own.signal, headers: { accept: "text/html" } });
+    if (!res.ok || res.redirected) throw new Error("reload");
+    const next = new DOMParser().parseFromString(await res.text(), "text/html").querySelector<HTMLElement>(REPORT);
+    if (!next) throw new Error("reload");
+    if (opts.push) {
+      history.replaceState({ y: scrollY }, "");
+      history.pushState(null, "", url);
+    }
+    const html = document.documentElement;
+    const dir = Number(next.dataset.order) < Number(now.dataset.order) ? "prev" : "next";
+    const swap = () => {
+      now.replaceWith(next);
+      scrollTo(0, opts.y ?? 0);
+      tick();
+    };
+    const vt = (document as Transitions).startViewTransition;
+    if (vt && !reduce.matches) {
+      const mine = ++turns;
+      html.dataset.pageNav = dir;
+      // The page that leaves does so from where it was scrolled to.
+      html.style.setProperty("--page-left-at", `${(opts.y ?? 0) - scrollY}px`);
+      const t = vt.call(document, swap);
+      setTimeout(() => popMarks(next), 120);
+      await t.finished.catch(() => {});
+      // A page turned while this one still slid has set its own direction.
+      if (mine === turns) delete html.dataset.pageNav;
+    } else {
+      swap();
+      popMarks(next);
+    }
+  } catch (e) {
+    if ((e as Error)?.name !== "AbortError") location.assign(url);
+  } finally {
+    if (ctrl === own) ctrl = undefined;
+  }
+}
+
+/** A plain click, which the page may handle itself. */
+const plain = (e: MouseEvent) => !e.defaultPrevented && !e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+document.addEventListener("click", (e) => {
+  const a = (e.target as Element).closest?.<HTMLAnchorElement>("a[data-nav]");
+  if (!a || !plain(e)) return;
+  e.preventDefault();
+  if (a.href.split("#")[0] !== location.href.split("#")[0]) void turn(a.href, { push: true });
+  else scrollTo({ top: 0, behavior: reduce.matches ? "auto" : "smooth" });
+});
 document.addEventListener("click", (e) => {
   const a = (e.target as Element).closest?.<HTMLAnchorElement>("a[data-cal-link]");
-  if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (!a || !plain(e)) return;
   e.preventDefault();
   void go(a.href, { push: true, link: a });
 });
-addEventListener("popstate", () => {
-  if (document.querySelector(ROOT)) void go(location.href);
+addEventListener("popstate", (e) => {
+  const view = document.querySelector<HTMLElement>(REPORT)?.dataset.view;
+  if (!view) return;
+  if (viewOf(location.href) === view && document.querySelector(ROOT)) void go(location.href);
+  else void turn(location.href, { y: (e.state as { y?: number } | null)?.y });
 });
 
 // ---------------------------------------------------------------- pull to refresh
 
-const REPORT = "[data-report]";
 /** How far (px) the indicator must be pulled for a release to refresh, and the furthest it goes. */
 const PULL_AT = 64;
 const PULL_MAX = 96;

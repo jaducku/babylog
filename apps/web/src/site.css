@@ -70,6 +70,33 @@
   .cal-day-in { animation: none; }
 }
 
+/* ---------------------------------------------------------------- pages (client/report.ts) */
+
+/* The tab bar stands still at the bottom of the screen; the page ends above it. */
+[data-tabbar] { padding-bottom: env(safe-area-inset-bottom); }
+body:has([data-tabbar]) { padding-bottom: calc(3.5rem + 1px + env(safe-area-inset-bottom)); }
+body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+
+/* Another page: it slides in from the side it lies on, under the header and the tabs. */
+[data-page-nav] [data-page] { view-transition-name: page; }
+[data-page-nav] [data-tabbar] { view-transition-name: tabs; }
+[data-page-nav] body > header { view-transition-name: site-header; }
+[data-page-nav] :is([data-cal-grid], [data-cal-title], [data-cal-day]) { view-transition-name: none; }
+[data-page-nav]::view-transition-old(root),
+[data-page-nav]::view-transition-new(root) { animation: none; }
+[data-page-nav]::view-transition-old(tabs),
+[data-page-nav]::view-transition-old(site-header) { display: none; }
+[data-page-nav]::view-transition-new(tabs),
+[data-page-nav]::view-transition-new(site-header) { animation: none; }
+[data-page-nav]::view-transition-group(page) { animation: none; }
+[data-page-nav]::view-transition-old(page),
+[data-page-nav]::view-transition-new(page) { height: auto; }
+[data-page-nav]::view-transition-old(page) { top: var(--page-left-at, 0); }
+[data-page-nav="next"]::view-transition-old(page) { animation: 160ms ease-in both cal-out-left; }
+[data-page-nav="next"]::view-transition-new(page) { animation: 260ms cubic-bezier(0.2, 0, 0, 1) 60ms both cal-in-right; }
+[data-page-nav="prev"]::view-transition-old(page) { animation: 160ms ease-in both cal-out-right; }
+[data-page-nav="prev"]::view-transition-new(page) { animation: 260ms cubic-bezier(0.2, 0, 0, 1) 60ms both cal-in-left; }
+
 /* ---------------------------------------------------------------- report motion (client/report.ts) */
 
 /* Track marks scale from their own centre. */

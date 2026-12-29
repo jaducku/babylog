@@ -144,7 +144,7 @@ await call("log_feeding", { kind: "formula", amount_ml: 120, at: "00:30" });
 await call("log_feeding", { kind: "breast", side: "left", duration_min: 15 });
 await call("log_diaper", { kind: "both", stool_color: "yellow", stool_texture: "soft", memo: "양 많음" });
 const recs = await call("get_records", {});
-const first = (recs.structuredContent as { records: { id: string }[] }).records.at(-1)!;
+const first = (recs.structuredContent as { records: { id: string }[] }).records[0]!;
 await call("edit_record", { id: first.id, amount_ml: 140 });
 await call("log_diaper", { kind: "wet", at: "2099-01-01T00:00:00Z" });
 await call("manage_family", { action: "invite" });
@@ -153,19 +153,41 @@ const assert = (cond: unknown, msg: string) => {
   if (!cond) throw new Error(`smoke: ${msg}`);
 };
 
-// weight: logged in kg, stored in grams, told against the previous weighing
+// measurements: given in kg, ℃ and cm, stored in their column's unit, told against the one before
 const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
 await call("log_weight", { weight_kg: 4.1, at: `${yesterday}T10:00` });
-const w2 = await call("log_weight", { weight_kg: 4.24 });
-assert(!w2.isError && text(w2).includes("4.24kg") && text(w2).includes("+140g"), "log_weight reports the change since the last weighing");
+const w2 = await call("log_measurement", { weight_kg: 4.24 });
+assert(!w2.isError && text(w2).includes("4.24kg") && text(w2).includes("+140g"), "a weighing reports the change since the last one, also one logged by the old tool name");
 const wId = (w2.structuredContent as { record: { id: string } }).record.id;
 const wEdit = await call("edit_record", { id: wId, weight_kg: 4.25 });
 assert((wEdit.structuredContent as { record: { weight_g: number } }).record.weight_g === 4250, "edit_record changes a weight");
 assert((await call("edit_record", { id: wId, kind: "wet" })).isError, "a weight record has no kind");
-assert((await call("log_weight", { weight_kg: 0.1 })).isError, "an impossible weight is refused");
+assert((await call("log_measurement", { weight_kg: 0.1 })).isError, "an impossible weight is refused");
+assert((await call("log_measurement", {})).isError, "a measurement needs a value");
+const temp1 = await call("log_measurement", { temperature_c: 38.2, at: `${yesterday}T09:00` });
+const temp2 = await call("log_measurement", { temperature_c: 36.8, height_cm: 55.5, head_cm: 38.1, at: `${yesterday}T20:30` });
+assert(!temp1.isError && text(temp2).includes("36.8℃") && text(temp2).includes("-1.4℃, 같은 날") && text(temp2).includes("55.5cm") && text(temp2).includes("38.1cm"), "temperature, height and head size are logged together");
+const tId = (temp2.structuredContent as { record: { id: string } }).record.id;
+const tEdit = await call("edit_record", { id: tId, temperature_c: 36.9 });
+assert((tEdit.structuredContent as { record: { temp_c: number } }).record.temp_c === 36.9, "edit_record changes a temperature");
+assert((await call("edit_record", { id: tId, weight_kg: 4 })).isError, "a temperature record takes no weight");
+assert((await call("log_measurement", { temperature_c: 98.6 })).isError, "a temperature in ℉ is refused");
+const temps = (await call("get_records", { type: "temperature", days: 2 })).structuredContent as { records: { type: string }[]; summary: { measures: { temperature: { value: number; times: number } } }[] };
+assert(temps.records.length === 2 && temps.summary[0]!.measures.temperature.value === 38.2 && temps.summary[0]!.measures.temperature.times === 2, "a day's temperature is its highest");
+const inOrder = (await call("get_records", { days: 2 })).structuredContent as { records: { at: string }[] };
+assert(inOrder.records.length > 5 && inOrder.records.every((r, i, all) => i === 0 || Date.parse(all[i - 1]!.at) <= Date.parse(r.at)), "records are listed in the order of time");
+// basic facts are the baby's own, apart from what is measured
+const born = await call("manage_family", { action: "update_baby", baby: "하율", sex: "female", birth_weight_kg: 3.25, birth_height_cm: 50 });
+assert(text(born).includes("여아 · 출생 3.25kg, 50cm"), "a baby's sex and size at birth are kept");
+const kept = (await call("manage_family", { action: "update_baby", baby: "하율", birth_height_cm: null })).structuredContent as { baby: { birth_height_mm: number | null; birth_weight_g: number; sex: string } };
+assert(kept.baby.birth_height_mm === null && kept.baby.birth_weight_g === 3250 && kept.baby.sex === "female", "one fact is cleared and the others stay");
+const undated = (await call("manage_family", { action: "update_baby", baby: "하율", birth_date: null })).structuredContent as { baby: { birth_date: string | null; birth_weight_g: number } };
+assert(undated.baby.birth_date === null && undated.baby.birth_weight_g === 3250, "a birth date can be cleared");
+await call("manage_family", { action: "update_baby", baby: "하율", birth_date: "2026-11-02" });
 const wRecs = await call("get_records", { type: "weight", days: 2 });
 assert((wRecs.structuredContent as { records: { type: string }[] }).records.every((r) => r.type === "weight"), "get_records(type=weight) lists only weighings");
 assert(text(await call("show_baby_log", {})).includes("최근 몸무게"), "the dashboard tells the latest weight");
+assert(text(await call("show_baby_log", {})).includes("최근 체온"), "and the latest temperature");
 assert(/생후 \d+일째/.test(text(await call("manage_family", { action: "status" }))), "status tells the baby's age from the birth date");
 
 // vaccinations: the national schedule from the birth date, doses recorded by name, combos split, optional shots
