@@ -1,6 +1,6 @@
 import { Trash2 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@babylog/ui/components/button";
 import { Input } from "@babylog/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@babylog/ui/components/toggle-group";
@@ -8,6 +8,7 @@ import { isMeasure, MEASURES } from "@babylog/core/records";
 import { Field, fieldText, fieldValue, MeasureField, Segmented, Stepper, TapButton } from "./controls";
 import { COLORS, DIAPER, FEED, nowHM, SIDE, TEXTURES } from "./labels";
 import { Collapse, SwapText } from "./motion";
+import { SheetBody, SheetFooter } from "./sheet";
 import type { DiaperKind, FeedKind, FormulaProduct, RecordRow, RecordType, Side, Supplement } from "./types";
 
 /** A record to write: its kind, and the one being corrected or the supplement being given. */
@@ -19,7 +20,14 @@ export interface Sheet {
 
 const OTHER_SIDE: Record<Side, Side> = { left: "right", right: "left", both: "both" };
 
-/** The fields of a record, new or being corrected. The caller gives it its place and heading. */
+/** "HH:MM" some minutes before another, around midnight too. */
+const earlier = (hm: string, minutes: number) => {
+  const [h, m] = hm.split(":").map(Number);
+  const t = (((h! * 60 + m! - minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+};
+
+/** The fields and buttons of a record, new or being corrected: what goes inside a sheet. */
 export function RecordForm(props: {
   sheet: Sheet;
   last: RecordRow | null;
@@ -28,9 +36,10 @@ export function RecordForm(props: {
   today: string;
   products: FormulaProduct[];
   supplements: Supplement[];
-  onCancel: () => void;
   onSave: (args: Record<string, unknown>) => void;
   onDelete?: () => void;
+  /** Goes above the fields (the choice of what was measured). */
+  top?: ReactNode;
 }) {
   const { sheet, tz, date, today } = props;
   const e = sheet.edit;
@@ -74,7 +83,7 @@ export function RecordForm(props: {
       props.onSave({
         ...base,
         kind: feedKind,
-        side: breast ? side : clear,
+        side: breast ? (side ?? clear) : clear,
         amount_ml: breast ? clear : ml,
         duration_min: breast ? minutes : clear,
         formula: feedKind === "formula" && formulaId ? formulaId : clear,
@@ -90,7 +99,9 @@ export function RecordForm(props: {
   }
 
   return (
-    <div className="record-form grid grid-cols-1 gap-4">
+    <>
+      <SheetBody className="record-form grid grid-cols-1 content-start gap-4">
+        {props.top}
         {sheet.mode === "feeding" ? (
           <>
             <Segmented label="수유 종류" value={feedKind} options={FEED} onChange={(v) => v && setFeedKind(v)} />
@@ -169,21 +180,39 @@ export function RecordForm(props: {
           </>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={recordDate ? `${recordDate.slice(5).replace("-", "/")} 시각` : "시각"}>
-            <Input className="h-11" type="time" value={time} onChange={(ev) => setTime(ev.target.value)} />
-          </Field>
-          <Field label="메모">
-            <Input className="h-11" value={memo} onChange={(ev) => setMemo(ev.target.value)} placeholder="선택" />
-          </Field>
-        </div>
-
-      <div className="flex gap-3">
-        {!props.onDelete && (
-          <Button type="button" size="xl" variant="outline" className="flex-1" onClick={props.onCancel}>
-            취소
-          </Button>
+        {recordDate ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={`${recordDate.slice(5).replace("-", "/")} 시각`}>
+              <Input className="h-11" type="time" value={time} onChange={(ev) => setTime(ev.target.value)} />
+            </Field>
+            <Field label="메모">
+              <Input className="h-11" value={memo} onChange={(ev) => setMemo(ev.target.value)} placeholder="선택" />
+            </Field>
+          </div>
+        ) : (
+          <>
+            {/* Mostly written down a little after the fact: the time steps back without the keyboard. */}
+            <Field label="시각">
+              <div className="times flex gap-2">
+                <Input className="h-11 min-w-0 flex-1" type="time" value={time} onChange={(ev) => setTime(ev.target.value)} />
+                {[15, 5].map((n) => (
+                  <Button key={n} type="button" variant="outline" className="h-11 px-3 text-[13px] tabular-nums" aria-label={`${n}분 앞으로`} onClick={() => setTime(earlier(time || nowHM(tz), n))}>
+                    −{n}분
+                  </Button>
+                ))}
+                <Button type="button" variant="outline" className="h-11 px-3 text-[13px]" onClick={() => setTime(nowHM(tz))}>
+                  지금
+                </Button>
+              </div>
+            </Field>
+            <Field label="메모">
+              <Input className="h-11" value={memo} onChange={(ev) => setMemo(ev.target.value)} placeholder="선택" />
+            </Field>
+          </>
         )}
+      </SheetBody>
+
+      <SheetFooter>
         {props.onDelete && (
           <TapButton
             type="button"
@@ -198,11 +227,11 @@ export function RecordForm(props: {
             <SwapText text={confirmDelete ? "정말 삭제" : "삭제"} />
           </TapButton>
         )}
-        <TapButton type="button" size="xl" className="flex-1" onClick={save} disabled={(measure != null && value == null) || (sheet.mode === "supplement" && !(dose > 0))}>
+        <TapButton type="button" size="xl" className="flex-2" onClick={save} disabled={(measure != null && value == null) || (sheet.mode === "supplement" && !(dose > 0))}>
           저장
         </TapButton>
-      </div>
-    </div>
+      </SheetFooter>
+    </>
   );
 }
 

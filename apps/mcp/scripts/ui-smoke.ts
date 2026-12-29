@@ -54,7 +54,8 @@ const shot = async (page: Page, name: string) => {
   // The page scrolls inside its frame: stretch the frame so the picture has all of it.
   const frame = page.locator("iframe");
   const before = await frame.evaluate((e) => (e as HTMLElement).style.height);
-  const tall = await page.frames()[1]!.evaluate(() => document.querySelector("main")!.scrollHeight - document.querySelector("main")!.clientHeight);
+  // An open sheet is taken as it stands in the frame.
+  const tall = await page.frames()[1]!.evaluate(() => (document.querySelector("[data-sheet]") ? 0 : document.querySelector("main")!.scrollHeight - document.querySelector("main")!.clientHeight));
   await frame.evaluate((e, h) => ((e as HTMLElement).style.height = `${e.clientHeight + h}px`), tall);
   await page.screenshot({ path: `${SHOTS}/ui-${name}.png`, fullPage: true });
   await frame.evaluate((e, h) => ((e as HTMLElement).style.height = h), before);
@@ -106,18 +107,18 @@ try {
   const seoul = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(d);
   const inDays = (n: number) => seoul(new Date(Date.now() + n * 86_400_000));
   await app.click("button:has-text('생일 등록하기')");
-  await app.fill("header input[type=date]", inDays(-66));
-  await app.click("header button:has-text('저장')");
-  await app.waitForSelector("header:has-text('생후 67일째')");
+  await app.fill(".baby input[type=date]", inDays(-66));
+  await app.click(".baby button:has-text('저장')");
+  await app.waitForSelector("[data-topbar]:has-text('생후 67일째')");
   check(true, "the birthday is set in the header");
 
   // formula 120 (defaults)
   await app.click("button[aria-label='수유 기록']");
   await app.click("[role=radio]:has-text('분유')");
-  await app.click(".recorder button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector(row("120ml"));
   check(await app.locator("[role=status]:has-text('기록했어요'):has-text('120ml')").count(), "formula feeding saved with default 120ml, and the screen says so");
-  await app.waitForSelector(".recorder .record-form", { state: "detached" });
+  await app.waitForSelector("[data-sheet]", { state: "detached" });
   check(/방금|1분 전/.test((await app.textContent("section[aria-label='지금']"))!), "the top panel counts from the new feeding");
 
   // breast, left, 15 min
@@ -125,26 +126,41 @@ try {
   await app.click("[role=radio]:has-text('직수')");
   await app.click("[role=radio]:has-text('왼쪽')");
   await shot(page, "2-feed-form");
-  await app.click(".recorder button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector(row("왼쪽"));
   check(true, "breast feeding saved");
 
   // next feeding starts from the last one, other side; another button switches the form
-  await app.waitForSelector(".recorder .record-form", { state: "detached" });
+  await app.waitForSelector("[data-sheet]", { state: "detached" });
   await app.click("button[aria-label='수유 기록']");
   check(await app.locator("[role=radio][data-state=on]:has-text('직수')").count(), "new feeding form defaults to the last kind");
   check(await app.locator("[role=radio][data-state=on]:has-text('오른쪽')").count(), "new feeding form switches to the other breast");
+  check((await app.locator("[data-sheet] .times button").count()) === 3 && (await app.evaluate(() => getComputedStyle(document.querySelector("main")!).overflowY)) === "auto", "the form comes up in a sheet over the page, with steps back in time");
+  const [typed, stepped] = [await app.inputValue("[data-sheet] input[type=time]"), await app.click("[data-sheet] button[aria-label='15분 앞으로']").then(() => app.inputValue("[data-sheet] input[type=time]"))];
+  const mins = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+  check((mins(typed) - mins(stepped) + 1440) % 1440 === 15, "a tap sets the time a quarter of an hour back");
+  await app.click("[data-sheet] button[aria-label='닫기']");
+  await app.waitForSelector("[data-sheet]", { state: "detached" });
+  check(true, "the sheet closes without saving");
   await app.click("button[aria-label='기저귀 기록']");
   await app.click("[role=radio]:has-text('둘 다')");
-  check((await app.locator(".recorder .record-form").count()) === 1, "another button switches the form in place");
   await app.click(".swatches [aria-label='노랑']");
   check(await app.locator(".swatch-label:has-text('노랑')").count(), "selected stool color is named");
   await app.click("[role=radio]:has-text('보통')");
   await app.fill("input[placeholder='선택']", "양 많음");
   await shot(page, "3-diaper-form");
-  await app.click(".recorder button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector(row("양 많음"));
   check(true, "diaper with color, texture and memo saved");
+  // a slip of the thumb is taken back from the notice
+  await app.waitForSelector("[data-sheet]", { state: "detached" });
+  await app.click("button[aria-label='기저귀 기록']");
+  await app.click("[data-sheet] button:has-text('저장')");
+  await app.waitForFunction(() => document.querySelectorAll(".day button.row").length === 4);
+  await app.click("[role=status] button:has-text('되돌리기')");
+  await app.waitForFunction(() => document.querySelectorAll(".day button.row").length === 3);
+  await app.waitForSelector("[role=status]:has-text('기록을 되돌렸어요')");
+  check(true, "a record just made is taken back from its notice");
   const times = await app.$$eval(".day button.row", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
   check(times.length === 3 && times.every((t, i) => i === 0 || times[i - 1]! <= t) && (await app.locator(".day button.row").last().innerText()).includes("양 많음"), "today's records are in the order they happened");
   const ctx = await modelContext(page);
@@ -152,15 +168,15 @@ try {
 
   // edit in the record's own row, then delete
   await app.click(row("120ml"));
-  await app.click(".day .stepper button[aria-label='늘리기']");
+  await app.click("[data-sheet] .stepper button[aria-label='늘리기']");
   await shot(page, "4-edit");
-  await app.click(".day button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector(row("130ml"));
-  await app.waitForSelector(".day .record-form", { state: "detached" });
+  await app.waitForSelector("[data-sheet]", { state: "detached" });
   check(true, "record edited in its row");
   await app.click(row("130ml"));
-  await app.click(".day button:has-text('삭제')");
-  await app.click(".day button:has-text('정말 삭제')");
+  await app.click("[data-sheet] button:has-text('삭제')");
+  await app.click("[data-sheet] button:has-text('정말 삭제')");
   await app.waitForSelector(row("130ml"), { state: "detached" });
   check((await modelContext(page)).includes("삭제했습니다"), "record deleted and Claude told");
 
@@ -189,6 +205,17 @@ try {
   const scrolled = await app.evaluate(() => document.querySelector("main")!.scrollTop);
   check(scrolled > 0 && (await barFits(app)), "a long page scrolls above the tabs, which stay");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ui-28-fit.png` });
+  // the whole screen, and back into the chat
+  const inline = await app.evaluate(() => innerHeight);
+  await app.click("[data-display=inline]");
+  await app.waitForSelector("[data-display=fullscreen]");
+  await app.waitForFunction((h) => innerHeight === h, page.viewportSize()!.height);
+  check(await barFits(app), "the screen can take the whole window, with the tabs at its bottom");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ui-30-fullscreen.png` });
+  await app.click("[data-display=fullscreen]");
+  await app.waitForSelector("[data-display=inline]");
+  await app.waitForFunction((h) => innerHeight === h, inline);
+  check(await barFits(app), "and goes back into the chat at the height it had");
   await into(app, "trend");
   check((await app.evaluate(() => document.querySelector("main")!.scrollTop)) === 0, "a page opens at its top");
   await app.click("[data-back]");
@@ -203,8 +230,8 @@ try {
   await app.waitForSelector(row("160ml"));
   check((await app.locator(".day [aria-label='이 날 기록 추가']").count()) === 1, "an earlier day has its own buttons to record");
   await app.click(".day button[aria-label='기저귀 기록']");
-  check(await app.locator(`.day label:has-text('${inDays(-7).slice(5).replace("-", "/")} 시각')`).count(), "a record for an earlier day asks for its time");
-  await app.click(".day button:has-text('취소')");
+  check(await app.locator(`[data-sheet] label:has-text('${inDays(-7).slice(5).replace("-", "/")} 시각')`).count(), "a record for an earlier day asks for its time");
+  await app.click("[data-sheet] button[aria-label='닫기']");
   await shot(page, "5-week");
   await app.click(".calendar button[aria-expanded=false]:has([data-cal-title])");
   await app.waitForFunction(() => document.querySelectorAll("[data-cal-grid] tbody tr").length >= 4);
@@ -237,19 +264,19 @@ try {
   check((await app.inputValue("input[aria-label='몸무게 (kg)']")) === "4.24", "weight form starts from the last weighing");
   await app.click("button[aria-label='50g 늘리기']");
   check(await app.locator("text=지난번 4.24kg보다 +50g").count(), "weight form shows the change");
-  await app.click(".recorder button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector(row("4.29kg"));
-  await app.waitForSelector(".recorder .record-form", { state: "detached" });
+  await app.waitForSelector("[data-sheet]", { state: "detached" });
   await app.click("button[aria-label='측정 기록']");
-  await app.click(".recorder [role=radio]:has-text('체온')");
+  await app.click("[data-sheet] [role=radio]:has-text('체온')");
   check((await app.inputValue("input[aria-label='체온 (℃)']")) === "", "the temperature field starts empty");
-  check(await app.locator(".recorder button:has-text('저장')").isDisabled(), "nothing to save before a temperature is typed");
+  check(await app.locator("[data-sheet] button:has-text('저장')").isDisabled(), "nothing to save before a temperature is typed");
   await app.fill("input[aria-label='체온 (℃)']", "98");
   check(await app.locator("text=30 ~ 43℃ 사이로 적어 주세요").count(), "an impossible temperature is pointed out");
   await app.fill("input[aria-label='체온 (℃)']", "38.2");
   await tappable(app, "measurement form");
   await shot(page, "18-temperature-form");
-  await app.click(".recorder button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector(row("38.2℃"));
   check((await app.innerText(row("38.2℃"))).includes("38℃ 이상"), "a temperature is logged, and a high one says so in words");
   await shot(page, "19-today");
@@ -298,7 +325,7 @@ try {
   await into(app, "temperature");
   await app.click("button:has-text('체온 기록하기')");
   await app.fill("input[aria-label='체온 (℃)']", "37.4");
-  await app.click(".record-form button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector("[data-section=temperature] li:has-text('37.4℃')");
   const listed = await app.$$eval("[data-section=temperature] li", (els) => els.map((e) => e.textContent ?? ""));
   check(listed.at(-1)!.includes("37.4℃") && listed.at(-2)!.includes("38.2℃"), "a new temperature is added at the end of its list");
@@ -393,7 +420,7 @@ try {
   await app.click("[role=radio]:has-text('분유')");
   check(await app.locator(".products [role=radio][data-state=on]:has-text('앱솔루트')").count(), "feeding form preselects the formula product");
   await shot(page, "11-feed-formula");
-  await app.click(".recorder button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector(row("앱솔루트 명작 2단계 · 538원"));
   check(true, "formula feeding saved with its product and cost");
 
@@ -465,6 +492,12 @@ try {
   await shot(nutrition.page, "13-day");
   await nutrition.page.close();
 
+  // a conversation opened again hands over the result of the old call: the screen reads what it is now
+  const old = await open("light", "&old=1");
+  await old.app.waitForSelector(row("200ml"));
+  check(true, "an old result is read again as the screen opens");
+  await old.page.close();
+
   // supplements: one tap logs the usual dose; again, or on an earlier day, the form asks
   const sup = await open("light");
   await sup.app.click(".supplements button:has-text('비타민D')");
@@ -473,29 +506,29 @@ try {
   check(true, "one tap logs a supplement, and its button shows when");
   await shot(sup.page, "14-home");
   await sup.app.click(".supplements button:has-text('비타민D')");
-  await sup.app.waitForSelector(".recorder input[aria-label='먹인 양']");
+  await sup.app.waitForSelector("[data-sheet] input[aria-label='먹인 양']");
   check(true, "a second dose is asked about first");
-  await sup.app.click(".recorder button:has-text('취소')");
+  await sup.app.click("[data-sheet] button[aria-label='닫기']");
   await sup.app.click(row("비타민D"));
-  await sup.app.click(".day button[aria-label='줄이기']");
-  await sup.app.click(".day button:has-text('저장')");
+  await sup.app.click("[data-sheet] button[aria-label='줄이기']");
+  await sup.app.click("[data-sheet] button:has-text('저장')");
   await sup.app.waitForSelector(row("1방울"));
   check(true, "a supplement's dose can be fixed");
   await tab(sup.app, "records");
   await sup.app.click("button[aria-label='이전 주']");
   await sup.app.click(".day .supplements button:has-text('비타민D')");
-  await sup.app.waitForSelector(".day input[aria-label='먹인 양']");
-  check((await sup.app.locator(".day .recorder input[type=time]").count()) === 1, "an earlier day asks for the time");
-  await sup.app.click(".day .recorder button:has-text('저장')");
+  await sup.app.waitForSelector("[data-sheet] input[aria-label='먹인 양']");
+  check((await sup.app.locator("[data-sheet] input[type=time]").count()) === 1, "an earlier day asks for the time");
+  await sup.app.click("[data-sheet] button:has-text('저장')");
   await sup.app.waitForSelector(row("2방울"));
   await tab(sup.app, "today");
   await sup.app.waitForSelector(".supplements button[aria-label*='비타민D'][aria-label*='더 먹임']");
   check(true, "the today tab is today again, whatever day was open");
   await sup.app.click(".supplements button:has-text('해열제')");
-  await sup.app.waitForSelector(".recorder input[aria-label='먹인 양']");
-  check((await sup.app.inputValue(".recorder input[aria-label='먹인 양']")) === "2.5", "a medicine is never logged by one tap: its dose is asked first");
+  await sup.app.waitForSelector("[data-sheet] input[aria-label='먹인 양']");
+  check((await sup.app.inputValue("[data-sheet] input[aria-label='먹인 양']")) === "2.5", "a medicine is never logged by one tap: its dose is asked first");
   await shot(sup.page, "15-medicine-form");
-  await sup.app.click(".recorder button:has-text('취소')");
+  await sup.app.click("[data-sheet] button[aria-label='닫기']");
   await tappable(sup.app, "today");
   await sup.page.close();
   const supReport = await tool("get_records", { type: "supplement", days: 14 });
@@ -518,7 +551,7 @@ try {
   await two.app.waitForSelector("h1:has-text('하준')");
   await two.app.waitForSelector("text=기록이 없어요");
   await two.app.click("button[aria-label='기저귀 기록']");
-  await two.app.click(".recorder button:has-text('저장')");
+  await two.app.click("[data-sheet] button:has-text('저장')");
   await two.app.waitForSelector(row("소변"));
   await two.app.click("[role=tab]:has-text('하율')");
   await two.app.waitForSelector(row("비타민D"));

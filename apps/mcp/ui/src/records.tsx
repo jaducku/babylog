@@ -6,11 +6,11 @@ import { DayFigures, dayLabel } from "@babylog/report/day";
 import { NavRow } from "@babylog/report/nav";
 import { StackRow } from "@babylog/web-kit/lists";
 import { Card } from "@babylog/ui/components/card";
-import { cn } from "@babylog/ui/utils";
 import { call } from "./app";
-import { nowHM } from "./labels";
-import { Collapse, EASE_OUT, listItem, SOFT } from "./motion";
+import { nowHM, TYPE_NAME } from "./labels";
+import { EASE_OUT, SOFT } from "./motion";
 import { RecordForm } from "./record-form";
+import { Sheet } from "./sheet";
 import { Recorder } from "./recorder";
 import type { PageProps, Ready, Run } from "./types";
 
@@ -87,13 +87,13 @@ function DayCard({ data, run }: { data: Ready; run: Run }) {
 }
 
 /**
- * The day's records, earliest first, as on the web. A tapped row unfolds its form in place. Rows come in one after
- * another when the day opens; after that a new record unfolds with a short highlight, and a deleted
- * one folds away.
+ * The day's records, earliest first, as on the web. A tapped row opens its form in a sheet. A new record unfolds
+ * with a short highlight, and a deleted one folds away.
  */
 export function DayRecords({ data, run }: { data: Ready; run: Run }) {
   const { records } = data;
   const [open, setOpen] = useState<string | null>(null);
+  const editing = records.find((r) => r.id === open);
   const seen = useRef<Set<string> | null>(null);
   const first = seen.current === null;
   const known = seen.current ?? new Set<string>();
@@ -104,59 +104,62 @@ export function DayRecords({ data, run }: { data: Ready; run: Run }) {
 
   if (records.length === 0) return <p className="text-muted-foreground py-6 text-center text-[13px]">기록이 없어요</p>;
   return (
-    <ul className="divide-y border-t">
-      <AnimatePresence initial={false}>
-        {records.map((r, i) => {
-          const fresh = !first && !known.has(r.id);
-          return (
-            <m.li
-              key={r.id}
-              {...(first ? listItem(i) : { initial: fresh ? { opacity: 0, height: 0 } : false, animate: { opacity: 1, height: "auto" } })}
-              exit={{ opacity: 0, height: 0, transition: { duration: 0.22, ease: EASE_OUT } }}
-              className={cn("relative overflow-hidden", open === r.id && "bg-muted/30")}
-            >
-              {fresh && (
-                <m.span
-                  aria-hidden="true"
-                  className="bg-muted pointer-events-none absolute inset-0"
-                  initial={{ opacity: 1 }}
-                  animate={{ opacity: 0 }}
-                  transition={{ duration: 1.6, delay: 0.3, ease: "easeOut" }}
-                />
-              )}
-              <button
-                type="button"
-                className="row hover:bg-muted/50 focus-visible:bg-muted/50 flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left outline-none"
-                onClick={() => setOpen(open === r.id ? null : r.id)}
-                aria-expanded={open === r.id}
+    <>
+      <ul className="divide-y border-t">
+        <AnimatePresence initial={false}>
+          {records.map((r) => {
+            const fresh = !first && !known.has(r.id);
+            return (
+              <m.li
+                key={r.id}
+                initial={fresh ? { opacity: 0, height: 0 } : false}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0, transition: { duration: 0.22, ease: EASE_OUT } }}
+                className="relative overflow-hidden"
               >
-                <StackRow item={recordItem(r, shared)} />
-                <ChevronRight className={cn("text-muted-foreground size-4 shrink-0 transition-transform", open === r.id && "rotate-90")} />
-              </button>
-              <Collapse show={open === r.id}>
-                <div className="px-4 pt-2 pb-4">
-                  <RecordForm
-                    sheet={{ mode: r.type, edit: r }}
-                    last={null}
-                    supplements={data.supplements}
-                    products={data.formula.products}
-                    tz={data.family.timezone}
-                    date={data.date}
-                    today={data.today}
-                    onCancel={() => setOpen(null)}
-                    onSave={async (args) => {
-                      if (await run(() => call("edit_record", { id: r.id, ...args }))) setOpen(null);
-                    }}
-                    onDelete={async () => {
-                      if (await run(() => call("edit_record", { id: r.id, delete: true }))) setOpen(null);
-                    }}
+                {fresh && (
+                  <m.span
+                    aria-hidden="true"
+                    className="bg-muted pointer-events-none absolute inset-0"
+                    initial={{ opacity: 1 }}
+                    animate={{ opacity: 0 }}
+                    transition={{ duration: 1.6, delay: 0.3, ease: "easeOut" }}
                   />
-                </div>
-              </Collapse>
-            </m.li>
-          );
-        })}
-      </AnimatePresence>
-    </ul>
+                )}
+                <button
+                  type="button"
+                  className="row hover:bg-muted/50 focus-visible:bg-muted/50 flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left outline-none"
+                  onClick={() => setOpen(r.id)}
+                  aria-haspopup="dialog"
+                >
+                  <StackRow item={recordItem(r, shared)} />
+                  <ChevronRight className="text-muted-foreground size-4 shrink-0" />
+                </button>
+              </m.li>
+            );
+          })}
+        </AnimatePresence>
+      </ul>
+      <Sheet open={!!editing} onClose={() => setOpen(null)} title={editing ? `${editing.supplement_name ?? TYPE_NAME[editing.type]} 고치기` : ""}>
+        {editing && (
+          <RecordForm
+            key={editing.id}
+            sheet={{ mode: editing.type, edit: editing }}
+            last={null}
+            supplements={data.supplements}
+            products={data.formula.products}
+            tz={data.family.timezone}
+            date={data.date}
+            today={data.today}
+            onSave={async (args) => {
+              if (await run(() => call("edit_record", { id: editing.id, ...args }))) setOpen(null);
+            }}
+            onDelete={async () => {
+              if (await run(() => call("edit_record", { id: editing.id, delete: true }))) setOpen(null);
+            }}
+          />
+        )}
+      </Sheet>
+    </>
   );
 }

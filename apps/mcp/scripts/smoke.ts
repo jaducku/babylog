@@ -154,7 +154,9 @@ const assert = (cond: unknown, msg: string) => {
 };
 
 // measurements: given in kg, ℃ and cm, stored in their column's unit, told against the one before
-const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+// Days are the family's (Asia/Seoul): the UTC date is another day for nine hours of each.
+const seoul = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(t));
+const yesterday = seoul(Date.now() - 86_400_000);
 await call("log_weight", { weight_kg: 4.1, at: `${yesterday}T10:00` });
 const w2 = await call("log_measurement", { weight_kg: 4.24 });
 assert(!w2.isError && text(w2).includes("4.24kg") && text(w2).includes("+140g"), "a weighing reports the change since the last one, also one logged by the old tool name");
@@ -175,7 +177,7 @@ assert((await call("log_measurement", { temperature_c: 98.6 })).isError, "a temp
 const temps = (await call("get_records", { type: "temperature", days: 2 })).structuredContent as { records: { type: string }[]; summary: { measures: { temperature: { value: number; times: number } } }[] };
 assert(temps.records.length === 2 && temps.summary[0]!.measures.temperature.value === 38.2 && temps.summary[0]!.measures.temperature.times === 2, "a day's temperature is its highest");
 // several at once (a page of a notebook): all or none, likely doubles pointed out, and the words are in the data too
-const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const daysAgo = (n: number) => seoul(Date.now() - n * 86_400_000);
 const page1 = await call("log_measurement", { entries: [{ temperature_c: 37.1, at: `${daysAgo(4)}T14:00` }, { temperature_c: 37.6, at: `${daysAgo(4)}T18:00`, memo: "접종 후" }, { temperature_c: 37.3, weight_kg: 4.0, at: `${daysAgo(4)}T22:00` }] });
 const page1Data = page1.structuredContent as { text: string; records: { id: string; type: string; memo: string | null }[]; repeats: unknown[] };
 assert(!page1.isError && page1Data.records.length === 4 && page1Data.repeats.length === 0 && text(page1).includes("4건 기록했습니다"), "several measurements are written in one call");

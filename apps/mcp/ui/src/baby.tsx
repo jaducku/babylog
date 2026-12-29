@@ -13,7 +13,8 @@ import { Field, fieldText, Segmented, TapButton } from "./controls";
 import { TYPE_NAME } from "./labels";
 import { Collapse } from "./motion";
 import { RecordForm } from "./record-form";
-import { Done, lastOf, useLog } from "./recorder";
+import { lastOf, useLog } from "./recorder";
+import { Sheet } from "./sheet";
 import { BabyTabs } from "./today";
 import type { Baby, PageProps, Ready, Run } from "./types";
 
@@ -131,7 +132,7 @@ function ProfileForm({ baby, today, run, onDone }: { baby: Baby; today: string; 
 /** One kind of measurement: a new one, the line, and the last ones. */
 export function MeasurePage({ data, run, type }: { data: Ready; run: Run; type: MeasureType }) {
   const [adding, setAdding] = useState(false);
-  const { log, done } = useLog(data, run, data.today);
+  const log = useLog(data, run, data.today);
   const points = data.measures[type];
   return (
     <Card data-section={type} className="gap-4 px-4 py-4">
@@ -141,33 +142,24 @@ export function MeasurePage({ data, run, type }: { data: Ready; run: Run; type: 
       ) : (
         <p className="text-muted-foreground text-[13px]">아직 기록이 없어요. 아래 버튼이나 대화로 남길 수 있어요.</p>
       )}
-      <div className="grid grid-cols-1">
-        {!adding && (
-          <TapButton size="xl" onClick={() => setAdding(true)}>
-            {TYPE_NAME[type]} 기록하기
-          </TapButton>
-        )}
-        <Collapse show={adding}>
-          <div className="p-1">
-            <RecordForm
-              sheet={{ mode: type }}
-              last={lastOf(data, type)}
-              supplements={[]}
-              products={[]}
-              tz={data.family.timezone}
-              date={data.today}
-              today={data.today}
-              onCancel={() => setAdding(false)}
-              onSave={async (args) => {
-                if (await log(type, args)) setAdding(false);
-              }}
-            />
-          </div>
-        </Collapse>
-        <Done text={done} />
-      </div>
+      <TapButton size="xl" aria-haspopup="dialog" onClick={() => setAdding(true)}>
+        {TYPE_NAME[type]} 기록하기
+      </TapButton>
+      <Sheet open={adding} onClose={() => setAdding(false)} title={`${TYPE_NAME[type]} 기록`}>
+        <RecordForm
+          sheet={{ mode: type }}
+          last={lastOf(data, type)}
+          supplements={[]}
+          products={[]}
+          tz={data.family.timezone}
+          date={data.today}
+          today={data.today}
+          onSave={async (args) => {
+            if (await log(type, args)) setAdding(false);
+          }}
+        />
+      </Sheet>
       {points.length > 0 && <p className="text-muted-foreground text-[13px] break-keep">고치거나 지우려면 기록 탭에서 그날을 골라 기록을 누르세요.</p>}
     </Card>
   );
 }
-
