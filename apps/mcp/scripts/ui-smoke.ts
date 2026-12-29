@@ -115,8 +115,10 @@ try {
   // formula 120 (defaults)
   await app.click("button[aria-label='수유 기록']");
   await app.click("[role=radio]:has-text('분유')");
-  await app.click("[data-sheet] button:has-text('저장')");
+  await app.click("[data-sheet] button:has-text('저장')", { clickCount: 2 }); // a second tap while it saves
   await app.waitForSelector(row("120ml"));
+  await app.waitForSelector("[data-sheet]", { state: "detached" });
+  check((await app.locator(".day button.row").count()) === 1, "a second tap on the button does not save twice");
   check(await app.locator("[role=status]:has-text('기록했어요'):has-text('120ml')").count(), "formula feeding saved with default 120ml, and the screen says so");
   await app.waitForSelector("[data-sheet]", { state: "detached" });
   check(/방금|1분 전/.test((await app.textContent("section[aria-label='지금']"))!), "the top panel counts from the new feeding");

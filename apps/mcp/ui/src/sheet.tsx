@@ -44,10 +44,8 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
               <m.div
                 data-sheet
                 tabIndex={-1}
-                className={cn(
-                  "bg-card fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[calc(100dvh-var(--safe-top,0px)-2rem)] w-full max-w-[480px] flex-col rounded-t-xl border-t pb-[calc(var(--safe-bottom,0px))] shadow-lg outline-none",
-                  busy && "pointer-events-none",
-                )}
+                aria-busy={busy}
+                className="bg-card fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[calc(100dvh-var(--safe-top,0px)-2rem)] w-full max-w-[480px] flex-col rounded-t-xl border-t pb-[calc(var(--safe-bottom,0px))] shadow-lg outline-none"
                 initial={{ y: "100%" }}
                 animate={{ y: 0, transition: SOFT }}
                 exit={{ y: "100%", transition: { duration: 0.2, ease: EASE_OUT } }}
@@ -90,9 +88,14 @@ export function SheetBody({ className, children }: { className?: string; childre
   return <div className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-2 pb-4", className)}>{children}</div>;
 }
 
-/** The buttons of a sheet: they stay at its bottom. */
+/** The buttons of a sheet: they stay at its bottom, and cannot be pressed while a request runs. */
 export function SheetFooter({ children }: { children: ReactNode }) {
-  return <div className="flex shrink-0 gap-3 border-t px-4 py-3">{children}</div>;
+  const { busy } = useUi();
+  return (
+    <fieldset disabled={busy} className="flex min-w-0 shrink-0 gap-3 border-t px-4 py-3">
+      {children}
+    </fieldset>
+  );
 }
 
 export interface Notice {

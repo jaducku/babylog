@@ -100,7 +100,13 @@ function Root() {
   again.current = () => {
     setMode(display());
     if (!ready || running.current || document.visibilityState !== "visible" || Date.now() - readAt.current < STALE_MS) return;
-    void during(() => load());
+    // The page in sight has data of its own on two pages: those are read with the rest.
+    void during(async () => {
+      const d = await load();
+      if (!d.family) return;
+      if (page === "vaccines") await loadVaccines(d.baby?.id);
+      if (page === "trend" && period) await fetchPeriod(period.days, period.type, period.baby?.id);
+    });
   };
   useEffect(() => {
     const seen = () => again.current();
@@ -182,8 +188,12 @@ function Root() {
     if (pending) show(pending);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const changing = useRef(false);
   /** Make a change, then read again. True once the change is made, even if reading fails: a form left open would invite a duplicate. */
   async function change(fn: () => Promise<unknown>, reread: () => Promise<Dashboard | null>): Promise<boolean> {
+    // One change at a time, whatever was tapped meanwhile: a second tap on 저장 must not write twice.
+    if (changing.current) return false;
+    changing.current = true;
     let made = false;
     await during(async () => {
       await fn();
@@ -194,7 +204,7 @@ function Root() {
         syncModelContext(null);
         throw new Error("저장했지만 화면을 새로 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.");
       }
-    });
+    }).finally(() => (changing.current = false));
     return made;
   }
 
