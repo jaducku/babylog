@@ -5,8 +5,10 @@
  *
  * - Live: elapsed times (time[data-ago]), the rings (circle[data-ring]) and the
  *   "now" line on today's track move on in the browser, with no request.
+ * - Nearly time: from ten minutes before the usual gap since the last feeding or diaper is up, the icon
+ *   in its ring blinks slowly, until a new record starts the ring again.
  * - The heartbeat by the baby's name on the home: a light runs along the line and the heart beats as it
- *   arrives, for as long as the page is open (the one motion here that repeats).
+ *   arrives, for as long as the page is open (with the blinking icon, the only motion here that repeats).
  * - Opening: the rings draw, each day's marks appear in the order they happened, and the small
  *   figures of a week (data-glance) grow, draw and pop as they come into view.
  * - Calendar: a tapped day or month is fetched and only the calendar block is
@@ -64,6 +66,30 @@ function tick() {
     const x = `${(min / 1440) * 100}%`;
     l.setAttribute("x1", x);
     l.setAttribute("x2", x);
+  }
+  blink();
+}
+
+/** How long before the usual gap is up the icon starts to blink (minutes). */
+const SOON_MIN = 10;
+const blinking = new Map<HTMLElement, { cancel(): void }>();
+
+const soon = (el: HTMLElement) => (Date.now() - new Date(el.dataset.at!).getTime()) / 60_000 >= Number(el.dataset.usual) - SOON_MIN;
+
+/**
+ * The icon in a ring blinks slowly once the usual gap since the last record is ten minutes away, and goes on
+ * past it: the next record draws the page again, and the ring starts over.
+ */
+function blink() {
+  for (const [el, a] of blinking) {
+    if (el.isConnected && !reduce.matches && soon(el)) continue;
+    a.cancel();
+    el.style.removeProperty("opacity");
+    blinking.delete(el);
+  }
+  if (reduce.matches) return;
+  for (const el of $$("[data-ring-icon][data-usual]")) {
+    if (!blinking.has(el) && soon(el)) blinking.set(el, animate(el, { opacity: [1, 0.25, 1] }, { duration: 2.4, ease: "easeInOut", repeat: Infinity }));
   }
 }
 
@@ -129,8 +155,11 @@ function beat(root: ParentNode = document) {
   ];
 }
 
-// It runs for as long as the page is open, so it follows the setting when that changes meanwhile.
-reduce.addEventListener("change", () => beat());
+// These run for as long as the page is open, so they follow the setting when that changes meanwhile.
+reduce.addEventListener("change", () => {
+  beat();
+  blink();
+});
 
 function intro() {
   const held = $$<HTMLElement | SVGElement>("[data-pop], [data-rise], [data-grow], [data-draw]");

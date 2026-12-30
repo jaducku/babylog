@@ -152,6 +152,51 @@ check(true, "the small figures are drawn in once the page script has run");
   check(true, "and runs again when it is turned off");
 }
 {
+  // now: the two rows are alike, and each holds the time since the last one and today's total, nothing more
+  const rows = await page.locator("[data-since]").evaluateAll((els) =>
+    els.map((e) => ({ tone: (e as HTMLElement).dataset.since, size: getComputedStyle(e.querySelector("[data-elapsed]")!).fontSize, height: Math.round(e.getBoundingClientRect().height), today: e.querySelector("[data-today]")!.textContent ?? "" })),
+  );
+  check(rows.map((r) => r.tone).join() === "feeding,diaper" && rows[0]!.size === rows[1]!.size && rows[0]!.height === rows[1]!.height, `the feeding and the diaper of now are the same size (${rows.map((r) => `${r.size} ${r.height}px`).join(", ")})`);
+  check(/^오늘 \d+ml/.test(rows[0]!.today) && /^오늘 소변 \d+회 · 대변 \d+회$/.test(rows[1]!.today), `each with what today has come to (${rows.map((r) => r.today).join(" / ")})`);
+  check(!/보통|간격|분유|노랑/.test((await page.textContent("section[aria-label='지금']"))!), "and neither what the last record held nor the usual gap");
+
+  // Nearly time: the icon in the ring blinks from ten minutes before the usual gap (here 3 hours) is up.
+  const icon = "[data-since=feeding] [data-ring-icon]";
+  const fedAgo = (min: number) =>
+    page.evaluate(
+      ([sel, min]) => {
+        const el = document.querySelector<HTMLElement>(sel)!;
+        el.dataset.at = new Date(Date.now() - min * 60_000).toISOString();
+        el.dataset.usual = "180";
+        // The page looks at the time again, as it does every half minute.
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+      [icon, min] as const,
+    );
+  const dims = () => page.waitForFunction((sel) => Number(getComputedStyle(document.querySelector(sel)!).opacity) < 0.9, icon, { polling: "raf" });
+  const steady = async () => {
+    // Over a quarter of a blink: it would have dimmed by then.
+    for (let i = 0; i < 12; i++) {
+      if ((await page.evaluate((sel) => getComputedStyle(document.querySelector(sel)!).opacity, icon)) !== "1") return false;
+      await page.waitForTimeout(50);
+    }
+    return true;
+  };
+  await fedAgo(169);
+  check(await steady(), "the icon of a ring is steady eleven minutes before the usual gap is up");
+  await fedAgo(171);
+  await dims();
+  check(true, "and blinks from ten minutes before");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  // The page hears of the setting a moment later.
+  await page.waitForFunction((sel) => document.querySelector(sel)!.getAnimations().length === 0 && getComputedStyle(document.querySelector(sel)!).opacity === "1", icon);
+  check(await steady(), "not with reduced motion");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await dims();
+  await fedAgo(1);
+  check(await steady(), "nor once there is a new record");
+}
+{
   const sizes = await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => `${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
   check(new Set(sizes).size === 1, `the four tiles are the same size (${sizes.join(", ")})`);
 }
