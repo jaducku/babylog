@@ -116,8 +116,9 @@ console.log("ok - MCP smoke created a family and records");
 await page.goto(`${BASE}/app`);
 let body = await text(page);
 check(body.includes("하율"), "report shows the baby");
-check((await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.to).join())) === "baby,records,doses,vaccines", "the home has one tile for each subject: the baby, feedings and diapers, what was given, vaccinations");
-check((await page.textContent("[data-summary] [data-to=doses]"))!.includes("비타민D 외 2") && (await page.textContent("[data-summary] [data-to=baby]"))!.includes("4.25kg"), "each line says what matters of it today");
+check((await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.to).join())) === "baby,records,doses,diary", "the home has one tile for each tab beside it: the baby, feedings and diapers, what was given and the vaccinations, the diary");
+check(/투약 \d+건/.test((await page.textContent("[data-summary] [data-to=doses]"))!) && (await page.textContent("[data-summary] [data-to=baby]"))!.includes("4.25kg"), "each line says what matters of it today");
+check(/오늘 2건/.test((await page.textContent("[data-summary] [data-to=diary]"))!) && (await page.textContent("[data-summary] [data-to=diary]"))!.includes("양 많음"), "the diary's says how much there is to read of today, and the last words");
 check((await page.locator("[data-summary] svg[data-glance]").count()) === 4 && (await page.locator("[data-cal-day]").count()) === 0, "with a small figure of its week, and no list of records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-summary] :is([data-grow], [data-pop], [data-draw])")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "the small figures are drawn in once the page script has run");
@@ -209,10 +210,12 @@ check((await page.locator("[data-measure=temperature] li").count()) >= 2 && !(aw
 await page.goBack();
 await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "baby");
 check(true, "browser back returns to the page before");
-// the diary: a page of the baby's tab, a month of days with what was written and the memos of the records
-check((await page.textContent("[data-diary-card] [data-to=diary]"))!.includes("마지막 오늘"), "the baby page leads to the diary, and says when it was last written");
-await turn(page, "[data-diary-card] [data-to=diary]", "diary");
-check(page.url() === `${BASE}/app?view=diary` && (await page.getAttribute("[data-tab=baby]", "aria-current")) === "page", "the diary is a page of the baby's tab");
+// the diary: a tab of its own, a month of days with what was written and the memos of the records
+await page.waitForFunction(() => !document.documentElement.dataset.pageNav);
+const tabs = await page.locator("[data-tabbar] [data-tab]").evaluateAll((els) => els.map((e) => `${(e as HTMLElement).dataset.tab}=${e.textContent?.trim()}`).join());
+check(tabs === "today=홈,baby=아기,records=수유·기저귀,doses=투약·접종,diary=일기", `there are five tabs: the home, the baby, feedings and diapers, what was given with the vaccinations, the diary (${tabs})`);
+await turn(page, "[data-tab=diary]", "diary");
+check(page.url() === `${BASE}/app?view=diary` && (await page.getAttribute("[data-tab=diary]", "aria-current")) === "page" && (await page.locator("[data-back]").count()) === 0, "the diary has its own tab");
 {
   const days = await page.$$eval("[data-diary-day]", (els) => els.map((e) => (e as HTMLElement).dataset.diaryDay!));
   check(days.length >= 2 && days.every((d, i) => i === 0 || days[i - 1]! > d), "the diary has the days of the month with something to read, the latest first");
@@ -232,12 +235,17 @@ check(page.url() === `${BASE}/app?view=diary` && (await page.getAttribute("[data
   await page.waitForFunction((t) => document.querySelector("[data-month-switch] h2")?.textContent === t && !document.documentElement.dataset.pageNav, title);
   check((await text(page)).includes("양 많음"), "the diary returns to this month");
 }
-await turn(page, "[data-back]", "baby");
-await turn(page, "[data-tab=vaccines]", "vaccines");
-check((await text(page)).includes("국가예방접종 전체") && (await page.getAttribute("[data-tab=vaccines]", "aria-current")) === "page", "vaccinations have their own tab");
+// what the baby was given: one tab for the supplements and medicines of today and the vaccinations to see to
 await turn(page, "[data-tab=doses]", "doses");
-check((await page.textContent("[data-doses-today]"))!.includes("유산균") && (await page.locator("[data-doses-week] tr[data-given]").count()) >= 3, "what was given has its own tab: today's, and the days of the week by name");
+check((await page.textContent("[data-doses-today]"))!.includes("유산균") && (await page.getAttribute("[data-tab=doses]", "aria-current")) === "page", "what was given today leads its tab");
+check((await page.locator("[data-doses-vaccines] svg[role=img]").count()) === 1 && (await page.locator("[data-doses-week], [data-doses-before]").count()) === 0 && !(await text(page)).includes("국가예방접종 전체"), "with how far the vaccinations are; the days before and the whole schedule are not on it");
+await turn(page, "[data-doses-vaccines] [data-to=vaccines]", "vaccines");
+check((await text(page)).includes("국가예방접종 전체") && (await page.getAttribute("[data-tab=doses]", "aria-current")) === "page" && (await page.textContent("[data-back]"))!.includes("투약·접종"), "the whole schedule is a page of that tab");
+await turn(page, "[data-back]", "doses");
+await turn(page, "[data-doses-today] [data-to=given]", "given");
+check((await page.locator("[data-doses-week] tr[data-given]").count()) >= 3 && (await page.getAttribute("[data-tab=doses]", "aria-current")) === "page", "and so are the days of the week by name");
 check((await page.textContent("[data-doses-before]"))!.includes("해열제") && !/간격|용량을|권장/.test((await page.textContent("[data-page]"))!), "with the days before, and no advice on what to give");
+await turn(page, "[data-back]", "doses");
 await turn(page, "header a[data-to=more]", "more");
 check((await page.locator("a:has-text('액세스 토큰')").count()) && (await page.locator("[data-tab][aria-current]").count()) === 0, "account and family are behind the header's button, outside the tabs");
 await turn(page, "[data-back]", "today");
@@ -344,7 +352,7 @@ await page.goto(`${BASE}/app`);
   await p.click("#calendar a[aria-label='이전 달']");
   await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
   await p.goto(`${BASE}/app`);
-  check((await p.innerText("body")).includes("비타민D"), "the device draws the report from its records");
+  check(/투약 \d+건/.test(await p.innerText("body")), "the device draws the report from its records");
   check(syncs === 0 && reached.length === 0, "opening, reloading, the tabs and the calendar do not ask the server for records");
   await p.waitForSelector("html.pull-on");
   await pull(460);
@@ -352,16 +360,16 @@ await page.goto(`${BASE}/app`);
   check(syncs === 1, "a pull syncs once");
   await phone.setOffline(true);
   await p.goto(`${BASE}/app`);
-  check((await p.innerText("body")).includes("비타민D"), "the report opens without a connection");
+  check(/투약 \d+건/.test(await p.innerText("body")), "the report opens without a connection");
   await turn(p, "[data-tab=baby]", "baby");
   check((await p.innerText("body")).includes("36.9℃"), "and so do its other pages");
-  await turn(p, "[data-diary-card] [data-to=diary]", "diary");
+  await turn(p, "[data-tab=diary]", "diary");
   check((await p.innerText("body")).includes("목욕하고 로션") && (await p.innerText("body")).includes("양 많음"), "the diary too, with the memos of the records");
   await turn(p, "[data-tab=today]", "today");
   await p.waitForSelector("html.pull-on");
   await pull(460);
   await p.waitForFunction(() => document.querySelector("[data-pull-label]")?.textContent?.startsWith("불러오지 못했어요"));
-  check((await p.innerText("body")).includes("비타민D"), "a pull without a connection says so and keeps the records");
+  check(/투약 \d+건/.test(await p.innerText("body")), "a pull without a connection says so and keeps the records");
   await p.goto(`${BASE}/connect`);
   check((await p.innerText("body")).includes("연결할 수 없어요"), "other pages say there is no connection");
   await phone.setOffline(false);
@@ -426,7 +434,7 @@ check(gone.status() === 404, "the records are not handed out as a file");
   await shot(a.p, "join");
   await a.p.click("button:has-text('참여하기')");
   await a.p.waitForSelector("[data-report]");
-  check((await text(a.p)).includes("비타민D"), "the new member sees the family's records");
+  check(/투약 \d+건/.test(await text(a.p)), "the new member sees the family's records");
   await a.p.goto(`${BASE}/app/family`);
   check((await text(a.p)).includes("구성원 2명") && (await fits(a.p)), "both are listed as members");
   const small = await a.p.$$eval("main a, main button", (els) => els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.textContent));
@@ -449,7 +457,7 @@ check(gone.status() === 404, "the records are not handed out as a file");
   await b.p.click("button:has-text('참여')");
   await b.p.click("button:has-text('참여하기')");
   await b.p.waitForSelector("[data-report]");
-  check((await text(b.p)).includes("비타민D"), "an account that already signed up joins by a typed code");
+  check(/투약 \d+건/.test(await text(b.p)), "an account that already signed up joins by a typed code");
 
   const third = await makeInvite();
   await page.click("[data-invite] button:has-text('취소')");
@@ -589,13 +597,13 @@ check((await page.locator(`form[action^='/accounts/${kcUser.id}/']`).count()) ==
 }
 
 await page.setViewportSize({ width: 390, height: 844 });
-const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "doses", "baby", "weight", "temperature", "diary", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
+const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "doses", "given", "baby", "weight", "temperature", "diary", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
 for (const path of pages) {
   await page.goto(path);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
   await tappable(page, path);
-  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app?view=doses` || path === `${BASE}/app?view=records`) {
+  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app?view=doses` || path === `${BASE}/app?view=given` || path === `${BASE}/app?view=records`) {
     const shown = await page.evaluate(() => ({
       tables: [...document.querySelectorAll("[data-slot=table-container]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
       lists: [...document.querySelectorAll("[data-slot=stack-list]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
@@ -641,6 +649,7 @@ const screens = [
   ["report", `${BASE}/app`],
   ["records", `${BASE}/app?view=records`],
   ["doses", `${BASE}/app?view=doses`],
+  ["given", `${BASE}/app?view=given`],
   ["baby", `${BASE}/app?view=baby`],
   ["temperature", `${BASE}/app?view=temperature`],
   ["diary", `${BASE}/app?view=diary`],

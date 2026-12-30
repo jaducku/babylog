@@ -100,10 +100,37 @@ export function VaccineProgress({ counts }: { counts: VaccinePlan["counts"] }) {
   );
 }
 
-export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: string }) {
-  const { counts } = plan;
+/** What to see to: how far the schedule is, and the doses overdue, due now or within 30 days, else the next ones. */
+export function VaccineTodo({ plan, todayStr }: { plan: VaccinePlan; todayStr: string }) {
   const todo = plan.items.filter((i) => i.status === "overdue" || i.status === "due" || i.status === "soon");
   const next = todo.length ? [] : plan.items.filter((i) => i.status === "later" && i.from).slice(0, 3);
+  return (
+    <>
+      {plan.birth_date && <VaccineProgress counts={plan.counts} />}
+
+      {todo.length > 0 && (
+        <ul data-vaccine-todo className="divide-y rounded-lg border">
+          {todo.map((i) => (
+            <Row key={i.key} item={i} todayStr={todayStr} />
+          ))}
+        </ul>
+      )}
+      {next.length > 0 && (
+        <div className="grid grid-cols-1 gap-2">
+          <p className="text-muted-foreground text-[13px]">지금 챙길 접종은 없어요. 다음 일정:</p>
+          <ul className="divide-y rounded-lg border">
+            {next.map((i) => (
+              <Row key={i.key} item={i} todayStr={todayStr} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: string }) {
+  const { counts } = plan;
   const flu = plan.flu;
   return (
     <Card className="gap-4">
@@ -118,25 +145,7 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
         </CardDescription>
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-4">
-        {plan.birth_date && <VaccineProgress counts={counts} />}
-
-        {todo.length > 0 && (
-          <ul className="divide-y rounded-lg border">
-            {todo.map((i) => (
-              <Row key={i.key} item={i} todayStr={todayStr} />
-            ))}
-          </ul>
-        )}
-        {next.length > 0 && (
-          <div className="grid grid-cols-1 gap-2">
-            <p className="text-muted-foreground text-[13px]">지금 챙길 접종은 없어요. 다음 일정:</p>
-            <ul className="divide-y rounded-lg border">
-              {next.map((i) => (
-                <Row key={i.key} item={i} todayStr={todayStr} />
-              ))}
-            </ul>
-          </div>
-        )}
+        <VaccineTodo plan={plan} todayStr={todayStr} />
 
         {plan.birth_date && (
           <details className="group rounded-lg border">
