@@ -153,7 +153,8 @@ function Root() {
     setError(null);
     setNotice(null);
     if ("now" in o) {
-      const d = o as Shown;
+      // A result kept from before there was a diary has none: it is drawn without, until it is read again.
+      const d = { diary: [], ...(o as Shown) } as Shown;
       const screen = d.screen ?? (d.family && d.date !== d.today ? "day" : "now");
       const first = SCREENS[screen] ?? (screen as PageId);
       setData(d);

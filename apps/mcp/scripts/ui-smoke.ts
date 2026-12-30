@@ -46,9 +46,15 @@ await vite.listen();
 
 const browser = await chromium.launch();
 const shots: [string, string][] = [];
-async function open(theme: "light" | "dark", extra = "", width = 390, as = token): Promise<{ page: Page; app: Frame }> {
+/** `slow`: how long the screen waits for what it reads again, as on a slow line. */
+async function open(theme: "light" | "dark", extra = "", width = 390, as = token, slow = 0): Promise<{ page: Page; app: Frame }> {
   const page = await browser.newPage({ viewport: { width, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, locale: "ko-KR" });
   page.on("pageerror", (e) => console.error("page error:", e.message));
+  if (slow)
+    await page.route("**/mcp", async (route) => {
+      if (route.request().postData()?.includes("get_dashboard")) await new Promise((r) => setTimeout(r, slow));
+      await route.continue();
+    });
   await page.goto(`http://localhost:5174/#token=${as}&theme=${theme}&mcp=${encodeURIComponent(MCP_URL)}${extra}`);
   await page.waitForFunction(() => (window as { ready?: boolean }).ready === true, null, { timeout: 20_000 });
   const app = page.frames().find((f) => f !== page.mainFrame())!;
@@ -579,6 +585,13 @@ try {
   await old.app.waitForFunction(() => /[1-9]\d*건/.test(document.querySelector("[data-to=records]")?.textContent ?? ""));
   check(true, "an old result is read again as the screen opens");
   await old.page.close();
+  // a day card kept from before there was a diary has none in its result: it is drawn all the same, then read again
+  const oldDay = await open("light", `&old=1&tool=show_baby_log&args=${encodeURIComponent(JSON.stringify({ view: "day" }))}`, 390, token, 3000);
+  await oldDay.app.waitForSelector("[data-page=records] [data-to=diary]:has-text('쓰기')", { timeout: 2500 });
+  check(true, "a day card from before the diary is drawn from its old result, which has none");
+  await oldDay.app.waitForSelector("[data-page=records] [data-to=diary]:has-text('건')", { timeout: 10_000 });
+  check(true, "and counts what was written once it has read again");
+  await oldDay.page.close();
 
   // supplements: one tap logs the usual dose; again, or on an earlier day, the form asks
   const sup = await open("light");
