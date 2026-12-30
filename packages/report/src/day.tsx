@@ -34,7 +34,7 @@ export function DayFigures({
     <div className="grid grid-cols-1 gap-3">
       <DayTrack records={records} nowMin={isToday ? nowMin : undefined} />
       <DayTotals sum={sum} />
-      {nutrition && <NutritionPanel n={nutrition} soFar={isToday} average={averageKcal} />}
+      {nutrition && <NutritionPanel fold n={nutrition} soFar={isToday} average={averageKcal} />}
     </div>
   );
 }

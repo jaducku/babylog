@@ -1,17 +1,19 @@
-import { ChevronRight, Download, Droplets, KeyRound, Milk, RefreshCw, Ruler, Smartphone, Syringe, Thermometer, UserPlus, Users } from "lucide-react";
+import { Baby as BabyIcon, ChevronRight, Download, Droplets, KeyRound, Milk, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
-import { babyAge } from "@babylog/core/format";
+import { babyAge, measureText } from "@babylog/core/format";
 import { dayNutrition, type Food, type SupplementFood } from "@babylog/core/nutrition";
 import { isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayRecords, daysInMonth, emptyDay, isMonth, MonthCalendar } from "@babylog/report/calendar";
 import { DayFigures, dayLabel } from "@babylog/report/day";
-import { birthOf, MEASURE_ICON, MeasureBody, MeasureTable } from "@babylog/report/measures";
-import { BackRow, isTab, NavRow, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
+import { NutritionPanel } from "@babylog/report/nutrition";
+import { MiniBars, MiniDots, MiniProgress, WeekChart } from "@babylog/report/glance";
+import { birthOf, isHigh, MEASURE_ICON, MeasureBody, MeasureTable, Spark } from "@babylog/report/measures";
+import { BackRow, isTab, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
 import { Ago, NowPanel } from "@babylog/report/now";
 import { ProfileTable } from "@babylog/report/profile";
 import { VaccineCard } from "@babylog/report/vaccines";
@@ -22,12 +24,19 @@ import { AppTabs } from "./app-tabs.js";
  * The report as a pure view: portal.tsx reads the query and loads the
  * records, this draws them. Nothing here touches the database.
  *
- * It has the four tabs of the MCP App (today, records, baby, more) and a page for each subject inside
- * them, all at /app?view=…, which the service worker draws from the records on the device.
+ * A tab for the summary and one for each subject (the baby, feeding and diapers, what was given,
+ * vaccinations), a page for each measurement, and the family and account behind the settings button of a tab's header:
+ * all at /app?view=…, which the service worker draws from the records on the device.
  */
 
 /** Pages of the MCP App that the web has elsewhere (the family) or not at all. */
 const NOT_HERE: readonly PageId[] = ["trend", "formula", "family"];
+
+/** How many measurements of a kind its page lists, the latest ones: each with its memo, which is shown nowhere else. */
+const MEASURES_LISTED = 100;
+
+/** How far back the page of what was given goes. */
+export const DOSE_DAYS = 30;
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
@@ -65,6 +74,8 @@ export interface ReportProps {
   monthRecords: RecordRow[];
   /** All of the baby's measurements, oldest first. */
   measured: RecordRow[];
+  /** The supplements and medicines given in the last DOSE_DAYS days, oldest first. */
+  given: RecordRow[];
   /** What 100ml of each formula product holds, by product id. */
   foods: Record<string, Food>;
   supplements: Record<string, SupplementFood>;
@@ -134,17 +145,25 @@ export function ReportView(props: ReportProps) {
                     </a>
                   </Button>
                 )}
+                {/* Not a tab: the family and the account are no subject of the baby. It keeps the baby chosen, for the way back. */}
+                <Button asChild variant="outline" size="icon-lg" className="size-11 shrink-0">
+                  <a href={to("more")} data-nav data-to="more" aria-label="설정: 가족과 계정" title="설정">
+                    <Settings />
+                  </a>
+                </Button>
               </header>
             </>
           ) : (
-            <BackRow label={tabLabel(tab)} go={to(tab)}>
-              {baby.name}
+            <BackRow label={tabLabel(tab ?? "today")} go={to(tab ?? "today")}>
+              {tab ? baby.name : "설정"}
             </BackRow>
           )}
           {view === "today" ? (
-            <Today {...props} to={to} />
+            <Home {...props} to={to} />
           ) : view === "records" ? (
             <Records {...props} babyQ={babyQ} />
+          ) : view === "doses" ? (
+            <Doses {...props} />
           ) : view === "baby" ? (
             <BabyFacts {...props} to={to} />
           ) : view === "vaccines" ? (
@@ -165,83 +184,181 @@ function nutritionOf(date: string, records: RecordRow[], { foods, supplements, m
   return dayNutrition(date, { records, foods, supplements, weights: measured, birthDate: q.baby.birth_date });
 }
 
-/** A day: with `sum` its figures (on the records tab; today's totals are in the panel above), and its records in order of time. */
-function DayCard({ from, date, sum, title, busy, ...props }: ReportProps & { /** Records that hold the day. */ from: RecordRow[]; date: string; sum?: DaySummary; title: string; busy?: ReactNode }) {
+/** Feedings and diapers: what their tab is about. The rest of a day is on the other tabs. */
+const isFed = (r: RecordRow) => r.type === "feeding" || r.type === "diaper";
+
+/** A day of feedings and diapers: its figures, and its records in order of time. */
+function DayCard({ from, date, sum, title, busy, className, ...props }: ReportProps & { /** Records that hold the day. */ from: RecordRow[]; date: string; sum: DaySummary; title: string; busy?: ReactNode; className?: string }) {
   const { q, todayStr, nowMin, members, records: week } = props;
   const isToday = date === todayStr;
-  const own = from.filter((r) => r.local_date === date);
+  const all = from.filter((r) => r.local_date === date);
+  const own = all.filter(isFed);
   // Beside an unfinished today: what the full days before it came to.
-  const past = sum && isToday ? Array.from({ length: q.days - 1 }, (_, i) => shiftDate(q.from, i)).flatMap((d) => nutritionOf(d, week, props)?.kcal ?? []) : [];
+  // Supplements count toward the day's nutrition, also on a day with no feeding.
+  const nutrition = nutritionOf(date, all, props);
+  const past = isToday ? Array.from({ length: q.days - 1 }, (_, i) => shiftDate(q.from, i)).flatMap((d) => nutritionOf(d, week, props)?.kcal ?? []) : [];
+  const averageKcal = past.length ? Math.round(past.reduce((x, y) => x + y, 0) / past.length) : null;
   return (
-    <Card data-cal-day id="day" className="relative scroll-mt-20 gap-4 overflow-hidden pb-2">
+    <Card data-cal-day id="day" className={cn("relative scroll-mt-20 gap-4 overflow-hidden pb-2", className)}>
       {busy}
       <CardHeader className="grid-cols-[1fr_auto] items-baseline">
         <CardTitle>{title}</CardTitle>
         <CardDescription className="tabular-nums">{own.length}건</CardDescription>
       </CardHeader>
       <div data-cal-body className="grid grid-cols-1 gap-3">
-        {sum && own.length > 0 && (
+        {own.length > 0 ? (
           <div className="px-4">
-            <DayFigures
-              records={own}
-              sum={sum}
-              nutrition={nutritionOf(date, own, props)}
-              isToday={isToday}
-              nowMin={nowMin}
-              averageKcal={past.length ? Math.round(past.reduce((a, b) => a + b, 0) / past.length) : null}
-            />
+            <DayFigures records={own} sum={sum} nutrition={nutrition} isToday={isToday} nowMin={nowMin} averageKcal={averageKcal} />
           </div>
+        ) : (
+          nutrition && (
+            <div className="px-4">
+              <NutritionPanel fold n={nutrition} soFar={isToday} average={averageKcal} />
+            </div>
+          )
         )}
         <CardContent className="px-2 md:px-4">
-          <DayRecords records={own} showAuthor={members.length > 1} />
+          <DayRecords records={own} showAuthor={members.length > 1} empty="이 날의 수유·기저귀 기록이 없습니다." />
         </CardContent>
       </div>
     </Card>
   );
 }
 
-/** Now, what to see to, and today's records. */
-function Today(props: ReportProps & { to: (page: PageId) => string }) {
-  const { records, todayStr, vaccines, to } = props;
-  const sum = summarize(records).find((d) => d.date === todayStr) ?? emptyDay(todayStr);
+/** A line of the summary: a subject, what there is to know of it now, how its week went, and the way to its tab. */
+function SummaryRow({ page, to, icon, tone, title, viz, children }: { page: PageId; to: (page: PageId) => string; icon: ReactNode; tone: string; title: string; viz?: ReactNode; children: ReactNode }) {
+  return (
+    <a href={to(page)} data-nav data-to={page} data-rise className="group hover:bg-muted/40 focus-visible:bg-muted/40 flex min-h-16 items-center gap-3 px-4 py-3 outline-none">
+      <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
+      <span className="grid min-w-0 flex-1 gap-1">
+        <span className="text-[15px] font-medium">{title}</span>
+        <span className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] break-keep tabular-nums">{children}</span>
+      </span>
+      {viz}
+      <ChevronRight aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-1" />
+    </a>
+  );
+}
+
+const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
+const strong = "text-foreground font-semibold";
+
+/** The summary: now, and one line for each subject with what matters of it today and how its week went. The records themselves are on the tabs. */
+function Home(props: ReportProps & { to: (page: PageId) => string }) {
+  const { q, records, measured, given, todayStr, vaccines, to } = props;
+  const week = Array.from({ length: q.days }, (_, i) => shiftDate(q.from, i));
+  const byDate = new Map(summarize(records.filter(isFed)).map((d) => [d.date, d]));
+  const sum = byDate.get(todayStr) ?? emptyDay(todayStr);
+  const yesterday = byDate.get(shiftDate(todayStr, -1));
   const usual = { feeding: usualGap(records, "feeding"), diaper: usualGap(records, "diaper") };
-  const due = vaccines.items.filter((i) => i.status === "overdue" || i.status === "due");
-  const first = due[0];
+  const latest = measurements(measured);
+  const [weight, temp] = [latest.weight.at(-1), latest.temperature.at(-1)];
+  const day = (d: string) => (d === todayStr ? "오늘" : d === shiftDate(todayStr, -1) ? "어제" : short(d));
+  const today = given.filter((r) => r.local_date === todayStr);
+  const { counts } = vaccines;
+  const next = vaccines.items.find((i) => i.status === "soon" || (i.status === "later" && i.from));
   return (
     <>
       <NowPanel last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
-      {first && (
-        <Card className="overflow-hidden py-0">
-          <NavRow
-            page="vaccines"
-            go={to("vaccines")}
-            icon={<Syringe className={cn(first.status === "overdue" && "text-destructive")} />}
-            title={`${first.name} ${first.dose}차 접종 ${first.status === "overdue" ? "시기가 지났어요" : "시기예요"}`}
-            summary={due.length > 1 ? `외 ${due.length - 1}건` : undefined}
-          />
-        </Card>
-      )}
-      <DayCard {...props} from={records} date={todayStr} title="오늘 기록" />
+      <Card data-summary className="gap-0 divide-y overflow-hidden py-0">
+        <SummaryRow page="baby" to={to} icon={<BabyIcon />} tone="bg-chart-3/10 text-chart-3" title="아기" viz={<Spark type="weight" points={latest.weight} />}>
+          {weight || temp ? (
+            <>
+              {weight && (
+                <span>
+                  몸무게 <b className={strong}>{measureText("weight", weight.value)}</b> · {day(weight.local_date)}
+                </span>
+              )}
+              {temp && (
+                <span>
+                  체온{" "}
+                  <b className={isHigh("temperature", temp.value) ? "text-destructive font-semibold" : strong}>
+                    {measureText("temperature", temp.value)}
+                    {isHigh("temperature", temp.value) && " · 38℃ 이상"}
+                  </b>{" "}
+                  · {day(temp.local_date)} {temp.local_time}
+                </span>
+              )}
+            </>
+          ) : (
+            "잰 기록이 없어요"
+          )}
+        </SummaryRow>
+        <SummaryRow page="records" to={to} icon={<Milk />} tone="bg-chart-1/10 text-chart-1" title="수유·기저귀" viz={<MiniBars tone="feeding" values={week.map((d) => byDate.get(d)?.feedings ?? 0)} />}>
+          <span>
+            오늘 수유 <b className={strong}>{sum.feedings}회</b> · 기저귀 <b className={strong}>{sum.diapers}회</b>
+          </span>
+          {yesterday && (
+            <span>
+              어제 {yesterday.feedings}회 · {yesterday.diapers}회
+            </span>
+          )}
+        </SummaryRow>
+        <SummaryRow page="doses" to={to} icon={<Pill />} tone="bg-muted text-foreground/70" title="투약" viz={<MiniDots values={week.map((d) => given.filter((r) => r.local_date === d).length)} />}>
+          {today.length
+            ? today.map((r) => (
+                <span key={r.id}>
+                  <b className={strong}>{r.supplement_name ?? "영양제"}</b> {r.local_time}
+                </span>
+              ))
+            : "오늘 먹인 기록이 없어요"}
+        </SummaryRow>
+        <SummaryRow
+          page="vaccines"
+          to={to}
+          icon={<Syringe />}
+          tone={cn("bg-muted", counts.overdue > 0 ? "text-destructive" : "text-foreground/70")}
+          title="접종"
+          viz={vaccines.birth_date && <MiniProgress done={counts.done_to_date} total={counts.total_to_date} />}
+        >
+          {!vaccines.birth_date ? (
+            "생일을 등록하면 시기를 알려 드려요"
+          ) : counts.overdue + counts.due > 0 ? (
+            <>
+              {counts.overdue > 0 && (
+                <Badge variant="outline" className="border-destructive/40 text-destructive">
+                  시기 지남 {counts.overdue}
+                </Badge>
+              )}
+              {counts.due > 0 && <Badge variant="outline">지금 {counts.due}</Badge>}
+            </>
+          ) : (
+            <>
+              <span>
+                완료 <b className={strong}>{counts.done_to_date}</b> / {counts.total_to_date}
+              </span>
+              {next?.from && (
+                <span>
+                  다음 {next.name} {next.dose}차 · {short(next.from)}부터
+                </span>
+              )}
+            </>
+          )}
+        </SummaryRow>
+      </Card>
     </>
   );
 }
 
 /** The calendar and the chosen day. The page script swaps this block alone when a day or month is tapped. */
 function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined }) {
-  const { q, todayStr, monthRecords } = props;
+  const { q, todayStr, monthRecords, records } = props;
+  const weekSums = new Map(summarize(records.filter(isFed)).map((d) => [d.date, d]));
+  const week = Array.from({ length: q.days }, (_, i) => shiftDate(q.from, i));
   const { month, selected } = q;
-  const byDate = new Map(summarize(monthRecords).map((d) => [d.date, d]));
+  const byDate = new Map(summarize(monthRecords.filter(isFed)).map((d) => [d.date, d]));
   const thisMonth = todayStr.slice(0, 7);
-  const at = (o: Record<string, string | undefined>) => `${link({ view: "records", baby: babyQ, ...o })}#calendar`;
+  // Without the page script a chosen day opens at its records (above the calendar on a phone), another month at the calendar.
+  const at = (o: Record<string, string | undefined>, anchor: "day" | "calendar") => `${link({ view: "records", baby: babyQ, ...o })}#${anchor}`;
   const dot = "size-1.5 rounded-full";
   const legend = [
     { icon: <span className={cn(dot, "bg-chart-1")} />, text: "수유" },
     { icon: <span className={cn(dot, "bg-chart-2")} />, text: "기저귀" },
-    { icon: <span className={cn(dot, "bg-chart-3")} />, text: "측정" },
-    { icon: <span className="text-destructive font-semibold tabular-nums">38.0°</span>, text: "38℃ 이상인 날의 체온" },
   ];
   return (
     <div data-cal-root className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
+      {/* On a phone the day comes first: the tab opens on today's records, and the calendar under them picks another day. */}
+      <div className="order-2 grid grid-cols-1 gap-6 md:order-1">
       <Card className="gap-4 pb-4" id="calendar">
         <CardHeader>
           <CardTitle>달력</CardTitle>
@@ -263,26 +380,136 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
             todayStr={todayStr}
             selected={selected}
             byDate={byDate}
-            toDay={(date) => at({ date: date === todayStr ? undefined : date })}
-            toMonth={(m) => at({ month: m === thisMonth ? undefined : m })}
+            toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
+            toMonth={(m) => at({ month: m === thisMonth ? undefined : m }, "calendar")}
           />
         </CardContent>
       </Card>
+      <Card data-week-card className="gap-4">
+        <CardHeader>
+          <CardTitle>최근 7일</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 gap-4">
+          <WeekChart icon={<Milk className="text-chart-1" />} title="수유" unit="회" tone="feeding" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.feedings ?? 0 }))} />
+          <WeekChart icon={<Droplets className="text-chart-2" />} title="기저귀" unit="회" tone="diaper" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.diapers ?? 0 }))} />
+        </CardContent>
+      </Card>
+      </div>
       <DayCard
         {...props}
         from={monthRecords}
         date={selected}
         sum={byDate.get(selected) ?? emptyDay(selected)}
         title={dayLabel(selected, todayStr)}
+        className="order-1 md:order-2"
         busy={<div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />}
       />
     </div>
   );
 }
 
-/** The baby: basic facts, the latest of each measurement, and the vaccinations. */
-function BabyFacts({ q, todayStr, measured, vaccines, to }: ReportProps & { to: (page: PageId) => string }) {
-  const { counts } = vaccines;
+/** What was given: today's supplements and medicines, the days of the last week, then the days before. Facts only: nothing here says what to give. */
+function Doses({ q, given, todayStr, members }: ReportProps) {
+  const week = Array.from({ length: q.days }, (_, i) => shiftDate(q.from, i));
+  const name = (r: RecordRow) => r.supplement_name ?? "영양제";
+  const inWeek = given.filter((r) => r.local_date >= q.from);
+  // Supplements first, then medicines, each by name.
+  const names = [...new Map(inWeek.map((r) => [name(r), isMedicine(r)])).entries()].sort((a, b) => Number(a[1]) - Number(b[1]) || a[0].localeCompare(b[0], "ko"));
+  const times = (n: string, date: string) => inWeek.filter((r) => name(r) === n && r.local_date === date).length;
+  const today = given.filter((r) => r.local_date === todayStr);
+  // The days before today, the latest first; the records of a day earliest first.
+  const before = [...new Set(given.filter((r) => r.local_date < todayStr).map((r) => r.local_date))].sort().reverse();
+  const shared = members.length > 1;
+  return (
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
+      <div className="grid grid-cols-1 gap-6">
+        <Card data-doses-today className="gap-2 pb-2">
+          <CardHeader className="grid-cols-[1fr_auto] items-baseline">
+            <CardTitle>오늘</CardTitle>
+            <CardDescription className="tabular-nums">{today.length}건</CardDescription>
+          </CardHeader>
+          <CardContent className="px-2 md:px-4">
+            <DayRecords records={today} showAuthor={shared} empty="오늘 먹인 기록이 없어요." />
+          </CardContent>
+        </Card>
+        <Card data-doses-week className="gap-4">
+          <CardHeader>
+            <CardTitle>최근 7일</CardTitle>
+            <CardDescription>영양제와 약을 먹인 날입니다. Claude에서 “비타민D 먹였어”처럼 남깁니다.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {names.length === 0 ? (
+              <p className="text-muted-foreground text-[15px]">최근 7일 동안 먹인 기록이 없어요.</p>
+            ) : (
+              <table data-glance className="w-full table-fixed border-separate border-spacing-0 text-center tabular-nums">
+                <thead>
+                  <tr className="text-muted-foreground text-[13px]">
+                    <th className="w-2/5">
+                      <span className="sr-only">이름</span>
+                    </th>
+                    {week.map((d) => (
+                      <th key={d} scope="col" className={cn("pb-2 font-medium", d === todayStr && "text-foreground font-semibold")}>
+                        {"일월화수목금토"[new Date(`${d}T12:00:00Z`).getUTCDay()]}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {names.map(([n, medicine]) => (
+                    <tr key={n} data-given={n}>
+                      <th scope="row" className="border-t py-3 pr-2 text-left text-[15px] font-medium">
+                        <span className="flex min-w-0 items-center gap-2">
+                          {medicine ? <Tablets aria-hidden="true" className="text-muted-foreground size-4 shrink-0" /> : <Pill aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />}
+                          <span className="truncate">{n}</span>
+                        </span>
+                      </th>
+                      {week.map((d) => {
+                        const count = times(n, d);
+                        return (
+                          <td key={d} className="border-t py-3">
+                            <span className="sr-only">{count ? `${count}회` : "없음"}</span>
+                            <span
+                              data-pop
+                              aria-hidden="true"
+                              className={cn(
+                                "mx-auto flex items-center justify-center rounded-full text-[13px] leading-none font-semibold",
+                                count ? (d === todayStr ? "bg-foreground/80 text-background size-6" : "bg-foreground/15 size-6") : "bg-border size-1",
+                              )}
+                            >
+                              {count > 1 && count}
+                            </span>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+      <Card data-doses-before className="gap-2 pb-2">
+        <CardHeader>
+          <CardTitle>지난 기록</CardTitle>
+          <CardDescription>최근 {DOSE_DAYS}일</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-2 px-2 md:px-4">
+          {before.length === 0 && <p className="text-muted-foreground px-2 py-8 text-center text-[13px]">지난 {DOSE_DAYS}일 동안 먹인 기록이 없어요.</p>}
+          {before.map((d) => (
+            <section key={d} className="grid grid-cols-1">
+              <h3 className="text-muted-foreground px-2 pt-2 text-[13px] font-medium">{dayLabel(d, todayStr)}</h3>
+              <DayRecords records={given.filter((r) => r.local_date === d)} showAuthor={shared} />
+            </section>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/** The baby: basic facts, and the latest of each measurement, each with a page of its own. */
+function BabyFacts({ q, todayStr, measured, to }: ReportProps & { to: (page: PageId) => string }) {
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
       <Card className="gap-2 pb-2">
@@ -294,37 +521,12 @@ function BabyFacts({ q, todayStr, measured, vaccines, to }: ReportProps & { to: 
           <ProfileTable baby={q.baby} todayStr={todayStr} />
         </CardContent>
       </Card>
-      <div className="grid grid-cols-1 gap-6">
-        <Card className="gap-2 overflow-hidden pb-0">
-          <CardHeader>
-            <CardTitle>측정</CardTitle>
-          </CardHeader>
-          <MeasureTable measures={measurements(measured)} todayStr={todayStr} to={to} />
-        </Card>
-        <Card className="overflow-hidden py-0">
-          <NavRow
-            page="vaccines"
-            go={to("vaccines")}
-            icon={<Syringe />}
-            title="예방접종"
-            summary={
-              !vaccines.birth_date ? (
-                "생일을 등록하세요"
-              ) : (
-                <>
-                  {counts.overdue > 0 && (
-                    <Badge variant="outline" className="border-destructive/40 text-destructive">
-                      시기 지남 {counts.overdue}
-                    </Badge>
-                  )}
-                  {counts.due > 0 && <Badge variant="outline">지금 {counts.due}</Badge>}
-                  {counts.overdue + counts.due === 0 && `${counts.done_to_date} / ${counts.total_to_date}`}
-                </>
-              )
-            }
-          />
-        </Card>
-      </div>
+      <Card className="gap-2 overflow-hidden pb-0">
+        <CardHeader>
+          <CardTitle>측정</CardTitle>
+        </CardHeader>
+        <MeasureTable measures={measurements(measured)} todayStr={todayStr} to={to} />
+      </Card>
     </div>
   );
 }
@@ -343,13 +545,13 @@ function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { t
         <CardDescription>Claude에서 “{SAY[type]}”처럼 남깁니다.</CardDescription>
       </CardHeader>
       <CardContent>
-        {points.length > 0 ? <MeasureBody type={type} points={points} todayStr={todayStr} birth={birthOf(type, q.baby)} doses={records.filter(isMedicine)} /> : <p className="text-muted-foreground text-[15px]">아직 기록이 없어요.</p>}
+        {points.length > 0 ? <MeasureBody type={type} points={points} todayStr={todayStr} birth={birthOf(type, q.baby)} doses={records.filter(isMedicine)} listed={MEASURES_LISTED} /> : <p className="text-muted-foreground text-[15px]">아직 기록이 없어요.</p>}
       </CardContent>
     </Card>
   );
 }
 
-/** The family, the account, the app on the home screen, and the site's own pages. */
+/** Behind the settings button: the family, the account, the app on the home screen, and the site's own pages. */
 function More({ family, members, email }: ReportProps) {
   return (
     <>

@@ -1,11 +1,12 @@
-import { Baby, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, House } from "lucide-react";
+import { Baby, ChevronLeft, ChevronRight, House, Milk, Pill, Syringe } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { MEASURE_TYPES, type MeasureType } from "@babylog/core/records";
+import { isMeasure, MEASURE_TYPES, type MeasureType } from "@babylog/core/records";
 import { cn } from "@babylog/ui/utils";
 
 /**
- * Moving between the pages of the report. The web app and the MCP App have the same four tabs;
- * a subject inside a tab opens as a page of its own with a way back.
+ * Moving between the pages of the report. The web app has a tab for the summary and one for each subject
+ * (the baby, feeding and diapers, what was given, vaccinations); a subject inside a tab opens as a page
+ * of its own with a way back. The MCP App has no tabs: it shows one of these pages as a card.
  */
 
 /** Where a tap leads: an address (server-rendered pages) or a function (the MCP App). */
@@ -16,24 +17,26 @@ export function Act({ go, ...props }: { go: Go } & Omit<ComponentProps<"a"> & Co
 }
 
 export const TABS = [
-  { id: "today", label: "오늘", icon: House },
-  { id: "records", label: "기록", icon: CalendarDays },
+  { id: "today", label: "홈", icon: House },
   { id: "baby", label: "아기", icon: Baby },
-  { id: "more", label: "더보기", icon: Ellipsis },
+  { id: "records", label: "수유·기저귀", icon: Milk },
+  { id: "doses", label: "투약", icon: Pill },
+  { id: "vaccines", label: "접종", icon: Syringe },
 ] as const;
 export type Tab = (typeof TABS)[number]["id"];
 export const isTab = (v: unknown): v is Tab => TABS.some((t) => t.id === v);
 
-/** Every page, in the order they slide past: a tab, then the pages opened from it. */
-export type PageId = Tab | "trend" | MeasureType | "vaccines" | "formula" | "family";
-export const PAGES: readonly PageId[] = ["today", "records", "trend", "baby", ...MEASURE_TYPES, "vaccines", "more", "formula", "family"];
-export const tabOf = (page: PageId): Tab => [...PAGES.slice(0, PAGES.indexOf(page) + 1)].reverse().find(isTab)!;
+/** Every page, in the order they slide past: a tab, then the pages opened from it. `more` (family, account) is opened from the header. */
+export type PageId = Tab | "trend" | MeasureType | "formula" | "family" | "more";
+export const PAGES: readonly PageId[] = ["today", "baby", ...MEASURE_TYPES, "records", "trend", "doses", "vaccines", "more", "formula", "family"];
+/** The tab a page belongs to; none for the pages opened from elsewhere. */
+export const tabOf = (page: PageId): Tab | null => (isTab(page) ? page : isMeasure(page) ? "baby" : page === "trend" ? "records" : null);
 export const tabLabel = (tab: Tab) => TABS.find((t) => t.id === tab)!.label;
 
 /** The tabs. Where they sit (top or bottom) is up to the screen. */
-export function TabBar({ active, to, className }: { active: Tab; to: (tab: Tab) => Go; className?: string }) {
+export function TabBar({ active, to, className }: { active: Tab | null; to: (tab: Tab) => Go; className?: string }) {
   return (
-    <nav data-tabs aria-label="메뉴" className={cn("grid grid-cols-4", className)}>
+    <nav data-tabs aria-label="메뉴" className={cn("grid grid-cols-5", className)}>
       {TABS.map(({ id, label, icon: Icon }) => (
         <Act
           key={id}
@@ -42,11 +45,15 @@ export function TabBar({ active, to, className }: { active: Tab; to: (tab: Tab) 
           data-tab={id}
           aria-current={id === active ? "page" : undefined}
           className={cn(
-            "focus-visible:ring-ring/50 flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg text-[13px] leading-none outline-none focus-visible:ring-[3px]",
+            "focus-visible:ring-ring/50 flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-[13px] leading-none whitespace-nowrap outline-none focus-visible:ring-[3px]",
             id === active ? "font-semibold" : "text-muted-foreground hover:text-foreground font-medium",
           )}
         >
-          <Icon aria-hidden="true" className={cn("size-5", id === active && "text-primary")} />
+          {/* The mark behind the chosen tab's icon: on the web it slides to the next tab as the page turns (site.css). */}
+          <span className="relative flex h-8 w-14 items-center justify-center">
+            {id === active && <span data-tab-mark className="bg-primary/10 absolute inset-0 rounded-lg" />}
+            <Icon aria-hidden="true" className={cn("relative size-5", id === active && "text-primary")} />
+          </span>
           {label}
         </Act>
       ))}

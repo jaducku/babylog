@@ -5,7 +5,7 @@ import { LogoutButton, Shell } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 
 /** A page of the user web app: the shell with login / sign-up or logout, and the site footer. */
-export function Page({ title, session, area = "site", tabs = false, children }: { title: string; session?: Pick<Session, "sub">; area?: "site" | "app"; /** The page has the app's tabs (AppTabs): the footer's links are under 더보기 then. */ tabs?: boolean; children: ReactNode }) {
+export function Page({ title, session, area = "site", tabs = false, children }: { title: string; session?: Pick<Session, "sub">; area?: "site" | "app"; /** The page has the app's tabs (AppTabs): the footer's links are in the settings then. */ tabs?: boolean; children: ReactNode }) {
   return (
     <Shell
       title={title}
