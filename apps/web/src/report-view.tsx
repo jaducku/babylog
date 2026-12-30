@@ -1,4 +1,4 @@
-import { Baby as BabyIcon, ChevronRight, Download, Droplets, KeyRound, Milk, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
+import { Baby as BabyIcon, ChevronRight, Download, Droplets, Heart, KeyRound, Milk, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -131,6 +131,7 @@ export function ReportView(props: ReportProps) {
                     <span className="hidden pointer-coarse:inline"> · 당겨서 새로고침</span>
                   </p>
                 </div>
+                {view === "today" && <Heartbeat sex={baby.sex} />}
                 {/* A mouse cannot pull. */}
                 <Button asChild variant="outline" size="icon-lg" className="ml-auto size-11 shrink-0 pointer-coarse:hidden">
                   <a href={link({ view: at, baby: babyQ, sync: "1" })} data-refresh aria-label="새 기록 불러오기" title="새 기록 불러오기">
@@ -222,6 +223,28 @@ function DayCard({ from, date, sum, title, busy, className, ...props }: ReportPr
         </CardContent>
       </div>
     </Card>
+  );
+}
+
+/** Two beats on a line: each a small rise, a spike up and down, and a slower rise. The last one ends the line. */
+const PULSE = "M0 14H28q3-5 6 0h4l2 3 4-15 4 19 2-7h6q4-7 8 0H108q3-5 6 0h4l2 3 4-15 4 19 2-7h6q4-7 8 0h12";
+
+/**
+ * A heartbeat beside the baby's name, in the room left before the buttons: a line a light runs along and a heart
+ * that beats as the light arrives (client/report.ts). It is an ornament and measures nothing. Where the room is
+ * short the line is cut from its left, and under 64px the heart beats alone.
+ */
+function Heartbeat({ sex }: { sex: Baby["sex"] }) {
+  return (
+    <span data-heartbeat aria-hidden="true" className={cn("@container flex h-11 min-w-4 flex-1 items-center justify-end", sex === "male" ? "text-chart-2" : sex === "female" ? "text-chart-1" : "text-muted-foreground")}>
+      <span className="flex w-full max-w-48 items-center justify-end gap-1">
+        <svg viewBox="0 0 160 24" preserveAspectRatio="xMaxYMid slice" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" className="hidden h-6 min-w-0 flex-1 @[4rem]:block">
+          <path data-trace d={PULSE} strokeWidth="1.5" />
+          <path data-sweep d={PULSE} strokeWidth="2" pathLength="100" strokeDasharray="14 100" strokeDashoffset="14" />
+        </svg>
+        <Heart data-beat className="size-4 shrink-0 fill-current" />
+      </span>
+    </span>
   );
 }
 
