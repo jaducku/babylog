@@ -5,12 +5,14 @@
  *
  * - Live: elapsed times (time[data-ago]), the rings (circle[data-ring]) and the
  *   "now" line on today's track move on in the browser, with no request.
- * - Opening: the rings draw and each day's marks appear in the order they happened.
+ * - Opening: the rings draw, each day's marks appear in the order they happened, and the small
+ *   figures of a week (data-glance) grow, draw and pop as they come into view.
  * - Calendar: a tapped day or month is fetched and only the calendar block is
  *   swapped, inside a view transition where the browser has one; the day's track
  *   and rows then come in.
  * - Pages: a tapped tab or line (a[data-nav]) is fetched and the report swapped, sliding in from the
- *   side it lies on; going back returns to where the page was scrolled to.
+ *   side it lies on while the mark of the chosen tab glides to it; going back returns to where the
+ *   page was scrolled to.
  * - Pull to refresh: pulling down from the top of the page (touch) asks for the
  *   same address with the sync flag and swaps the report in place. This is the
  *   only thing that fetches new records: with the service worker (sw/sw.tsx)
@@ -80,8 +82,25 @@ function rise(els: Element[], delay = 0) {
   animate(els, { opacity: [0, 1], y: [10, 0] }, { duration: 0.35, ease: [0.2, 0, 0, 1], delay: stagger(0.035, { startDelay: delay }) });
 }
 
+/** Bars grow from their foot and lines draw from their start. */
+function draw(root: ParentNode, delay = 0) {
+  if (reduce.matches) return;
+  const bars = $$<SVGElement>("[data-grow]", root);
+  for (const b of bars) b.style.opacity = "";
+  const tall = bars.filter((b) => b.dataset.grow !== "x");
+  const wide = bars.filter((b) => b.dataset.grow === "x");
+  if (tall.length) animate(tall, { scaleY: [0, 1] }, { type: "spring", stiffness: 260, damping: 24, delay: stagger(0.035, { startDelay: delay }) });
+  if (wide.length) animate(wide, { scaleX: [0, 1] }, { duration: 0.7, ease: [0.2, 0, 0, 1], delay });
+  for (const l of $$<SVGElement>("[data-draw]", root)) {
+    const to = Number(l.getAttribute("stroke-dashoffset") ?? 0);
+    l.setAttribute("stroke-dashoffset", "100");
+    l.style.opacity = "";
+    animate(100, to, { duration: 0.8, ease: [0.2, 0, 0, 1], delay, onUpdate: (v) => l.setAttribute("stroke-dashoffset", String(v)) });
+  }
+}
+
 function intro() {
-  const held = $$<HTMLElement | SVGElement>("[data-pop], [data-rise]");
+  const held = $$<HTMLElement | SVGElement>("[data-pop], [data-rise], [data-grow], [data-draw]");
   // Take over from the CSS that held these back (see motion-on.ts).
   for (const el of held) el.style.opacity = "0";
   (window as { __reportReady?: boolean }).__reportReady = true;
@@ -100,6 +119,16 @@ function intro() {
   }
   rise($$("[data-rise]"), 0.1);
 
+  for (const g of $$("[data-glance]")) {
+    inView(
+      g,
+      () => {
+        draw(g, 0.15);
+        popMarks(g, 0.35);
+      },
+      { amount: 0.3 },
+    );
+  }
   const line = document.querySelector("[data-line]");
   if (line) inView(line, () => popMarks(line, 0.15), { amount: 0.3 });
   const day = document.querySelector("[data-cal-day]");
@@ -204,10 +233,16 @@ async function turn(url: string, opts: { push?: boolean; y?: number } = {}) {
     }
     const html = document.documentElement;
     const dir = Number(next.dataset.order) < Number(now.dataset.order) ? "prev" : "next";
+    const tab = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-tab][aria-current]");
     const swap = () => {
+      const from = tab(now)?.dataset.tab;
       now.replaceWith(next);
       scrollTo(0, opts.y ?? 0);
       tick();
+      draw(next, 0.18);
+      // The icon of a tab just chosen lands with a small bounce.
+      const icon = tab(next)?.dataset.tab !== from ? tab(next)?.querySelector("svg") : null;
+      if (icon && !reduce.matches) animate(icon, { scale: [0.7, 1] }, SPRING);
     };
     const vt = (document as Transitions).startViewTransition;
     if (vt && !reduce.matches) {

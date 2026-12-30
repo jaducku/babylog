@@ -76,7 +76,7 @@ const AXIS: Record<Exclude<MeasureType, "temperature">, { span: number; round: n
 };
 
 /** How a measurement has gone, small enough for a line of a table. */
-function Spark({ type, points }: { type: MeasureType; points: Measurement[] }) {
+export function Spark({ type, points }: { type: MeasureType; points: Measurement[] }) {
   const { shown } = charted(type, points.slice(-12));
   if (shown.length < 2) return null;
   const { yMin, yMax } = scale(type, shown.map((p) => p.value));
@@ -85,8 +85,11 @@ function Spark({ type, points }: { type: MeasureType; points: Measurement[] }) {
   const end = at(shown.at(-1)!);
   const high = isHigh(type, shown.at(-1)!.value);
   return (
-    <svg data-spark viewBox="0 0 64 24" aria-hidden="true" className="h-6 w-16 shrink-0">
+    <svg data-spark data-glance viewBox="0 0 64 24" aria-hidden="true" className="h-6 w-16 shrink-0">
       <polyline
+        data-draw
+        pathLength="100"
+        strokeDasharray="100"
         points={shown.map((p) => at(p).map((v) => Math.round(v * 10) / 10).join(",")).join(" ")}
         fill="none"
         strokeWidth="1.5"
@@ -94,7 +97,7 @@ function Spark({ type, points }: { type: MeasureType; points: Measurement[] }) {
         strokeLinejoin="round"
         className="stroke-chart-3"
       />
-      <circle cx={Math.round(end[0] * 10) / 10} cy={Math.round(end[1] * 10) / 10} r="2.5" className={high ? "fill-destructive" : "fill-chart-3"} />
+      <circle cx={Math.round(end[0] * 10) / 10} cy={Math.round(end[1] * 10) / 10} r="2.5" data-pop className={high ? "fill-destructive" : "fill-chart-3"} />
     </svg>
   );
 }

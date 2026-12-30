@@ -1,3 +1,4 @@
+import { Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@babylog/ui/components/button";
 import type { Session } from "@babylog/web-kit/auth";
@@ -5,7 +6,7 @@ import { LogoutButton, Shell } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 
 /** A page of the user web app: the shell with login / sign-up or logout, and the site footer. */
-export function Page({ title, session, area = "site", tabs = false, children }: { title: string; session?: Pick<Session, "sub">; area?: "site" | "app"; /** The page has the app's tabs (AppTabs): the footer's links are under 더보기 then. */ tabs?: boolean; children: ReactNode }) {
+export function Page({ title, session, area = "site", tabs = false, children }: { title: string; session?: Pick<Session, "sub">; area?: "site" | "app"; /** The page has the app's tabs (AppTabs): the header then leads to the family and account, where the footer's links are too. */ tabs?: boolean; children: ReactNode }) {
   return (
     <Shell
       title={title}
@@ -24,7 +25,16 @@ export function Page({ title, session, area = "site", tabs = false, children }: 
       home={session ? "/app" : "/"}
       actions={
         session ? (
-          <LogoutButton />
+          <>
+            {tabs && (
+              <Button asChild variant="ghost" size="icon-lg">
+                <a href="/app?view=more" data-nav data-to="more" aria-label="설정: 가족과 계정" title="설정">
+                  <Settings />
+                </a>
+              </Button>
+            )}
+            <LogoutButton />
+          </>
         ) : (
           <>
             <Button asChild variant="ghost" size="sm">
