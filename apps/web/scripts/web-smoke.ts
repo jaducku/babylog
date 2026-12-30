@@ -6,7 +6,7 @@
  *
  * 1. Sign up through the web app → empty report; the admin portal refuses the account.
  * 2. Run apps/mcp's smoke.ts as the same user (creates a family and records over MCP).
- * 3. Report shows the records; CSV export works.
+ * 3. Report shows the records and the diary.
  *    Installed app: new records only on a pull, the calendar and reopening work offline, logout deletes them.
  * 4. Grant the realm role `admin` (Keycloak admin API), log in to the admin portal → every
  *    observation page renders and none contains the baby's name, the memo or the user's email;
@@ -205,13 +205,34 @@ await turn(page, "[data-to=temperature]", "temperature");
 check((await page.textContent("[data-measure=temperature]"))!.includes("38℃ 이상"), "a high temperature says so in words");
 check((await page.locator("[data-measure=temperature] [data-high-line]").count()) === 1 && (await page.locator("[data-measure=temperature] [data-dose-mark]").count()) === 2, "the temperature line has 38℃ drawn in, and the medicines given");
 check((await page.textContent("[data-line=temperature]"))!.includes("21:40"), "a medicine given after the last reading widens the line to its own time");
-check((await page.locator("[data-measure=temperature] li[data-memo]").count()) >= 1 && !(await text(page)).includes("접종 후"), "a measurement with a memo says so and keeps it folded");
-await page.click("[data-measure=temperature] li[data-memo] summary");
-await page.waitForFunction(() => document.body.innerText.includes("접종 후"));
-check(true, "tapping the measurement unfolds its memo");
+check((await page.locator("[data-measure=temperature] li").count()) >= 2 && !(await text(page)).includes("접종 후"), "a measurement's memo is not on its line: it is read in the diary");
 await page.goBack();
 await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "baby");
 check(true, "browser back returns to the page before");
+// the diary: a page of the baby's tab, a month of days with what was written and the memos of the records
+check((await page.textContent("[data-diary-card] [data-to=diary]"))!.includes("마지막 오늘"), "the baby page leads to the diary, and says when it was last written");
+await turn(page, "[data-diary-card] [data-to=diary]", "diary");
+check(page.url() === `${BASE}/app?view=diary` && (await page.getAttribute("[data-tab=baby]", "aria-current")) === "page", "the diary is a page of the baby's tab");
+{
+  const days = await page.$$eval("[data-diary-day]", (els) => els.map((e) => (e as HTMLElement).dataset.diaryDay!));
+  check(days.length >= 2 && days.every((d, i) => i === 0 || days[i - 1]! > d), "the diary has the days of the month with something to read, the latest first");
+  const first = page.locator("[data-diary-day]").first();
+  check((await first.locator("[data-diary-line]").first().innerText()).startsWith("일기") && (await first.innerText()).includes("목욕하고 로션"), "what was written about a day leads it");
+  check((await first.locator("[data-diary-line=memo]:has-text('양 많음')").innerText()).includes("기저귀"), "a record's memo is read here, with the record it was kept with");
+  check((await text(page)).includes("접종 후") && (await text(page)).includes("할머니가 다녀가셨다."), "and so are the memos of measurements and the entries of other days");
+  check((await page.locator("[data-diary-page] :is(textarea, input, form, button[type=submit])").count()) === 0, "the web only reads the diary");
+  const title = await page.textContent("[data-month-switch] h2");
+  check((await page.locator("[data-month-switch] button[aria-label='다음 달'][disabled]").count()) === 1, "nothing lies after this month");
+  await page.click("[data-month-link][aria-label='이전 달']");
+  await page.waitForFunction((t) => document.querySelector("[data-month-switch] h2")?.textContent !== t && !document.documentElement.dataset.pageNav, title);
+  check(/view=diary&month=\d{4}-\d{2}/.test(page.url()) && (await text(page)).includes("지난달의 마지막 날") && !(await text(page)).includes("양 많음"), "the month before has its own days");
+  check((await page.locator("[data-month-switch] button[aria-label='이전 달'][disabled]").count()) === 1, "and nothing lies before the first month written in");
+  check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "months change without a page load");
+  await page.click("[data-month-switch] a:has-text('이번 달')");
+  await page.waitForFunction((t) => document.querySelector("[data-month-switch] h2")?.textContent === t && !document.documentElement.dataset.pageNav, title);
+  check((await text(page)).includes("양 많음"), "the diary returns to this month");
+}
+await turn(page, "[data-back]", "baby");
 await turn(page, "[data-tab=vaccines]", "vaccines");
 check((await text(page)).includes("국가예방접종 전체") && (await page.getAttribute("[data-tab=vaccines]", "aria-current")) === "page", "vaccinations have their own tab");
 await turn(page, "[data-tab=doses]", "doses");
@@ -221,15 +242,16 @@ await turn(page, "header a[data-to=more]", "more");
 check((await page.locator("a:has-text('액세스 토큰')").count()) && (await page.locator("[data-tab][aria-current]").count()) === 0, "account and family are behind the header's button, outside the tabs");
 await turn(page, "[data-back]", "today");
 await turn(page, "[data-tab=records]", "records");
-// the day: feedings and diapers only, earliest first, memos folded
+// the day: feedings and diapers only, earliest first; what was written about it is a line away
 const clocks = await page.$$eval("[data-cal-day] [data-slot=stack-list] > li", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
 check(clocks.length > 3 && clocks.every((t, i) => i === 0 || clocks[i - 1]! <= t), "the day's records are in the order they happened");
 check((await page.textContent("[data-cal-day]"))!.includes("140ml"), "report reflects the edited amount");
 check(!/유산균|체온|몸무게/.test((await page.textContent("[data-cal-day] [data-slot=stack-list]"))!), "the day of this tab lists feedings and diapers only");
-check((await page.locator("[data-cal-day] [data-memo]").count()) >= 1 && !(await text(page)).includes("양 많음"), "a record with a memo says so and keeps it folded");
-await page.click("[data-cal-day] details:has([data-memo]) summary");
-await page.waitForFunction(() => document.querySelector("[data-cal-day] details[open]") && document.body.innerText.includes("양 많음"));
-check(true, "tapping the record unfolds its memo");
+check(!(await text(page)).includes("양 많음") && /2건/.test((await page.textContent("[data-cal-day] [data-to=diary]")) ?? ""), "a record's memo is not on its line: the day counts it with what was written about it");
+await turn(page, "[data-cal-day] [data-to=diary]", "diary");
+check(page.url().endsWith("#day-" + (await page.getAttribute("[data-report]", "data-today"))) && (await page.locator("[data-diary-day]").first().innerText()).includes("양 많음"), "and leads to that day of the diary");
+await page.goBack();
+await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "records");
 check((await page.locator("[data-week-card] figure[data-week]").count()) === 2 && (await page.locator("[data-week-card] [data-grow]").count()) >= 2, "the tab charts the feedings and diapers of the last 7 days");
 check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "pages change without a page load");
 check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-label"))?.includes("오늘"), "calendar selects today");
@@ -333,6 +355,8 @@ await page.goto(`${BASE}/app`);
   check((await p.innerText("body")).includes("비타민D"), "the report opens without a connection");
   await turn(p, "[data-tab=baby]", "baby");
   check((await p.innerText("body")).includes("36.9℃"), "and so do its other pages");
+  await turn(p, "[data-diary-card] [data-to=diary]", "diary");
+  check((await p.innerText("body")).includes("목욕하고 로션") && (await p.innerText("body")).includes("양 많음"), "the diary too, with the memos of the records");
   await turn(p, "[data-tab=today]", "today");
   await p.waitForSelector("html.pull-on");
   await pull(460);
@@ -359,14 +383,8 @@ await page.goto(`${BASE}/app`);
   check(p.url().startsWith(KC), "after logout the report asks for a login");
   await phone.close();
 }
-const csv = await page.request.get(`${BASE}/app/export.csv`);
-const csvText = await csv.text();
-check(csv.ok() && csvText.includes("하율") && csvText.split("\r\n").length >= 4, "CSV export has the records");
-check(csvText.includes("몸무게,") && csvText.includes(",4.25,") && csvText.includes(",38.2,") && csvText.includes(",55.5,"), "CSV export has the measurements");
-check(csvText.includes("비타민D,2방울"), "CSV export has the supplements");
-check(/,약,.*해열제,2\.5ml/.test(csvText), "and the medicines, named as such");
-const anon = await (await fetch(`${BASE}/app/export.csv`, { redirect: "manual" })).status;
-check(anon === 302, "CSV export needs a session");
+const gone = await page.request.get(`${BASE}/app/export.csv`);
+check(gone.status() === 404, "the records are not handed out as a file");
 
 // family: an invite link from the web, joined by a new account and by one with an unused family
 {
@@ -524,7 +542,7 @@ for (const path of ["/", "/tools", "/tools?range=30d", "/calls", "/calls?outcome
   body = await text(page);
   check(res?.status() === 200, `${path} renders`);
   const html = await page.content();
-  check(!/하율|양 많음|example\.com|스모크|테스트/.test(html), `${path} shows no user data`);
+  check(!/하율|양 많음|목욕하고 로션|example\.com|스모크|테스트/.test(html), `${path} shows no user data`);
 }
 await page.goto(`${ADMIN}/calls?outcome=user_error`);
 check((await text(page)).includes("FUTURE_TIME"), "call history shows the error code");
@@ -571,7 +589,7 @@ check((await page.locator(`form[action^='/accounts/${kcUser.id}/']`).count()) ==
 }
 
 await page.setViewportSize({ width: 390, height: 844 });
-const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "doses", "baby", "weight", "temperature", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
+const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "doses", "baby", "weight", "temperature", "diary", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
 for (const path of pages) {
   await page.goto(path);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -625,6 +643,7 @@ const screens = [
   ["doses", `${BASE}/app?view=doses`],
   ["baby", `${BASE}/app?view=baby`],
   ["temperature", `${BASE}/app?view=temperature`],
+  ["diary", `${BASE}/app?view=diary`],
   ["vaccines", `${BASE}/app?view=vaccines`],
   ["more", `${BASE}/app?view=more`],
   ["family", `${BASE}/app/family`],

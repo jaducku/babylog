@@ -27,10 +27,10 @@ export type Tab = (typeof TABS)[number]["id"];
 export const isTab = (v: unknown): v is Tab => TABS.some((t) => t.id === v);
 
 /** Every page, in the order they slide past: a tab, then the pages opened from it. `more` (family, account) is opened from the header. */
-export type PageId = Tab | "trend" | MeasureType | "formula" | "family" | "more";
-export const PAGES: readonly PageId[] = ["today", "baby", ...MEASURE_TYPES, "records", "trend", "doses", "vaccines", "more", "formula", "family"];
-/** The tab a page belongs to; none for the pages opened from elsewhere. */
-export const tabOf = (page: PageId): Tab | null => (isTab(page) ? page : isMeasure(page) ? "baby" : page === "trend" ? "records" : null);
+export type PageId = Tab | "trend" | MeasureType | "diary" | "formula" | "family" | "more";
+export const PAGES: readonly PageId[] = ["today", "baby", ...MEASURE_TYPES, "diary", "records", "trend", "doses", "vaccines", "more", "formula", "family"];
+/** The tab a page belongs to; none for the pages opened from elsewhere. The diary is the baby's. */
+export const tabOf = (page: PageId): Tab | null => (isTab(page) ? page : isMeasure(page) || page === "diary" ? "baby" : page === "trend" ? "records" : null);
 export const tabLabel = (tab: Tab) => TABS.find((t) => t.id === tab)!.label;
 
 /** The tabs. Where they sit (top or bottom) is up to the screen. */

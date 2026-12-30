@@ -273,6 +273,9 @@ async function turn(url: string, opts: { push?: boolean; y?: number } = {}) {
       const from = tab(now)?.dataset.tab;
       now.replaceWith(next);
       scrollTo(0, opts.y ?? 0);
+      // A link to a place in the page (a day of the diary) opens there, as a plain page load would.
+      const mark = opts.y == null ? new URL(url, location.href).hash.slice(1) : "";
+      if (mark) document.getElementById(mark)?.scrollIntoView();
       tick();
       beat(next);
       draw(next, 0.18);

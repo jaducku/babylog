@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight, Droplets, MessageSquareText, Milk, Pill, Tablets, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Droplets, Milk, Pill, Tablets, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@babylog/ui/components/button";
 import { cn } from "@babylog/ui/utils";
@@ -258,7 +258,7 @@ function Total({ icon, label, value, facts, given }: { icon: ReactNode; label: s
 }
 
 /** What a record is, split for a phone row: a short label, the one figure that matters, and the rest. */
-function recordParts(r: RecordRow): { label: string; figure?: string; facts: string[] } {
+export function recordParts(r: RecordRow): { label: string; figure?: string; facts: string[] } {
   if (r.type === "feeding") {
     const facts: string[] = [];
     if (r.formula_name) facts.push(r.formula_name);
@@ -288,7 +288,7 @@ function recordParts(r: RecordRow): { label: string; figure?: string; facts: str
 /** The record's temperature when it is a high one. */
 const highTemp = (r: RecordRow) => (r.temp_c != null && isHigh("temperature", r.temp_c) ? r.temp_c : null);
 
-function TypeIcon({ r, className }: { r: RecordRow; className?: string }) {
+export function TypeIcon({ r, className }: { r: RecordRow; className?: string }) {
   if (isMeasure(r.type)) {
     const Icon = MEASURE_ICON[r.type];
     return (
@@ -315,11 +315,8 @@ function TypeIcon({ r, className }: { r: RecordRow; className?: string }) {
   );
 }
 
-/**
- * A record as a phone row: time · icon · label + figure, then details, memo, author.
- * `foldMemo`: the row says that there is a memo and shows it when tapped (a list that has room for it only on request).
- */
-export function recordItem(r: RecordRow, showAuthor: boolean, foldMemo = false): StackItem {
+/** A record as a phone row: time · icon · label + figure, then details and author. Its memo is read in the diary (diary.tsx). */
+export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
   const p = recordParts(r);
   const author = showAuthor && r.created_by_name;
   const high = highTemp(r);
@@ -335,18 +332,6 @@ export function recordItem(r: RecordRow, showAuthor: boolean, foldMemo = false):
     aside: high != null ? <MeasureValue type="temperature" value={high} className="text-base" /> : p.figure ? <span className="text-base font-semibold">{p.figure}</span> : undefined,
     lines: [
       p.facts.length ? [<span className="break-keep">{p.facts.join(" · ")}</span>] : [],
-      r.memo
-        ? [
-            foldMemo ? (
-              <span data-memo className="inline-flex items-center gap-1 text-[13px]">
-                <MessageSquareText aria-hidden="true" className="size-3" />
-                메모
-              </span>
-            ) : (
-              <span className="text-foreground/80 break-words whitespace-normal">“{r.memo}”</span>
-            ),
-          ]
-        : [],
       author
         ? [
             <span className="inline-flex items-center gap-1 text-[13px]">
@@ -356,12 +341,11 @@ export function recordItem(r: RecordRow, showAuthor: boolean, foldMemo = false):
           ]
         : [],
     ],
-    more: foldMemo && r.memo ? <p className="bg-muted/50 text-foreground/80 rounded-lg px-3 py-2 text-[15px] break-words whitespace-pre-wrap">{r.memo}</p> : undefined,
   };
 }
 
-/** The day's records, earliest first, as one list at every width. A memo stays folded under its record until the row is tapped. */
+/** The day's records, earliest first, as one list at every width. */
 export function DayRecords({ records, showAuthor, empty = "이 날의 기록이 없습니다." }: { records: RecordRow[]; showAuthor: boolean; empty?: string }) {
   if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-[13px]">{empty}</p>;
-  return <StackList until="never" items={records.map((r) => recordItem(r, showAuthor, true))} />;
+  return <StackList until="never" items={records.map((r) => recordItem(r, showAuthor))} />;
 }

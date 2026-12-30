@@ -10,6 +10,7 @@ import { Card } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
 import { app, applyContext, call, syncModelContext } from "./app";
 import { BabyPage, MeasurePage } from "./baby";
+import { DiaryPage } from "./diary";
 import { FamilySection, Setup } from "./family";
 import { FormulaSection } from "./formula";
 import { TYPE_NAME } from "./labels";
@@ -46,8 +47,8 @@ const SCREENS: Record<string, PageId> = { now: "today", day: "records" };
 type Shown = Dashboard & { screen?: string; period?: RecordsView; schedule?: VaccinesView };
 
 /**
- * One small screen for each request: now, a day, the trends, a measurement, the baby, the vaccinations, the formula,
- * the family. The tool call says which; a line in a screen may open a related one, with a way back. There are no tabs.
+ * One small screen for each request: now, a day, the trends, a measurement, the baby, the diary, the vaccinations,
+ * the formula, the family. The tool call says which; a line in a screen may open a related one, with a way back. There are no tabs.
  */
 function Root() {
   const [data, setData] = useState<Dashboard | null>(null);
@@ -152,7 +153,8 @@ function Root() {
     setError(null);
     setNotice(null);
     if ("now" in o) {
-      const d = o as Shown;
+      // A result kept from before there was a diary has none: it is drawn without, until it is read again.
+      const d = { diary: [], ...(o as Shown) } as Shown;
       const screen = d.screen ?? (d.family && d.date !== d.today ? "day" : "now");
       const first = SCREENS[screen] ?? (screen as PageId);
       setData(d);
@@ -328,6 +330,8 @@ function Root() {
                     <RecordsPage {...props} />
                   ) : page === "baby" ? (
                     <BabyPage {...props} />
+                  ) : page === "diary" ? (
+                    <DiaryPage {...props} />
                   ) : isMeasure(page) ? (
                     <MeasurePage key={props.data.baby!.id} data={props.data} run={run} type={page} />
                   ) : (

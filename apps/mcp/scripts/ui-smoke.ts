@@ -46,9 +46,15 @@ await vite.listen();
 
 const browser = await chromium.launch();
 const shots: [string, string][] = [];
-async function open(theme: "light" | "dark", extra = "", width = 390, as = token): Promise<{ page: Page; app: Frame }> {
+/** `slow`: how long the screen waits for what it reads again, as on a slow line. */
+async function open(theme: "light" | "dark", extra = "", width = 390, as = token, slow = 0): Promise<{ page: Page; app: Frame }> {
   const page = await browser.newPage({ viewport: { width, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, locale: "ko-KR" });
   page.on("pageerror", (e) => console.error("page error:", e.message));
+  if (slow)
+    await page.route("**/mcp", async (route) => {
+      if (route.request().postData()?.includes("get_dashboard")) await new Promise((r) => setTimeout(r, slow));
+      await route.continue();
+    });
   await page.goto(`http://localhost:5174/#token=${as}&theme=${theme}&mcp=${encodeURIComponent(MCP_URL)}${extra}`);
   await page.waitForFunction(() => (window as { ready?: boolean }).ready === true, null, { timeout: 20_000 });
   const app = page.frames().find((f) => f !== page.mainFrame())!;
@@ -181,10 +187,56 @@ try {
 
   // the day's records are a card of their own, opened from the line that counts them
   await into(app, "records");
-  await app.waitForSelector(row("양 많음"));
+  await app.waitForSelector(row("노랑"));
   const times = await app.$$eval(".day button.row", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
-  check(times.length === 3 && times.every((t, i) => i === 0 || times[i - 1]! <= t) && (await app.locator(".day button.row").last().innerText()).includes("양 많음"), "the day's records are in the order they happened");
+  check(times.length === 3 && times.every((t, i) => i === 0 || times[i - 1]! <= t) && (await app.locator(".day button.row").last().innerText()).includes("노랑"), "the day's records are in the order they happened");
+  check(!(await app.locator(".day").innerText()).includes("양 많음") && (await app.locator("[data-to=diary]:has-text('1건')").count()) === 1, "a record's memo is not on its row: the day counts it with its diary");
   check((await app.locator("section[aria-label='지금']").count()) === 0 && (await app.locator("[data-back]").count()) === 1 && (await hugs(page, app)), "the day replaces the now card, with a way back, and the frame follows");
+
+  // the diary of the day: the memos of its records, and what is written here about the day or a moment of it
+  await into(app, "diary");
+  await app.waitForSelector("[data-diary-line=memo]:has-text('양 많음')");
+  check((await app.locator("[data-diary-line=memo]").innerText()).includes("기저귀") && (await app.locator("[data-diary-line=memo] button").count()) === 0, "the diary reads a record's memo with the record it belongs to, which is corrected elsewhere");
+  check(await hugs(page, app), "the diary card is as tall as what is in it");
+  await app.click("button:has-text('일기 쓰기')");
+  check(await app.locator("[data-sheet] button:has-text('저장')").isDisabled(), "an empty entry cannot be saved");
+  await app.fill("[data-sheet] textarea", "처음으로 뒤집었다.\n아빠가 영상으로 남겼다.");
+  await shot(page, "28-diary-form");
+  check(await hugs(page, app), "the diary form is as tall as what is in it");
+  await tappable(app, "diary form");
+  await app.click("[data-sheet] button:has-text('저장')");
+  await closed(app);
+  await app.waitForSelector("[data-diary-line=entry]:has-text('처음으로 뒤집었다.')");
+  check((await app.locator("[data-diary] li").first().getAttribute("data-diary-line")) === "entry" && (await app.locator("[data-diary-line=entry]").innerText()).startsWith("일기"), "what is written about the day leads it, without a time");
+  check((await modelContext(page)).includes("일기에 썼습니다"), "Claude is told what was written");
+  await app.click("button:has-text('일기 쓰기')");
+  await app.fill("[data-sheet] textarea", "목욕");
+  await app.click("[data-sheet] button:has-text('지금')");
+  check(/^\d\d:\d\d$/.test(await app.inputValue("[data-sheet] input[type=time]")), "a moment takes the time now with a tap");
+  await app.click("[data-sheet] button:has-text('저장')");
+  await closed(app);
+  await app.waitForSelector("[data-diary-line=entry]:has-text('목욕')");
+  await app.click("[role=status] button:has-text('되돌리기')");
+  await app.waitForSelector("[data-diary-line=entry]:has-text('목욕')", { state: "detached" });
+  check(true, "an entry just written is taken back from its notice");
+  await app.click("[data-diary-line=entry] button");
+  check((await app.inputValue("[data-sheet] textarea")).startsWith("처음으로 뒤집었다."), "an entry opens in its form");
+  await app.fill("[data-sheet] textarea", "처음으로 뒤집었다!");
+  await app.fill("[data-sheet] input[type=time]", "00:05");
+  await app.click("[data-sheet] button:has-text('저장')");
+  await closed(app);
+  await app.waitForSelector("[data-diary-line=entry]:has-text('처음으로 뒤집었다!')");
+  check((await app.locator("[data-diary-line=entry]").innerText()).startsWith("00:05"), "an entry is corrected, and given a time");
+  await tappable(app, "diary");
+  await shot(page, "29-diary");
+  await app.click("button[aria-label='전날']");
+  await app.waitForSelector("text=이 날 쓴 일기가 없어요");
+  check(await app.locator("h1").filter({ hasText: label(-1) }).count(), "the arrows turn the diary a day back");
+  await app.click("button[aria-label='다음 날']");
+  await app.waitForSelector("[data-diary-line=entry]:has-text('처음으로 뒤집었다!')");
+  await back(app, "records");
+  await app.waitForSelector("[data-to=diary]:has-text('2건')");
+  check(true, "back leads to the day, which counts what was written");
 
   // edit in the record's own row, then delete
   await app.click(row("120ml"));
@@ -516,11 +568,30 @@ try {
   await shot(nutrition.page, "13-day");
   await nutrition.page.close();
 
+  // the diary card on its own, and an entry deleted from its form
+  const diary = await tool("show_baby_log", { view: "diary" });
+  await diary.app.waitForSelector("[data-page=diary] [data-diary-line=entry]:has-text('처음으로 뒤집었다!')");
+  check((await diary.app.locator("[data-back]").count()) === 0 && (await diary.app.locator("button[aria-label='다음 날']").isDisabled()), "view=diary opens today's diary alone");
+  await diary.app.click("[data-diary-line=entry] button");
+  await diary.app.click("[data-sheet] button:has-text('삭제')");
+  await diary.app.click("[data-sheet] button:has-text('정말 삭제')");
+  await diary.app.waitForSelector("[data-diary-line=entry]", { state: "detached" });
+  check((await modelContext(diary.page)).includes("일기를 지웠습니다"), "an entry is deleted from its form, and Claude told");
+  await mcp.callTool({ name: "manage_diary", arguments: { action: "write", entries: [{ text: "처음으로 뒤집었다!\n아빠가 영상으로 남겼다.", date: inDays(0) }, { text: "목욕", at: "00:10" }] } });
+  await diary.page.close();
+
   // a conversation opened again hands over the result of the old call: the screen reads what it is now
   const old = await open("light", "&old=1");
   await old.app.waitForFunction(() => /[1-9]\d*건/.test(document.querySelector("[data-to=records]")?.textContent ?? ""));
   check(true, "an old result is read again as the screen opens");
   await old.page.close();
+  // a day card kept from before there was a diary has none in its result: it is drawn all the same, then read again
+  const oldDay = await open("light", `&old=1&tool=show_baby_log&args=${encodeURIComponent(JSON.stringify({ view: "day" }))}`, 390, token, 3000);
+  await oldDay.app.waitForSelector("[data-page=records] [data-to=diary]:has-text('쓰기')", { timeout: 2500 });
+  check(true, "a day card from before the diary is drawn from its old result, which has none");
+  await oldDay.app.waitForSelector("[data-page=records] [data-to=diary]:has-text('건')", { timeout: 10_000 });
+  check(true, "and counts what was written once it has read again");
+  await oldDay.page.close();
 
   // supplements: one tap logs the usual dose; again, or on an earlier day, the form asks
   const sup = await open("light");
@@ -601,6 +672,9 @@ try {
     await shot(dark.page, "15-now-dark");
     await into(dark.app, "records");
     await shot(dark.page, "25-day-dark");
+    await into(dark.app, "diary");
+    await dark.app.waitForSelector("[data-diary-line=entry]");
+    await shot(dark.page, "30-diary-dark");
     const darkBaby = await tool("show_baby_log", { view: "baby" }, "dark");
     await into(darkBaby.app, "temperature");
     await shot(darkBaby.page, "26-temperature-dark");
@@ -610,6 +684,9 @@ try {
     await shot(wide.page, "17-now-desktop");
     await into(wide.app, "records");
     await shot(wide.page, "27-day-desktop");
+    await into(wide.app, "diary");
+    await wide.app.waitForSelector("[data-diary-line=entry]");
+    await shot(wide.page, "31-diary-desktop");
   }
   console.log("\nui smoke passed");
 } finally {

@@ -36,7 +36,7 @@ export interface StackItem {
   lines?: ReactNode[][];
   /** Controls under the facts, e.g. action buttons (not with href: a link cannot hold buttons). */
   footer?: ReactNode;
-  /** Kept folded under the row until it is tapped, e.g. a memo (StackList only, not with href). */
+  /** Kept folded under the row until it is tapped (StackList only, not with href). */
   more?: ReactNode;
   href?: string;
   active?: boolean;
