@@ -234,12 +234,12 @@ function Tile({ page, to, icon, tone, title, figure, viz, children }: { page: Pa
     <a href={to(page)} data-nav data-to={page} data-rise className="bg-card hover:bg-muted focus-visible:bg-muted grid min-w-0 content-start gap-2 p-4 outline-none">
       <span className="flex min-w-0 items-center gap-2">
         <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
-        <span className="min-w-0 truncate text-[15px] font-medium">{title}</span>
-        <ChevronRight aria-hidden="true" className="text-muted-foreground ml-auto size-4 shrink-0" />
+        <span data-title className="min-w-0 truncate text-[15px] font-medium">{title}</span>
       </span>
       <span className="flex h-6 min-w-0 items-center justify-between gap-2">
-        <span className="min-w-0 truncate font-semibold tabular-nums">{figure}</span>
-        {viz}
+        {/* The figure is never cut: on a narrow phone the small picture gives way. */}
+        <span data-figure className="shrink-0 font-semibold whitespace-nowrap tabular-nums">{figure}</span>
+        {viz && <span className="flex min-w-0 flex-1 justify-end [&>svg]:max-w-full">{viz}</span>}
       </span>
       <span className="text-muted-foreground truncate text-[13px] tabular-nums">{children}</span>
     </a>
@@ -279,10 +279,12 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
             figure={weight ? measureText("weight", weight.value) : none}
             viz={<Spark type="weight" points={latest.weight} />}
           >
-            {temp && isHigh("temperature", temp.value) ? (
-              <span className="text-destructive font-semibold">체온 {measureText("temperature", temp.value)} · 38℃ 이상</span>
-            ) : temp ? (
-              `체온 ${measureText("temperature", temp.value)} · ${temp.local_date === todayStr ? temp.local_time : day(temp.local_date)}`
+            {temp ? (
+              <>
+                {/* A high reading is marked, and says when it was taken as any other: it may be days old. */}
+                <span className={cn(isHigh("temperature", temp.value) && "text-destructive font-semibold")}>체온 {measureText("temperature", temp.value)}</span>
+                {` · ${temp.local_date === todayStr ? temp.local_time : day(temp.local_date)}`}
+              </>
             ) : weight ? (
               `몸무게 · ${day(weight.local_date)}`
             ) : (

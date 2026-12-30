@@ -125,6 +125,24 @@ check(true, "the small figures are drawn in once the page script has run");
   const sizes = await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => `${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
   check(new Set(sizes).size === 1, `the four tiles are the same size (${sizes.join(", ")})`);
 }
+{
+  // The narrowest phone: a tile's figure is whole, with a count of two digits too.
+  const narrow = await browser.newContext({ viewport: { width: 360, height: 740 }, locale: "ko-KR", storageState: await page.context().storageState() });
+  const n = await narrow.newPage();
+  await n.goto(`${BASE}/app`);
+  const fits = await n.locator("[data-summary] a[data-to] [data-figure]").evaluateAll((els) =>
+    els.map((e) => {
+      if (e.textContent!.startsWith("수유")) e.textContent = "수유 12회";
+      const row = e.parentElement!.getBoundingClientRect();
+      const viz = e.nextElementSibling?.getBoundingClientRect();
+      return e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= row.right && (!viz || (viz.left >= e.getBoundingClientRect().right && viz.right <= row.right + 0.5));
+    }),
+  );
+  check(fits.length === 4 && fits.every(Boolean), "at 360px a tile's figure is not cut, and its small picture stays inside the tile");
+  check(await n.locator("[data-summary] a[data-to] [data-title]").evaluateAll((els) => els.length === 4 && els.every((e) => e.scrollWidth <= e.clientWidth)), "nor is its name");
+  check(await n.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "and the home does not scroll sideways");
+  await narrow.close();
+}
 check(/^(방금|\d+분 전|\d+시간)/.test((await page.textContent("time[data-ago]")) ?? ""), "last feeding shows elapsed time");
 check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
