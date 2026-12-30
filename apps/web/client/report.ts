@@ -185,8 +185,9 @@ async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement 
       const card = next.querySelector("[data-cal-day]");
       const top = card?.getBoundingClientRect().top ?? 0;
       const outside = !opts.link?.closest(ROOT);
-      // Bring the day's card into view when it starts below the fold (phones), or when the day was chosen elsewhere on the page.
-      if (outside) card?.scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth", block: "start" });
+      // Bring the day's card into view when it is not on the screen: above the calendar that chose it (phones), below the fold,
+      // or when the day was chosen elsewhere on the page.
+      if (outside || top < 0) card?.scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth", block: "start" });
       else if (top > innerHeight - 96) scrollBy({ top: top - innerHeight * 0.4, behavior: reduce.matches ? "auto" : "smooth" });
     }
   } catch (e) {

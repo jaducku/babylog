@@ -1,4 +1,4 @@
-import { Baby as BabyIcon, ChevronRight, Download, Droplets, KeyRound, Milk, Pill, RefreshCw, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
+import { Baby as BabyIcon, ChevronRight, Download, Droplets, KeyRound, Milk, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -24,7 +24,7 @@ import { AppTabs } from "./app-tabs.js";
  * records, this draws them. Nothing here touches the database.
  *
  * A tab for the summary and one for each subject (the baby, feeding and diapers, what was given,
- * vaccinations), a page for each measurement, and the family and account behind the header's button:
+ * vaccinations), a page for each measurement, and the family and account behind the settings button of a tab's header:
  * all at /app?view=…, which the service worker draws from the records on the device.
  */
 
@@ -141,6 +141,12 @@ export function ReportView(props: ReportProps) {
                     </a>
                   </Button>
                 )}
+                {/* Not a tab: the family and the account are no subject of the baby. It keeps the baby chosen, for the way back. */}
+                <Button asChild variant="outline" size="icon-lg" className="size-11 shrink-0">
+                  <a href={to("more")} data-nav data-to="more" aria-label="설정: 가족과 계정" title="설정">
+                    <Settings />
+                  </a>
+                </Button>
               </header>
             </>
           ) : (
@@ -336,7 +342,8 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
   const { month, selected } = q;
   const byDate = new Map(summarize(monthRecords.filter(isFed)).map((d) => [d.date, d]));
   const thisMonth = todayStr.slice(0, 7);
-  const at = (o: Record<string, string | undefined>) => `${link({ view: "records", baby: babyQ, ...o })}#calendar`;
+  // Without the page script a chosen day opens at its records (above the calendar on a phone), another month at the calendar.
+  const at = (o: Record<string, string | undefined>, anchor: "day" | "calendar") => `${link({ view: "records", baby: babyQ, ...o })}#${anchor}`;
   const dot = "size-1.5 rounded-full";
   const legend = [
     { icon: <span className={cn(dot, "bg-chart-1")} />, text: "수유" },
@@ -367,8 +374,8 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
             todayStr={todayStr}
             selected={selected}
             byDate={byDate}
-            toDay={(date) => at({ date: date === todayStr ? undefined : date })}
-            toMonth={(m) => at({ month: m === thisMonth ? undefined : m })}
+            toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
+            toMonth={(m) => at({ month: m === thisMonth ? undefined : m }, "calendar")}
           />
         </CardContent>
       </Card>
@@ -538,7 +545,7 @@ function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { t
   );
 }
 
-/** Behind the header's button: the family, the account, the app on the home screen, and the site's own pages. */
+/** Behind the settings button: the family, the account, the app on the home screen, and the site's own pages. */
 function More({ family, members, email }: ReportProps) {
   return (
     <>

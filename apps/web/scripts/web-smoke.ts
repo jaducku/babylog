@@ -227,6 +227,17 @@ await page.goto(`${BASE}/app`);
   const bar = await p.evaluate(() => document.querySelector("[data-tabbar]")!.getBoundingClientRect().bottom === innerHeight);
   check(bar, "on a phone the tabs stand at the bottom of the screen");
   check((await p.locator("section[aria-label='영양']").count()) === 1, "the device works out nutrition too");
+  const otherDay = p.locator("#calendar a[data-cal-link=day]:not([aria-current])").first();
+  if (await otherDay.count()) {
+    const title = await p.textContent("[data-cal-day] [data-slot=card-title]");
+    await otherDay.click();
+    await p.waitForFunction((t) => {
+      const card = document.querySelector("[data-cal-day]")!;
+      const top = card.getBoundingClientRect().top;
+      return card.querySelector("[data-slot=card-title]")?.textContent !== t && top >= 0 && top < innerHeight / 2;
+    }, title);
+    check(true, "choosing a day on a phone brings its records, which are above the calendar, into view");
+  }
   const month = await p.textContent("[data-cal-title]");
   await p.click("#calendar a[aria-label='이전 달']");
   await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
