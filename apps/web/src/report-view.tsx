@@ -225,118 +225,120 @@ function DayCard({ from, date, sum, title, busy, className, ...props }: ReportPr
   );
 }
 
-/** A line of the summary: a subject, what there is to know of it now, how its week went, and the way to its tab. */
-function SummaryRow({ page, to, icon, tone, title, viz, children }: { page: PageId; to: (page: PageId) => string; icon: ReactNode; tone: string; title: string; viz?: ReactNode; children: ReactNode }) {
+/**
+ * A subject of the summary: what there is to know of it today, how its week went, and the way to its tab.
+ * The four are the same size and the same three lines, whatever they hold.
+ */
+function Tile({ page, to, icon, tone, title, figure, viz, children }: { page: PageId; to: (page: PageId) => string; icon: ReactNode; tone: string; title: string; figure: ReactNode; viz?: ReactNode; children: ReactNode }) {
   return (
-    <a href={to(page)} data-nav data-to={page} data-rise className="group hover:bg-muted/40 focus-visible:bg-muted/40 flex min-h-16 items-center gap-3 px-4 py-3 outline-none">
-      <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
-      <span className="grid min-w-0 flex-1 gap-1">
-        <span className="text-[15px] font-medium">{title}</span>
-        <span className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] break-keep tabular-nums">{children}</span>
+    <a href={to(page)} data-nav data-to={page} data-rise className="bg-card hover:bg-muted focus-visible:bg-muted grid min-w-0 content-start gap-2 p-4 outline-none">
+      <span className="flex min-w-0 items-center gap-2">
+        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
+        <span data-title className="min-w-0 truncate text-[15px] font-medium">{title}</span>
       </span>
-      {viz}
-      <ChevronRight aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-1" />
+      <span className="flex h-6 min-w-0 items-center justify-between gap-2">
+        {/* The figure is never cut: on a narrow phone the small picture gives way. */}
+        <span data-figure className="shrink-0 font-semibold whitespace-nowrap tabular-nums">{figure}</span>
+        {viz && <span className="flex min-w-0 flex-1 justify-end [&>svg]:max-w-full">{viz}</span>}
+      </span>
+      <span className="text-muted-foreground truncate text-[13px] tabular-nums">{children}</span>
     </a>
   );
 }
 
 const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
-const strong = "text-foreground font-semibold";
 
-/** The summary: now, and one line for each subject with what matters of it today and how its week went. The records themselves are on the tabs. */
+/** The summary: now, and a tile for each subject. The records themselves are on the tabs. */
 function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const { q, records, measured, given, todayStr, vaccines, to } = props;
   const week = Array.from({ length: q.days }, (_, i) => shiftDate(q.from, i));
   const byDate = new Map(summarize(records.filter(isFed)).map((d) => [d.date, d]));
   const sum = byDate.get(todayStr) ?? emptyDay(todayStr);
-  const yesterday = byDate.get(shiftDate(todayStr, -1));
   const usual = { feeding: usualGap(records, "feeding"), diaper: usualGap(records, "diaper") };
   const latest = measurements(measured);
   const [weight, temp] = [latest.weight.at(-1), latest.temperature.at(-1)];
   const day = (d: string) => (d === todayStr ? "오늘" : d === shiftDate(todayStr, -1) ? "어제" : short(d));
   const today = given.filter((r) => r.local_date === todayStr);
+  const names = [...new Set(today.map((r) => r.supplement_name ?? "영양제"))];
+  const drunk = sum.formula_ml + sum.pumped_ml;
   const { counts } = vaccines;
   const next = vaccines.items.find((i) => i.status === "soon" || (i.status === "later" && i.from));
+  const none = <span className="text-muted-foreground font-normal">없음</span>;
   return (
-    <>
-      <NowPanel last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
-      <Card data-summary className="gap-0 divide-y overflow-hidden py-0">
-        <SummaryRow page="baby" to={to} icon={<BabyIcon />} tone="bg-chart-3/10 text-chart-3" title="아기" viz={<Spark type="weight" points={latest.weight} />}>
-          {weight || temp ? (
-            <>
-              {weight && (
-                <span>
-                  몸무게 <b className={strong}>{measureText("weight", weight.value)}</b> · {day(weight.local_date)}
-                </span>
-              )}
-              {temp && (
-                <span>
-                  체온{" "}
-                  <b className={isHigh("temperature", temp.value) ? "text-destructive font-semibold" : strong}>
-                    {measureText("temperature", temp.value)}
-                    {isHigh("temperature", temp.value) && " · 38℃ 이상"}
-                  </b>{" "}
-                  · {day(temp.local_date)} {temp.local_time}
-                </span>
-              )}
-            </>
-          ) : (
-            "잰 기록이 없어요"
-          )}
-        </SummaryRow>
-        <SummaryRow page="records" to={to} icon={<Milk />} tone="bg-chart-1/10 text-chart-1" title="수유·기저귀" viz={<MiniBars tone="feeding" values={week.map((d) => byDate.get(d)?.feedings ?? 0)} />}>
-          <span>
-            오늘 수유 <b className={strong}>{sum.feedings}회</b> · 기저귀 <b className={strong}>{sum.diapers}회</b>
-          </span>
-          {yesterday && (
-            <span>
-              어제 {yesterday.feedings}회 · {yesterday.diapers}회
-            </span>
-          )}
-        </SummaryRow>
-        <SummaryRow page="doses" to={to} icon={<Pill />} tone="bg-muted text-foreground/70" title="투약" viz={<MiniDots values={week.map((d) => given.filter((r) => r.local_date === d).length)} />}>
-          {today.length
-            ? today.map((r) => (
-                <span key={r.id}>
-                  <b className={strong}>{r.supplement_name ?? "영양제"}</b> {r.local_time}
-                </span>
-              ))
-            : "오늘 먹인 기록이 없어요"}
-        </SummaryRow>
-        <SummaryRow
-          page="vaccines"
-          to={to}
-          icon={<Syringe />}
-          tone={cn("bg-muted", counts.overdue > 0 ? "text-destructive" : "text-foreground/70")}
-          title="접종"
-          viz={vaccines.birth_date && <MiniProgress done={counts.done_to_date} total={counts.total_to_date} />}
-        >
-          {!vaccines.birth_date ? (
-            "생일을 등록하면 시기를 알려 드려요"
-          ) : counts.overdue + counts.due > 0 ? (
-            <>
-              {counts.overdue > 0 && (
-                <Badge variant="outline" className="border-destructive/40 text-destructive">
-                  시기 지남 {counts.overdue}
-                </Badge>
-              )}
-              {counts.due > 0 && <Badge variant="outline">지금 {counts.due}</Badge>}
-            </>
-          ) : (
-            <>
-              <span>
-                완료 <b className={strong}>{counts.done_to_date}</b> / {counts.total_to_date}
-              </span>
-              {next?.from && (
-                <span>
-                  다음 {next.name} {next.dose}차 · {short(next.from)}부터
-                </span>
-              )}
-            </>
-          )}
-        </SummaryRow>
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
+      <NowPanel even last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} />
+      {/* Two by two. The lines between the four are the grid's own ground showing through. */}
+      <Card data-summary className="gap-0 overflow-hidden p-0">
+        <div className="bg-border grid h-full grid-cols-2 gap-px">
+          <Tile
+            page="baby"
+            to={to}
+            icon={<BabyIcon />}
+            tone="bg-chart-3/10 text-chart-3"
+            title="아기"
+            figure={weight ? measureText("weight", weight.value) : none}
+            viz={<Spark type="weight" points={latest.weight} />}
+          >
+            {temp ? (
+              <>
+                {/* A high reading is marked, and says when it was taken as any other: it may be days old. */}
+                <span className={cn(isHigh("temperature", temp.value) && "text-destructive font-semibold")}>체온 {measureText("temperature", temp.value)}</span>
+                {` · ${temp.local_date === todayStr ? temp.local_time : day(temp.local_date)}`}
+              </>
+            ) : weight ? (
+              `몸무게 · ${day(weight.local_date)}`
+            ) : (
+              "잰 기록이 없어요"
+            )}
+          </Tile>
+          <Tile
+            page="records"
+            to={to}
+            icon={<Milk />}
+            tone="bg-chart-1/10 text-chart-1"
+            title="수유·기저귀"
+            figure={`수유 ${sum.feedings}회`}
+            viz={<MiniBars tone="feeding" values={week.map((d) => byDate.get(d)?.feedings ?? 0)} />}
+          >
+            기저귀 {sum.diapers}회{drunk > 0 && ` · ${drunk}ml`}
+          </Tile>
+          <Tile
+            page="doses"
+            to={to}
+            icon={<Pill />}
+            tone="bg-muted text-foreground/70"
+            title="투약"
+            figure={today.length ? `${today.length}건` : none}
+            viz={<MiniDots values={week.map((d) => given.filter((r) => r.local_date === d).length)} />}
+          >
+            {names.length > 1 ? `${names[0]} 외 ${names.length - 1}` : (names[0] ?? "오늘 기록 없음")}
+          </Tile>
+          <Tile
+            page="vaccines"
+            to={to}
+            icon={<Syringe />}
+            tone={cn("bg-muted", counts.overdue > 0 ? "text-destructive" : "text-foreground/70")}
+            title="접종"
+            figure={vaccines.birth_date ? `${counts.done_to_date} / ${counts.total_to_date}` : none}
+            viz={vaccines.birth_date && <MiniProgress done={counts.done_to_date} total={counts.total_to_date} />}
+          >
+            {!vaccines.birth_date ? (
+              "생일을 등록하세요"
+            ) : counts.overdue + counts.due > 0 ? (
+              <>
+                {counts.overdue > 0 && <span className="text-destructive font-semibold">시기 지남 {counts.overdue}</span>}
+                {counts.overdue > 0 && counts.due > 0 && " · "}
+                {counts.due > 0 && `지금 ${counts.due}`}
+              </>
+            ) : next ? (
+              `다음 ${next.name} ${next.dose}차`
+            ) : (
+              "지금 맞을 접종 없음"
+            )}
+          </Tile>
+        </div>
       </Card>
-    </>
+    </div>
   );
 }
 
