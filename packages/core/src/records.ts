@@ -86,13 +86,14 @@ export const isMeasure = (type: unknown): type is MeasureType => (MEASURE_TYPES 
 export const toStored = (type: MeasureType, value: number): number =>
   type === "temperature" ? Math.round(value * 10) / 10 : Math.round(value * MEASURES[type].scale);
 
-/** One measurement: when, and the stored value. */
+/** One measurement: when, the stored value, and what was noted with it. */
 export interface Measurement {
   id: string;
   at: string;
   local_date: string;
   local_time: string;
   value: number;
+  memo: string | null;
 }
 
 /** A baby's measurements by type, oldest first. */
@@ -103,7 +104,7 @@ export function measurements(records: RecordRow[], last = Infinity): Measurement
   for (const r of records) {
     if (!isMeasure(r.type)) continue;
     const value = r[MEASURES[r.type].column];
-    if (value != null) out[r.type].push({ id: r.id, at: r.at, local_date: r.local_date, local_time: r.local_time, value });
+    if (value != null) out[r.type].push({ id: r.id, at: r.at, local_date: r.local_date, local_time: r.local_time, value, memo: r.memo });
   }
   for (const type of MEASURE_TYPES) if (out[type].length > last) out[type] = out[type].slice(-last);
   return out;
