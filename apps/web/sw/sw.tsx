@@ -143,6 +143,5 @@ self.addEventListener("fetch", (e) => {
   if (urls.includes(url.pathname + url.search)) {
     return e.respondWith(caches.match(req).then((hit) => hit ?? fetch(req)));
   }
-  // Downloads are left to the browser.
-  if (req.mode === "navigate" && url.pathname !== "/app/export.csv") e.respondWith(network(req));
+  if (req.mode === "navigate") e.respondWith(network(req));
 });

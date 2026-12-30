@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronLeft, ChevronRight, Flame, Plus, TrendingUp } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Flame, NotebookPen, Plus, TrendingUp } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { diaryDay } from "@babylog/core/diary-day";
 import { shiftDate } from "@babylog/core/records";
 import { DayTotals, MonthCalendar, recordItem } from "@babylog/report/calendar";
 import { dayLabel } from "@babylog/report/day";
@@ -32,6 +33,7 @@ export function RecordsPage({ data, run, load, open }: PageProps) {
   const [intake, setIntake] = useState(false);
   const [adding, setAdding] = useState(false);
   const [h, min] = nowHM(data.family.timezone).split(":").map(Number);
+  const written = diaryDay(date, data.diary, records).length;
   const go = (d: string) => {
     setCalendar(false);
     load({ date: d });
@@ -111,7 +113,9 @@ export function RecordsPage({ data, run, load, open }: PageProps) {
           </div>
         </Collapse>
       </div>
-      <div className="border-t">
+      <div className="divide-y border-t">
+        {/* What was written about the day, and the memos of its records: read and written on a card of its own. */}
+        <NavRow page="diary" icon={<NotebookPen />} title="일기·메모" summary={written ? `${written}건` : "쓰기"} go={() => open("diary")} />
         <NavRow page="trend" icon={<TrendingUp />} title="최근 추이" summary="하루 평균과 일별 그래프" go={() => open("trend")} />
       </div>
     </Unit>

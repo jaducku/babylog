@@ -358,6 +358,25 @@ const migrations: string[] = [
   `
   alter table supplements add column kind text not null default 'supplement' check (kind in ('supplement', 'medicine'));
   `,
+  // 17: the diary. What a member writes about a baby's day that belongs to no record: a line about a
+  // moment (a bath, a first smile) or a page about the whole day. An entry is about a day in the family's
+  // time zone, with a time of day when it is about a moment. It keeps its writer (author_id): entries are
+  // to be shared between members later, and that will go by who wrote them. The short memo of a record
+  // stays with its record (records.memo) and is shown beside the day's diary. User data: no operator grants.
+  `
+  create table diary_entries (
+    id uuid primary key default gen_random_uuid(),
+    family_id uuid not null references families(id) on delete cascade,
+    baby_id uuid not null references babies(id) on delete cascade,
+    day date not null,
+    at_time time,
+    body text not null check (char_length(body) between 1 and 4000),
+    author_id uuid references users(id) on delete set null,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+  create index diary_entries_baby_day on diary_entries (baby_id, day);
+  `,
 ];
 
 /**

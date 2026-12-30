@@ -17,15 +17,13 @@ import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { config } from "./config.js";
-import { COLOR, DIAPER, FEED, SIDE, TEXTURE } from "@babylog/core/format";
 import {
   exportRecords,
   getFamilyContext,
   listMembers,
-  today,
-  recordName,
   type FamilyContext,
 } from "@babylog/core/repo";
+import { listEntries } from "@babylog/core/diary";
 import { listVaccinations } from "@babylog/core/vaccines";
 import { brandUrl } from "@babylog/web-kit/assets";
 import { CopyField, PageHeader, send } from "@babylog/web-kit/layout";
@@ -118,7 +116,7 @@ portal.get("/", (req, res) => {
             <InfoCard mark={<Ruler />} title="측정" text="몸무게·체온·키·머리둘레를 기록하고 지난번과 달라진 만큼을 함께." />
             <InfoCard mark={<Users />} title="가족 공유" text="초대 링크 하나로 배우자·조부모와 같은 기록을." />
             <InfoCard mark={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
-            <InfoCard mark={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력, 몸무게·체온·키 변화, CSV 내려받기 (보기 전용)." />
+            <InfoCard mark={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력, 몸무게·체온·키 변화 (보기 전용)." />
             <InfoCard mark={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
           </div>
         </section>
@@ -223,7 +221,7 @@ portal.get("/privacy", (req, res) => {
       <h2>모으는 정보</h2>
       <ul>
         <li>계정: 이메일, 이름(선택), 비밀번호(인증 서버에 해시로 저장)</li>
-        <li>기록: 아기 기본정보(이름, 생일, 성별, 출생 몸무게·키), 수유·기저귀·영양제·약·예방접종 기록과 메모, 측정값(몸무게, 체온, 키, 머리둘레), 가족 구성원</li>
+        <li>기록: 아기 기본정보(이름, 생일, 성별, 출생 몸무게·키), 수유·기저귀·영양제·약·예방접종 기록과 메모, 일기, 측정값(몸무게, 체온, 키, 머리둘레), 가족 구성원</li>
         <li>액세스 토큰(만든 경우): 이름, 만료일, 마지막 사용 시각. 토큰은 해시로만 저장하고, 폐기하면 바로 삭제합니다.</li>
         <li>내 기기에 저장: 웹 리포트를 열면 마지막으로 불러온 기록이 그 기기의 브라우저(앱)에 저장되고, 로그아웃하면 지워집니다.</li>
         <li>이용 기록: 도구 호출 시각, 도구 이름, 성공·실패 여부와 오류 코드, 처리 시간, 클라이언트 종류. 요청 내용과 결과는 남기지 않습니다.</li>
@@ -256,7 +254,7 @@ portal.get("/terms", (req, res) => {
       <ul>
         <li>베이비로그는 육아 기록을 돕는 도구이며 의료 조언을 제공하지 않습니다. 아기 건강이 걱정되면 의료진과 상담하세요.</li>
         <li>기록은 사용자가 입력한 그대로 저장되며, 정확성은 사용자에게 책임이 있습니다.</li>
-        <li>서비스는 예고 없이 바뀌거나 중단될 수 있습니다. 중요한 기록은 CSV로 내려받아 보관하세요.</li>
+        <li>서비스는 예고 없이 바뀌거나 중단될 수 있습니다. 중요한 기록은 따로 적어 보관하세요.</li>
         <li>다른 사람의 계정을 쓰거나 서비스를 방해하는 행위는 금지되며, 이 경우 이용을 제한할 수 있습니다.</li>
       </ul>
     </Prose>,
@@ -308,12 +306,13 @@ portal.get("/app", async (req, res) => {
 
 /** Everything the report shows, all babies and all time. */
 async function snapshot(ctx: FamilyContext, email: string | null): Promise<Snapshot> {
-  const [members, records, foods, supplements, shots] = await Promise.all([
+  const [members, records, foods, supplements, shots, diary] = await Promise.all([
     listMembers(ctx),
     exportRecords(ctx),
     formulaFoods(ctx),
     supplementFoods(ctx),
     Promise.all(ctx.babies.map((b) => listVaccinations(ctx, b.id))),
+    listEntries(ctx),
   ]);
   return {
     schema: SNAPSHOT_SCHEMA,
@@ -321,7 +320,7 @@ async function snapshot(ctx: FamilyContext, email: string | null): Promise<Snaps
     email: email ?? "",
     family: { name: ctx.familyName, timezone: ctx.timezone },
     members: [...members],
-    babies: ctx.babies.map((b, i) => ({ ...b, records: records.filter((r) => r.baby_id === b.id), vaccinations: [...shots[i]!] })),
+    babies: ctx.babies.map((b, i) => ({ ...b, records: records.filter((r) => r.baby_id === b.id), vaccinations: [...shots[i]!], diary: diary.filter((e) => e.baby_id === b.id) })),
     foods,
     supplements,
   };
@@ -340,49 +339,3 @@ portal.get(SNAPSHOT_URL, async (req, res) => {
   res.set("Content-Encoding", "gzip").send(await gzipAsync(body));
 });
 
-portal.get("/app/export.csv", async (req, res) => {
-  if (!requireLogin(req, res)) return;
-  const ctx = await getFamilyContext(req.user!);
-  if (!ctx) return void res.redirect("/app");
-  const baby = ctx.babies.find((b) => b.id === req.query.baby) ?? ctx.babies[0];
-  const rows = baby ? await exportRecords(ctx, baby.id) : [];
-  const header = ["날짜", "시간", "아기", "종류", "수유 방법", "분유 제품", "방향", "양(ml)", "시간(분)", "분유 비용(원)", "기저귀", "변 색", "변 상태", "몸무게(kg)", "체온(℃)", "키(cm)", "머리둘레(cm)", "영양제·약", "먹인 양", "메모", "기록한 사람"];
-  const lines = rows.map((r) =>
-    [
-      r.local_date,
-      r.local_time,
-      r.baby_name,
-      recordName(r),
-      r.feed_kind ? FEED[r.feed_kind] : "",
-      r.formula_name ?? "",
-      r.side ? SIDE[r.side] : "",
-      r.amount_ml ?? "",
-      r.duration_min ?? "",
-      r.formula_cost_won ?? "",
-      r.diaper_kind ? DIAPER[r.diaper_kind] : "",
-      r.stool_color ? (COLOR[r.stool_color] ?? r.stool_color) : "",
-      r.stool_texture ? (TEXTURE[r.stool_texture] ?? r.stool_texture) : "",
-      r.weight_g != null ? r.weight_g / 1000 : "",
-      r.temp_c ?? "",
-      r.height_mm != null ? r.height_mm / 10 : "",
-      r.head_mm != null ? r.head_mm / 10 : "",
-      r.supplement_name ?? "",
-      r.dose != null ? `${r.dose}${r.supplement_unit ?? ""}` : "",
-      r.memo ?? "",
-      r.created_by_name ?? "",
-    ].map(csvCell),
-  );
-  const stamp = (await today(ctx.timezone)).replaceAll("-", "");
-  res
-    .type("text/csv; charset=utf-8")
-    .set("Content-Disposition", `attachment; filename="baby-log-${stamp}.csv"`)
-    .set("Cache-Control", "no-store")
-    .send("\uFEFF" + [header.map(csvCell), ...lines].map((l) => l.join(",")).join("\r\n") + "\r\n");
-});
-
-/** Quote for CSV and defuse spreadsheet formulas in free text. */
-function csvCell(v: string | number | undefined): string {
-  let s = String(v ?? "");
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-}

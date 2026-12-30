@@ -1,4 +1,4 @@
-import { ChevronDown, CircleDashed, MessageSquareText, Ruler, Tablets, Thermometer, Weight, type LucideIcon } from "lucide-react";
+import { CircleDashed, Ruler, Tablets, Thermometer, Weight, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { gramsDelta, measureDelta, measureText } from "@babylog/core/format";
 import { HIGH_TEMP_C, MEASURE_TYPES, MEASURES, TYPE_NAME, type Measurement, type Measurements, type MeasureType, type RecordRow } from "@babylog/core/records";
@@ -164,7 +164,7 @@ function Stat({ label, children, note }: { label: string; children: ReactNode; n
 /**
  * One kind of measurement, oldest first: the latest, the figures that matter for it, the line, and the last
  * ones in order of time (`listed` of them). `birth` starts a growth line; `doses` are the medicines given, shown with a temperature.
- * A measurement with a memo says so and unfolds it when tapped.
+ * A measurement's memo is read in the diary.
  */
 export function MeasureBody({
   type,
@@ -234,8 +234,8 @@ export function MeasureBody({
         </dl>
       )}
       {line.length > 1 && <MeasureLine type={type} points={line} doses={given} />}
-      {/* One measurement alone is already the figure above, unless it has a memo: that is shown only here. */}
-      {(listed.length > 1 || listed.some((x) => x.r?.memo)) && (
+      {/* One measurement alone is already the figure above. */}
+      {listed.length > 1 && (
         <div className="grid grid-cols-1 gap-2">
           <h3 className="text-muted-foreground text-[13px] font-medium">{points.length > most ? `최근 기록 ${most}개` : `기록 ${points.length}개`}</h3>
           <ul className="divide-y rounded-lg border text-[15px]">
@@ -255,35 +255,13 @@ export function MeasureBody({
                 );
               }
               const before = points[points.indexOf(r) - 1];
-              const row = "flex min-h-11 items-center gap-3 px-3 py-2 tabular-nums";
-              const line = (
-                <>
+              return (
+                <li key={r.id} className="flex min-h-11 items-center gap-3 px-3 py-2 tabular-nums">
                   <span className="text-muted-foreground w-24 shrink-0">
                     {short(r.local_date)} {r.local_time}
                   </span>
                   <MeasureValue type={type} value={r.value} />
-                  {r.memo && (
-                    <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-[13px] whitespace-nowrap">
-                      <MessageSquareText aria-hidden="true" className="size-3" />
-                      메모
-                    </span>
-                  )}
                   <span className="text-muted-foreground ml-auto text-right text-[13px] break-keep">{before && change(type, before, r)}</span>
-                </>
-              );
-              return r.memo ? (
-                <li key={r.id} data-memo>
-                  <details data-fold className="group">
-                    <summary className={cn(row, "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>
-                      {line}
-                      <ChevronDown aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180" />
-                    </summary>
-                    <p className="text-foreground/80 px-3 pb-3 text-[15px] break-words whitespace-pre-wrap">{r.memo}</p>
-                  </details>
-                </li>
-              ) : (
-                <li key={r.id} className={row}>
-                  {line}
                 </li>
               );
             })}
