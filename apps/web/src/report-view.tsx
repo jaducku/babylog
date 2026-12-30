@@ -10,6 +10,7 @@ import { isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, u
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayRecords, daysInMonth, emptyDay, isMonth, MonthCalendar } from "@babylog/report/calendar";
 import { DayFigures, dayLabel } from "@babylog/report/day";
+import { NutritionPanel } from "@babylog/report/nutrition";
 import { MiniBars, MiniDots, MiniProgress, WeekChart } from "@babylog/report/glance";
 import { birthOf, isHigh, MEASURE_ICON, MeasureBody, MeasureTable, Spark } from "@babylog/report/measures";
 import { BackRow, isTab, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
@@ -30,6 +31,9 @@ import { AppTabs } from "./app-tabs.js";
 
 /** Pages of the MCP App that the web has elsewhere (the family) or not at all. */
 const NOT_HERE: readonly PageId[] = ["trend", "formula", "family"];
+
+/** How many measurements of a kind its page lists, the latest ones: each with its memo, which is shown nowhere else. */
+const MEASURES_LISTED = 100;
 
 /** How far back the page of what was given goes. */
 export const DOSE_DAYS = 30;
@@ -190,7 +194,10 @@ function DayCard({ from, date, sum, title, busy, className, ...props }: ReportPr
   const all = from.filter((r) => r.local_date === date);
   const own = all.filter(isFed);
   // Beside an unfinished today: what the full days before it came to.
+  // Supplements count toward the day's nutrition, also on a day with no feeding.
+  const nutrition = nutritionOf(date, all, props);
   const past = isToday ? Array.from({ length: q.days - 1 }, (_, i) => shiftDate(q.from, i)).flatMap((d) => nutritionOf(d, week, props)?.kcal ?? []) : [];
+  const averageKcal = past.length ? Math.round(past.reduce((x, y) => x + y, 0) / past.length) : null;
   return (
     <Card data-cal-day id="day" className={cn("relative scroll-mt-20 gap-4 overflow-hidden pb-2", className)}>
       {busy}
@@ -199,17 +206,16 @@ function DayCard({ from, date, sum, title, busy, className, ...props }: ReportPr
         <CardDescription className="tabular-nums">{own.length}건</CardDescription>
       </CardHeader>
       <div data-cal-body className="grid grid-cols-1 gap-3">
-        {own.length > 0 && (
+        {own.length > 0 ? (
           <div className="px-4">
-            <DayFigures
-              records={own}
-              sum={sum}
-              nutrition={nutritionOf(date, all, props)}
-              isToday={isToday}
-              nowMin={nowMin}
-              averageKcal={past.length ? Math.round(past.reduce((a, b) => a + b, 0) / past.length) : null}
-            />
+            <DayFigures records={own} sum={sum} nutrition={nutrition} isToday={isToday} nowMin={nowMin} averageKcal={averageKcal} />
           </div>
+        ) : (
+          nutrition && (
+            <div className="px-4">
+              <NutritionPanel fold n={nutrition} soFar={isToday} average={averageKcal} />
+            </div>
+          )
         )}
         <CardContent className="px-2 md:px-4">
           <DayRecords records={own} showAuthor={members.length > 1} empty="이 날의 수유·기저귀 기록이 없습니다." />
@@ -539,7 +545,7 @@ function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { t
         <CardDescription>Claude에서 “{SAY[type]}”처럼 남깁니다.</CardDescription>
       </CardHeader>
       <CardContent>
-        {points.length > 0 ? <MeasureBody type={type} points={points} todayStr={todayStr} birth={birthOf(type, q.baby)} doses={records.filter(isMedicine)} /> : <p className="text-muted-foreground text-[15px]">아직 기록이 없어요.</p>}
+        {points.length > 0 ? <MeasureBody type={type} points={points} todayStr={todayStr} birth={birthOf(type, q.baby)} doses={records.filter(isMedicine)} listed={MEASURES_LISTED} /> : <p className="text-muted-foreground text-[15px]">아직 기록이 없어요.</p>}
       </CardContent>
     </Card>
   );
