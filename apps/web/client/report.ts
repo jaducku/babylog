@@ -5,6 +5,8 @@
  *
  * - Live: elapsed times (time[data-ago]), the rings (circle[data-ring]) and the
  *   "now" line on today's track move on in the browser, with no request.
+ * - The heartbeat by the baby's name on the home: a light runs along the line and the heart beats as it
+ *   arrives, for as long as the page is open (the one motion here that repeats).
  * - Opening: the rings draw, each day's marks appear in the order they happened, and the small
  *   figures of a week (data-glance) grow, draw and pop as they come into view.
  * - Calendar: a tapped day or month is fetched and only the calendar block is
@@ -99,6 +101,28 @@ function draw(root: ParentNode, delay = 0) {
   }
 }
 
+const BEAT = 1.8;
+let beating: { stop(): void }[] = [];
+
+/**
+ * The heartbeat by the baby's name: a light runs along the line, and the heart beats twice as it gets there.
+ * One runs at a time: the page it was on is gone by the time the next starts.
+ */
+function beat(root: ParentNode = document) {
+  for (const a of beating) a.stop();
+  beating = [];
+  const el = root.querySelector<HTMLElement>("[data-heartbeat]");
+  const sweep = el?.querySelector<SVGPathElement>("[data-sweep]");
+  const heart = el?.querySelector<SVGElement>("[data-beat]");
+  if (!el || !sweep || !heart || reduce.matches) return;
+  el.dataset.heartbeat = "on";
+  beating = [
+    // From before the line's start to past its end (the line is 100 long, the light 14).
+    animate(14, -100, { duration: BEAT, ease: "linear", repeat: Infinity, onUpdate: (v) => sweep.setAttribute("stroke-dashoffset", String(v)) }),
+    animate(heart, { scale: [1, 1, 1.3, 1, 1.16, 1] }, { duration: BEAT, times: [0, 0.8, 0.86, 0.92, 0.96, 1], ease: "easeOut", repeat: Infinity }),
+  ];
+}
+
 function intro() {
   const held = $$<HTMLElement | SVGElement>("[data-pop], [data-rise], [data-grow], [data-draw]");
   // Take over from the CSS that held these back (see motion-on.ts).
@@ -118,6 +142,7 @@ function intro() {
     });
   }
   rise($$("[data-rise]"), 0.1);
+  beat();
 
   for (const g of $$("[data-glance]")) {
     inView(
@@ -240,6 +265,7 @@ async function turn(url: string, opts: { push?: boolean; y?: number } = {}) {
       now.replaceWith(next);
       scrollTo(0, opts.y ?? 0);
       tick();
+      beat(next);
       draw(next, 0.18);
       // The icon of a tab just chosen lands with a small bounce.
       const icon = tab(next)?.dataset.tab !== from ? tab(next)?.querySelector("svg") : null;
@@ -334,6 +360,7 @@ async function refresh(sync = true): Promise<boolean | null> {
     }
     document.querySelector(REPORT)?.replaceWith(next);
     tick();
+    beat(next);
     return true;
   } catch {
     return ctrl === own ? false : null;

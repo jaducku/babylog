@@ -122,6 +122,21 @@ check((await page.locator("[data-summary] svg[data-glance]").count()) === 4 && (
 await page.waitForFunction(() => [...document.querySelectorAll("[data-summary] :is([data-grow], [data-pop], [data-draw])")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "the small figures are drawn in once the page script has run");
 {
+  // The heartbeat by the baby's name: on the home only, in the colour of the baby's sex, running once the script has it.
+  const beat = page.locator("[data-heartbeat]");
+  check((await beat.count()) === 1 && /\btext-chart-1\b/.test((await beat.getAttribute("class"))!) && (await beat.getAttribute("aria-hidden")) === "true", "the home has a heartbeat by the baby's name, in the girl's colour");
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-heartbeat]")?.dataset.heartbeat === "on");
+  const at = () => page.evaluate(() => Number(document.querySelector("[data-heartbeat] [data-sweep]")!.getAttribute("stroke-dashoffset")));
+  const first = await at();
+  await page.waitForFunction((was) => Number(document.querySelector("[data-heartbeat] [data-sweep]")!.getAttribute("stroke-dashoffset")) !== was, first);
+  check(true, "a light runs along its line");
+  const box = await page.evaluate(() => {
+    const [name, beat, gear] = ["[data-page] > header h1", "[data-heartbeat] svg", "[data-page] > header [data-to=more]"].map((sel) => document.querySelector(sel)!.getBoundingClientRect());
+    return beat.left >= name.right && beat.right <= gear.left && beat.width >= 48;
+  });
+  check(box, "it sits between the name and the buttons");
+}
+{
   const sizes = await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => `${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
   check(new Set(sizes).size === 1, `the four tiles are the same size (${sizes.join(", ")})`);
 }
@@ -141,6 +156,13 @@ check(true, "the small figures are drawn in once the page script has run");
   check(fits.length === 4 && fits.every(Boolean), "at 360px a tile's figure is not cut, and its small picture stays inside the tile");
   check(await n.locator("[data-summary] a[data-to] [data-title]").evaluateAll((els) => els.length === 4 && els.every((e) => e.scrollWidth <= e.clientWidth)), "nor is its name");
   check(await n.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "and the home does not scroll sideways");
+  check(
+    await n.evaluate(() => {
+      const [heart, gear, name] = ["[data-heartbeat] [data-beat]", "[data-page] > header [data-to=more]", "[data-page] > header h1"].map((sel) => document.querySelector(sel)!.getBoundingClientRect());
+      return heart.width === 16 && heart.left >= name.left && heart.right <= gear.left;
+    }),
+    "the heart of the heartbeat is there at 360px too, before the buttons",
+  );
   await narrow.close();
 }
 check(/^(방금|\d+분 전|\d+시간)/.test((await page.textContent("time[data-ago]")) ?? ""), "last feeding shows elapsed time");
@@ -157,6 +179,7 @@ const turn = async (p: Page, link: string, view: string) => {
 await page.evaluate(() => ((window as unknown as { __noReload: boolean }).__noReload = true));
 await turn(page, "[data-tab=baby]", "baby");
 check(page.url() === `${BASE}/app?view=baby` && (await page.getAttribute("[data-tab=baby]", "aria-current")) === "page", "a tab opens its page");
+check((await page.locator("[data-heartbeat]").count()) === 0, "the heartbeat is on the home only");
 check(/여아/.test((await page.textContent("[data-profile]")) ?? "") && (await page.textContent("[data-profile]"))!.includes("3.25kg"), "the baby page has the basic facts");
 check((await page.textContent("[data-to=weight]"))!.includes("4.25kg") && (await page.textContent("[data-to=temperature]"))!.includes("36.9℃"), "and the latest of each measurement");
 await turn(page, "[data-to=weight]", "weight");
