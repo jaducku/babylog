@@ -1,12 +1,12 @@
-import { Baby, ChevronLeft, ChevronRight, House, Milk, Pill, Syringe } from "lucide-react";
+import { Baby, ChevronLeft, ChevronRight, House, Milk, NotebookPen, Pill } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { isMeasure, MEASURE_TYPES, type MeasureType } from "@babylog/core/records";
 import { cn } from "@babylog/ui/utils";
 
 /**
  * Moving between the pages of the report. The web app has a tab for the summary and one for each subject
- * (the baby, feeding and diapers, what was given, vaccinations); a subject inside a tab opens as a page
- * of its own with a way back. The MCP App has no tabs: it shows one of these pages as a card.
+ * (the baby, feeding and diapers, what was given and the vaccinations, the diary); a subject inside a tab
+ * opens as a page of its own with a way back. The MCP App has no tabs: it shows one of these pages as a card.
  */
 
 /** Where a tap leads: an address (server-rendered pages) or a function (the MCP App). */
@@ -20,17 +20,19 @@ export const TABS = [
   { id: "today", label: "홈", icon: House },
   { id: "baby", label: "아기", icon: Baby },
   { id: "records", label: "수유·기저귀", icon: Milk },
-  { id: "doses", label: "투약", icon: Pill },
-  { id: "vaccines", label: "접종", icon: Syringe },
+  // What the baby was given: supplements and medicines, and the vaccinations. Both are looked at now and then.
+  { id: "doses", label: "투약·접종", icon: Pill },
+  { id: "diary", label: "일기", icon: NotebookPen },
 ] as const;
 export type Tab = (typeof TABS)[number]["id"];
 export const isTab = (v: unknown): v is Tab => TABS.some((t) => t.id === v);
 
 /** Every page, in the order they slide past: a tab, then the pages opened from it. `more` (family, account) is opened from the header. */
-export type PageId = Tab | "trend" | MeasureType | "diary" | "formula" | "family" | "more";
-export const PAGES: readonly PageId[] = ["today", "baby", ...MEASURE_TYPES, "diary", "records", "trend", "doses", "vaccines", "more", "formula", "family"];
-/** The tab a page belongs to; none for the pages opened from elsewhere. The diary is the baby's. */
-export const tabOf = (page: PageId): Tab | null => (isTab(page) ? page : isMeasure(page) || page === "diary" ? "baby" : page === "trend" ? "records" : null);
+export type PageId = Tab | "trend" | MeasureType | "given" | "vaccines" | "formula" | "family" | "more";
+export const PAGES: readonly PageId[] = ["today", "baby", ...MEASURE_TYPES, "records", "trend", "doses", "given", "vaccines", "diary", "more", "formula", "family"];
+/** The tab a page belongs to; none for the pages opened from elsewhere. */
+export const tabOf = (page: PageId): Tab | null =>
+  isTab(page) ? page : isMeasure(page) ? "baby" : page === "trend" ? "records" : page === "given" || page === "vaccines" ? "doses" : null;
 export const tabLabel = (tab: Tab) => TABS.find((t) => t.id === tab)!.label;
 
 /** The tabs. Where they sit (top or bottom) is up to the screen. */
