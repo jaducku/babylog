@@ -23,13 +23,18 @@ function check(cond: unknown, what: string) {
   console.log(`ok - ${what}`);
 }
 
-const out = execFileSync("npx", ["tsx", "scripts/smoke.ts"], {
-  env: { ...process.env, PRINT_TOKEN: "1", MCP_URL },
-  encoding: "utf8",
-  stdio: ["ignore", "pipe", "inherit"],
-});
-const token = /TOKEN=(\S+)/.exec(out)?.[1];
-if (!token) throw new Error("no token from smoke.ts");
+/** Signs a new account up and returns its token. */
+function account(): string {
+  const out = execFileSync("npx", ["tsx", "scripts/smoke.ts"], {
+    env: { ...process.env, PRINT_TOKEN: "1", MCP_URL },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const token = /TOKEN=(\S+)/.exec(out)?.[1];
+  if (!token) throw new Error("no token from smoke.ts");
+  return token;
+}
+const token = account();
 
 const vite = await createServer({
   root: path.join(import.meta.dirname, "ui-harness"),
@@ -41,10 +46,10 @@ await vite.listen();
 
 const browser = await chromium.launch();
 const shots: [string, string][] = [];
-async function open(theme: "light" | "dark", extra = "", width = 390): Promise<{ page: Page; app: Frame }> {
+async function open(theme: "light" | "dark", extra = "", width = 390, as = token): Promise<{ page: Page; app: Frame }> {
   const page = await browser.newPage({ viewport: { width, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, locale: "ko-KR" });
   page.on("pageerror", (e) => console.error("page error:", e.message));
-  await page.goto(`http://localhost:5174/#token=${token}&theme=${theme}&mcp=${encodeURIComponent(MCP_URL)}${extra}`);
+  await page.goto(`http://localhost:5174/#token=${as}&theme=${theme}&mcp=${encodeURIComponent(MCP_URL)}${extra}`);
   await page.waitForFunction(() => (window as { ready?: boolean }).ready === true, null, { timeout: 20_000 });
   const app = page.frames().find((f) => f !== page.mainFrame())!;
   return { page, app };
@@ -581,6 +586,14 @@ try {
   await mcp.close();
   await shot(two.page, "16-two-babies");
   await two.page.close();
+
+  // someone without a family asks for a card: the family is set up first, then the card asked for shows
+  const fresh = await open("light", `&tool=show_baby_log&args=${encodeURIComponent(JSON.stringify({ view: "trend" }))}`, 390, account());
+  await fresh.app.fill("input[placeholder='아기 이름']", "새봄");
+  await fresh.app.click("button:has-text('시작하기')");
+  await fresh.app.waitForSelector("[data-section=period] [role=radio][data-state=on]:has-text('7일')");
+  check((await fresh.app.locator("[data-section=period] [aria-label='불러오는 중']").count()) === 0, "the card asked for before there was a family is drawn once the family is set up");
+  await fresh.page.close();
 
   if (SHOTS) {
     const dark = await open("dark");

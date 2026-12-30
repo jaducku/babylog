@@ -219,6 +219,8 @@ function Root() {
     change(fn, async () => {
       const d = await load(after);
       if (d.family && page === "vaccines") await loadVaccines(d.baby?.id);
+      // The trend card opened before there was a family has nothing to draw yet.
+      if (d.family && page === "trend" && !period) await fetchPeriod(7, null, d.baby?.id);
       return d;
     });
 
