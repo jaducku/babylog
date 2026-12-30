@@ -234,7 +234,8 @@ export function MeasureBody({
         </dl>
       )}
       {line.length > 1 && <MeasureLine type={type} points={line} doses={given} />}
-      {listed.length > 1 && (
+      {/* One measurement alone is already the figure above, unless it has a memo: that is shown only here. */}
+      {(listed.length > 1 || listed.some((x) => x.r?.memo)) && (
         <div className="grid grid-cols-1 gap-2">
           <h3 className="text-muted-foreground text-[13px] font-medium">{points.length > most ? `최근 기록 ${most}개` : `기록 ${points.length}개`}</h3>
           <ul className="divide-y rounded-lg border text-[15px]">
