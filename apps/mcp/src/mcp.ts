@@ -8,8 +8,9 @@ import type { CallAudit } from "@babylog/core/audit";
 import { guarded, ok, say } from "@babylog/mcp-kit";
 import type { User } from "@babylog/core/auth";
 import { config } from "./config.js";
-import { ago, babyAge, describeRecord, describeSummary, measureDelta, measureText, SEX } from "@babylog/core/format";
+import { ago, babyAge, describeRecord, describeSummary, measureDelta, measureText, recordDetail, SEX } from "@babylog/core/format";
 import * as catalog from "@babylog/core/catalog";
+import * as diary from "@babylog/core/diary";
 import * as formula from "@babylog/core/formula";
 import { dayNutrition, describeNutrition, SUPPLEMENT_NUTRIENTS } from "@babylog/core/nutrition";
 import * as repo from "@babylog/core/repo";
@@ -87,7 +88,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   // The calendar's month, with the days of its first and last week.
   const monthStart = repo.shiftDate(`${day.slice(0, 7)}-01`, -6);
   const weekStart = repo.shiftDate(today, -6);
-  const [month, week, last, members, inventory, shots, foods, measured, supplementList, supplementFoods] = await Promise.all([
+  const [month, week, last, members, inventory, shots, foods, measured, supplementList, supplementFoods, written] = await Promise.all([
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: monthStart, days: 43, limit: 3000 }) : Promise.resolve([]),
     baby ? repo.listRecords(ctx, { babyId: baby.id, from: weekStart, days: 7 }) : Promise.resolve([]),
     baby ? repo.lastRecords(ctx, baby.id) : Promise.resolve(null),
@@ -98,6 +99,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     baby ? repo.listMeasurements(ctx, baby.id) : Promise.resolve([]),
     supplements.listSupplements(ctx),
     supplements.supplementFoods(ctx),
+    baby ? diary.listEntries(ctx, { babyId: baby.id, from: day, days: 1 }) : Promise.resolve([]),
   ]);
   const plan = baby?.birth_date ? vaccines.vaccinePlan(baby.birth_date, today, shots) : null;
   const days = repo.summarize(month);
@@ -120,6 +122,8 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     days,
     summary,
     records,
+    // what was written about the chosen day; the memos of its records are in the records
+    diary: written,
     nutrition: dayNutrition(day, { records, ...facts }),
     average_kcal: day === today && past.length ? Math.round(past.reduce((a, b) => a + b, 0) / past.length) : null,
     measures: repo.measurements(measured, 100),
@@ -200,18 +204,19 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     },
     {
       instructions:
-        "아기 수유·기저귀·측정(몸무게·체온·키·머리둘레)·영양제·약 기록 서비스. 가족이 함께 기록을 공유한다. " +
+        "아기 수유·기저귀·측정(몸무게·체온·키·머리둘레)·영양제·약 기록과 일기 서비스. 가족이 함께 기록을 공유한다. " +
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
-        "도구는 둘로 나뉜다. 화면을 여는 것은 show_baby_log 하나뿐이고, 요청한 것 하나만 담은 작은 카드를 view 로 고른다(지금·하루 기록·추이·측정·아기·예방접종·분유·가족). " +
-        "나머지 도구(기록 log_*·edit_record, 조회 get_records, 관리 manage_*)는 화면 없이 말로 답한다. 사용자가 보여 달라고 할 때만 화면을 열고, 기록하거나 묻는 말에는 화면을 열지 않는다. 시각은 가족 시간대 기준이다. " +
+        "도구는 둘로 나뉜다. 화면을 여는 것은 show_baby_log 하나뿐이고, 요청한 것 하나만 담은 작은 카드를 view 로 고른다(지금·하루 기록·추이·측정·아기·일기·예방접종·분유·가족). " +
+        "나머지 도구(기록 log_*·edit_record, 조회 get_records, 일기 manage_diary, 관리 manage_*)는 화면 없이 말로 답한다. 사용자가 보여 달라고 할 때만 화면을 열고, 기록하거나 묻는 말에는 화면을 열지 않는다. 시각은 가족 시간대 기준이다. " +
         "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
         "등록할 때는 먼저 manage_formula(catalog)로 국내 판매 분유 목록에서 찾아 그 code 로 등록한다. " +
         "예방접종은 manage_vaccines 로 국가예방접종 일정을 보고 맞은 접종을 기록한다. " +
         "비타민D·유산균 같은 영양제는 manage_supplements 에 라벨의 성분으로 등록해 두고 먹일 때마다 log 로 기록한다. " +
         "해열제 같은 약도 manage_supplements 에 kind=medicine 으로 등록해 먹인 사실(이름·양·시각)만 기록한다. " +
         "이 서비스는 기록만 한다: 체온 38℃ 이상은 화면에 눈에 띄게 표시될 뿐이니 진단하지 말고, 약의 종류·용량·간격을 권하지 않는다. 걱정되는 증상은 소아과에 묻게 한다. " +
+        "기록에 딸리지 않은 글은 일기(manage_diary)에 쓴다: 그날 있었던 일, 아기가 처음 한 것, 목욕·외출 같은 짧은 메모. 기록 도구의 memo 는 그 기록 자체에 대한 말(분유를 탄 양, 변의 모양)에만 쓴다. " +
         "수첩이나 사진의 기록을 한꺼번에 옮길 때는 기록 도구의 entries 로 한 번에 넣는다." +
-        (config.webUrl ? ` 긴 기간 그래프·표나 CSV 내려받기는 웹 리포트(${config.webUrl}/app, 같은 계정으로 로그인)를 안내한다.` : ""),
+        (config.webUrl ? ` 긴 기간 그래프·표는 웹 리포트(${config.webUrl}/app, 같은 계정으로 로그인)를 안내한다.` : ""),
     },
   );
 
@@ -235,7 +240,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
   );
 
   // ------------------------------------------------------------ records
-  const noteArgs = { at: atSchema.optional(), memo: z.string().max(500).optional() };
+  const memoSchema = z.string().max(500).describe("이 기록 자체에 대한 짧은 메모(탄 양, 변의 모양). 목욕·외출처럼 기록과 상관없는 일은 manage_diary 로 일기에 쓴다.");
+  const noteArgs = { at: atSchema.optional(), memo: memoSchema.optional() };
   const feedingArgs = {
     kind: z.enum(repo.FEED_KINDS).describe("breast=직수, formula=분유, pumped=유축 모유"),
     amount_ml: z.number().int().min(0).max(1000).optional(),
@@ -794,9 +800,107 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     }),
   );
 
+  // ------------------------------------------------------------ diary
+  /** The diary of a period: in words, and as what the diary screen draws. The memos of the days' records are read with it. */
+  async function diaryReport(ctx: repo.FamilyContext, a: { date?: string; days: number; baby?: string }, message: string | null = null) {
+    const baby = a.baby || ctx.babies.length === 1 ? repo.resolveBaby(ctx, a.baby) : undefined;
+    const today = await repo.today(ctx.timezone);
+    const from = a.date ?? repo.shiftDate(today, 1 - a.days);
+    const [entries, records] = await Promise.all([
+      diary.listEntries(ctx, { babyId: baby?.id, from, days: a.days }),
+      repo.listRecords(ctx, { babyId: baby?.id, from, days: a.days, limit: 3000 }),
+    ]);
+    const days = diary.diaryDays(entries, records).reverse();
+    const to = repo.shiftDate(from, a.days - 1);
+    const lines = [
+      `기간: ${a.days === 1 ? from : `${from} ~ ${to}`} (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
+      ...(days.length
+        ? days.flatMap((d) => [
+            "",
+            `${d.date}`,
+            ...d.items.map((i) =>
+              i.entry
+                ? `- ${diary.describeEntry(i.entry)}`
+                : `- ${i.record.local_date} ${i.record.local_time} [${i.record.baby_name}] 기록의 메모 "${i.record.memo}" (${repo.recordName(i.record)} ${recordDetail(i.record)}, 기록 id: ${i.record.id})`,
+            ),
+          ])
+        : ["쓴 일기와 기록의 메모가 없습니다."]),
+    ];
+    const text = lines.join("\n");
+    return {
+      text: message ? `${message}\n\n${text}` : text,
+      data: {
+        view: "diary" as const,
+        message,
+        from,
+        days: a.days,
+        today,
+        timezone: ctx.timezone,
+        baby: baby ?? null,
+        entries,
+        memos: records.filter((r) => r.memo),
+      },
+    };
+  }
+
+  const diaryArgs = {
+    text: z.string().min(1).max(diary.DIARY_MAX).describe("일기에 쓸 글. 사용자가 한 말을 그대로 옮기고, 지어내거나 꾸미지 않는다."),
+    date: dateSchema.describe("그 일기의 날짜 YYYY-MM-DD. at 없이 date 만 주면 시각 없는 그날의 일기"),
+    at: atSchema,
+  };
+  server.registerTool(
+    "manage_diary",
+    {
+      title: "일기",
+      description:
+        "아기의 일기를 쓰고 읽는다. 일기는 기록(수유·기저귀·측정·영양제)에 딸리지 않은 글이다: 그날 있었던 일, 아기가 처음 한 것(웃음, 뒤집기), 목욕·외출·병원 같은 짧은 메모까지 여기에 쓴다. " +
+        "write=쓰기(text). 그때 있었던 일의 짧은 메모는 at 으로 시각을 주고(date 와 at 을 모두 생략하면 지금), 하루를 돌아보는 일기는 date 만 준다(시각 없는 그날의 일기). 여러 건은 entries 로 한 번에 넣는다. " +
+        "list=읽기(기본): date 부터 days 일, date 를 생략하면 오늘로 끝나는 days 일. 그 기간의 기록에 붙은 메모도 함께 나온다(메모를 고치는 것은 edit_record). " +
+        "update=고치기(id 와 바꿀 것: text, date, at. at 이 null 이면 시각을 지워 그날의 일기로 둔다), remove=지우기(id). id 는 list 결과에 있다. " +
+        "화면은 열지 않는다(일기 화면은 show_baby_log 의 view=diary). 일기는 가족이 함께 읽고, 쓴 사람이 함께 남는다.",
+      inputSchema: z.object({
+        action: z.enum(["list", "write", "update", "remove"]).default("list"),
+        text: diaryArgs.text.optional(),
+        date: diaryArgs.date.optional(),
+        at: diaryArgs.at.nullable().optional(),
+        entries: entriesOf(diaryArgs),
+        days: z.number().int().min(1).max(31).optional().describe("list 에서 볼 일수. 기본 7"),
+        id: z.string().optional().describe("일기 id (update, remove)"),
+        baby: babySchema.optional(),
+      }),
+      annotations: CHANGES,
+    },
+    guard(async (a) => {
+      const ctx = await repo.requireFamily(user);
+      switch (a.action) {
+        case "list": {
+          const { text, data } = await diaryReport(ctx, { date: a.date, days: a.days ?? 7, baby: a.baby });
+          return say(text, data);
+        }
+        case "write": {
+          const baby = repo.resolveBaby(ctx, a.baby);
+          const items = spread({ text: a.text, date: a.date, at: a.at ?? undefined, entries: a.entries }).map((e) => ({ text: e.text ?? "", date: e.date, at: e.at }));
+          const entries = await diary.addEntries(ctx, user, baby, items);
+          const lines = entries.map(diary.describeEntry);
+          return say(lines.length > 1 ? `일기 ${lines.length}건을 썼습니다:\n${lines.map((l) => `- ${l}`).join("\n")}` : `일기에 썼습니다: ${lines[0]}`, { entry: entries[0], entries });
+        }
+        case "update": {
+          if (!a.id) throw new repo.UserError("MISSING_ARG", "id 가 필요합니다.");
+          const entry = await diary.updateEntry(ctx, a.id, { text: a.text, date: a.date, at: a.at, baby: a.baby });
+          return say(`일기를 고쳤습니다: ${diary.describeEntry(entry)}`, { entry });
+        }
+        case "remove": {
+          if (!a.id) throw new repo.UserError("MISSING_ARG", "id 가 필요합니다.");
+          const entry = await diary.removeEntry(ctx, a.id);
+          return say(`일기를 지웠습니다: ${diary.describeEntry(entry)}`, { deleted: entry });
+        }
+      }
+    }),
+  );
+
   // ------------------------------------------------------------ the screen
   // The one tool that opens a screen: a small card for one thing. Every other tool answers in words.
-  const VIEWS = ["now", "day", "trend", ...repo.MEASURE_TYPES, "baby", "vaccines", "formula", "family"] as const;
+  const VIEWS = ["now", "day", "trend", ...repo.MEASURE_TYPES, "baby", "diary", "vaccines", "formula", "family"] as const;
   registerAppTool(
     server,
     "show_baby_log",
@@ -809,13 +913,13 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         "day=하루 기록: 24시간 타임라인, 합계, 기록 목록(고치기·지우기·추가). date 로 날짜를 고른다(생략하면 오늘). " +
         "trend=추이: 최근 days일의 하루 평균과 일별 그래프. type 으로 수유·기저귀·영양제 하나만 볼 수 있다. " +
         "weight·temperature·height·head=그 측정의 변화 그래프와 기록(여기서 새로 잰 값도 적는다). " +
-        "baby=아기: 기본정보(고치기)와 측정별 마지막 값. vaccines=예방접종: 국가예방접종 일정과 맞은 접종 기록. " +
+        "baby=아기: 기본정보(고치기)와 측정별 마지막 값. diary=일기: date 하루에 쓴 일기와 그날 기록의 메모(여기서 쓰고 고친다). vaccines=예방접종: 국가예방접종 일정과 맞은 접종 기록. " +
         "formula=분유: 제품·통 재고·유통기한, 제품 등록과 통 개봉. family=가족: 구성원, 아기 추가, 초대. " +
         "가족이 없으면 무엇을 골라도 시작/참여 화면이 나온다.",
       inputSchema: z.object({
         view: z.enum(VIEWS).optional().describe("열 화면. 생략하면 now(date 를 주면 day)"),
         baby: babySchema.optional(),
-        date: dateSchema.optional().describe("view=day 에서 볼 날짜. 생략하면 오늘"),
+        date: dateSchema.optional().describe("view=day·diary 에서 볼 날짜. 생략하면 오늘"),
         days: z.number().int().min(2).max(31).optional().describe("view=trend 에서 볼 일수. 기본 7"),
         type: z.enum(["feeding", "diaper", "supplement"]).optional().describe("view=trend 에서 하나만 볼 때. 없으면 전부"),
       }),
@@ -824,7 +928,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     },
     guard(async ({ view, baby, date, days, type }) => {
       const screen = view ?? (date ? "day" : "now");
-      const board = await dashboard(user, baby, screen === "day" ? date : undefined);
+      const board = await dashboard(user, baby, screen === "day" || screen === "diary" ? date : undefined);
       if (!board.family) return ok("아직 가족이 없습니다. 화면에서 새로 시작하거나 초대 코드로 참여하세요.", { ...board, screen });
       const head = `${board.family.name} · ${board.baby?.name ?? "아기 없음"}${ageNote(board.baby, board.today)}`;
       const shown = (name: string, lines: string[], more: object = {}) => ok([`${name} 화면을 열었습니다. ${head}`, ...lines].join("\n"), { ...board, screen, ...more });
@@ -861,6 +965,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         }
         case "baby":
           return shown("아기", [`${one.name}${one.birth_date ? ` (${one.birth_date} 출생${birthNote(one)})` : ` (생일 미등록${birthNote(one)})`}`, ...latestMeasures(board.last)]);
+        case "diary": {
+          const { text } = await diaryReport(ctx, { date: board.date, days: 1, baby: one.id });
+          return shown("일기", [text]);
+        }
         case "vaccines": {
           const { text, data } = await vaccineReport(ctx, one, board.today);
           return shown("예방접종", [text], { schedule: data });

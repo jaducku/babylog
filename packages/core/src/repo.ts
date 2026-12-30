@@ -166,7 +166,8 @@ const unusedFamily = (familyId: string) => sql`
   and not exists (select from records where family_id = ${familyId})
   and not exists (select from vaccinations where family_id = ${familyId})
   and not exists (select from formula_products where family_id = ${familyId})
-  and not exists (select from supplements where family_id = ${familyId})`;
+  and not exists (select from supplements where family_id = ${familyId})
+  and not exists (select from diary_entries where family_id = ${familyId})`;
 
 export async function isUnusedFamily(ctx: FamilyContext): Promise<boolean> {
   const [row] = await sql<{ unused: boolean }[]>`select (${unusedFamily(ctx.familyId)}) as unused`;
@@ -235,7 +236,7 @@ export function resolveBaby(ctx: FamilyContext, ref?: string): Baby {
  * timestamp (with or without offset; without one it is read in the family's
  * time zone) or a bare "HH:MM" meaning the most recent such time today/yesterday.
  */
-async function resolveTime(at: string | undefined, tz: string): Promise<Date> {
+export async function resolveTime(at: string | undefined, tz: string): Promise<Date> {
   if (!at) return new Date();
   const s = at.trim();
   let rows: { t: Date }[];
@@ -497,7 +498,7 @@ export async function listRecords(
   return rows.reverse();
 }
 
-/** Every record of the family, oldest first (CSV export). */
+/** Every record of the family, oldest first (what the web report keeps on the device). */
 export async function exportRecords(ctx: FamilyContext, babyId?: string): Promise<RecordRow[]> {
   return sql<RecordRow[]>`
     ${recordSelect(ctx.timezone)}

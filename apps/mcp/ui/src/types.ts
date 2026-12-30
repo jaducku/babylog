@@ -1,9 +1,10 @@
+import type { DiaryEntry } from "@babylog/core/diary-day";
 import type { DayNutrition } from "@babylog/core/nutrition";
 import type { Baby, DaySummary, Measurements, MeasureType, RecordRow, RecordType } from "@babylog/core/records";
 import type { PlanItem, VaccinationRow, VaccinePlan } from "@babylog/core/vaccine-plan";
 import type { PageId } from "@babylog/report/nav";
 
-export type { Baby, DayNutrition, DaySummary, MeasureType, PageId, PlanItem, RecordRow, RecordType, VaccinationRow };
+export type { Baby, DayNutrition, DaySummary, DiaryEntry, MeasureType, PageId, PlanItem, RecordRow, RecordType, VaccinationRow };
 export type FeedKind = NonNullable<RecordRow["feed_kind"]>;
 export type Side = NonNullable<RecordRow["side"]>;
 export type DiaperKind = NonNullable<RecordRow["diaper_kind"]>;
@@ -44,6 +45,8 @@ export type Dashboard =
       /** The chosen day. */
       summary: DaySummary;
       records: RecordRow[];
+      /** What was written in the diary about the chosen day. The memos of its records are read with it. */
+      diary: DiaryEntry[];
       nutrition: DayNutrition | null;
       average_kcal: number | null;
       measures: Measurements;

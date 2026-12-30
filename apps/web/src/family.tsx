@@ -244,7 +244,7 @@ family.get("/join/:code", async (req, res) => {
           지금은 {mine.familyName}에 있고, 한 계정은 한 가족에만 속할 수 있습니다. 참여하려면 Claude에서 “가족에서 나가기”를 먼저 한 뒤 이 링크를 다시
           여세요.
         </p>
-        <p className="text-foreground font-medium">혼자 있는 가족에서 나가면 그 가족의 기록은 모두 삭제됩니다. 필요하면 CSV를 먼저 내려받으세요.</p>
+        <p className="text-foreground font-medium">혼자 있는 가족에서 나가면 그 가족의 기록은 모두 삭제됩니다.</p>
       </JoinPage>,
     );
   }

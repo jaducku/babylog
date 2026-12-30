@@ -1,19 +1,21 @@
-import { Baby as BabyIcon, ChevronRight, Download, Droplets, Heart, KeyRound, Milk, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
+import { Baby as BabyIcon, ChevronRight, Droplets, Heart, KeyRound, Milk, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
+import { diaryDay, diaryDays, type DiaryEntry } from "@babylog/core/diary-day";
 import { babyAge, measureText } from "@babylog/core/format";
 import { dayNutrition, type Food, type SupplementFood } from "@babylog/core/nutrition";
 import { isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayRecords, daysInMonth, emptyDay, isMonth, MonthCalendar } from "@babylog/report/calendar";
 import { DayFigures, dayLabel } from "@babylog/report/day";
+import { DiaryList, MonthSwitch } from "@babylog/report/diary";
 import { NutritionPanel } from "@babylog/report/nutrition";
 import { MiniBars, MiniDots, MiniProgress, WeekChart } from "@babylog/report/glance";
 import { birthOf, isHigh, MEASURE_ICON, MeasureBody, MeasureTable, Spark } from "@babylog/report/measures";
-import { BackRow, isTab, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
+import { BackRow, isTab, NavRow, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
 import { Ago, NowPanel } from "@babylog/report/now";
 import { ProfileTable } from "@babylog/report/profile";
 import { VaccineCard } from "@babylog/report/vaccines";
@@ -32,7 +34,7 @@ import { AppTabs } from "./app-tabs.js";
 /** Pages of the MCP App that the web has elsewhere (the family) or not at all. */
 const NOT_HERE: readonly PageId[] = ["trend", "formula", "family"];
 
-/** How many measurements of a kind its page lists, the latest ones: each with its memo, which is shown nowhere else. */
+/** How many measurements of a kind its page lists, the latest ones. */
 const MEASURES_LISTED = 100;
 
 /** How far back the page of what was given goes. */
@@ -76,6 +78,9 @@ export interface ReportProps {
   measured: RecordRow[];
   /** The supplements and medicines given in the last DOSE_DAYS days, oldest first. */
   given: RecordRow[];
+  /** Everything written in the baby's diary, and all the records that carry a memo, which is read with it. */
+  diary: DiaryEntry[];
+  noted: RecordRow[];
   /** What 100ml of each formula product holds, by product id. */
   foods: Record<string, Food>;
   supplements: Record<string, SupplementFood>;
@@ -109,7 +114,8 @@ export function ReportView(props: ReportProps) {
         <RefreshCw className="size-4" aria-hidden="true" />
         <span data-pull-label />
       </div>
-      <div data-report data-view={view} data-order={PAGES.indexOf(view)} data-today={todayStr} data-tz={family.timezone} className="grid grid-cols-1 gap-6">
+      {/* The order the pages slide past in. The months of the diary lie in a row inside its place. */}
+      <div data-report data-view={view} data-order={PAGES.indexOf(view) + (view === "diary" ? monthOrder(q.month) : 0)} data-today={todayStr} data-tz={family.timezone} className="grid grid-cols-1 gap-6">
         <AppTabs active={tab} to={to} />
         <script src={`/static/client/motion-on.js?v=${version}`} />
         <script src={`/static/client/report.js?v=${version}`} defer />
@@ -138,14 +144,6 @@ export function ReportView(props: ReportProps) {
                     <RefreshCw />
                   </a>
                 </Button>
-                {view === "records" && (
-                  <Button asChild variant="outline" className="h-11 shrink-0">
-                    <a href={`/app/export.csv${babyQ ? `?baby=${babyQ}` : ""}`} aria-label="기록 CSV 내려받기" title="기록 CSV 내려받기">
-                      <Download />
-                      CSV
-                    </a>
-                  </Button>
-                )}
                 {/* Not a tab: the family and the account are no subject of the baby. It keeps the baby chosen, for the way back. */}
                 <Button asChild variant="outline" size="icon-lg" className="size-11 shrink-0">
                   <a href={to("more")} data-nav data-to="more" aria-label="설정: 가족과 계정" title="설정">
@@ -167,6 +165,8 @@ export function ReportView(props: ReportProps) {
             <Doses {...props} />
           ) : view === "baby" ? (
             <BabyFacts {...props} to={to} />
+          ) : view === "diary" ? (
+            <Diary {...props} babyQ={babyQ} />
           ) : view === "vaccines" ? (
             <VaccineCard plan={props.vaccines} todayStr={todayStr} />
           ) : isMeasure(view) ? (
@@ -189,8 +189,10 @@ function nutritionOf(date: string, records: RecordRow[], { foods, supplements, m
 const isFed = (r: RecordRow) => r.type === "feeding" || r.type === "diaper";
 
 /** A day of feedings and diapers: its figures, and its records in order of time. */
-function DayCard({ from, date, sum, title, busy, className, ...props }: ReportProps & { /** Records that hold the day. */ from: RecordRow[]; date: string; sum: DaySummary; title: string; busy?: ReactNode; className?: string }) {
+function DayCard({ from, date, sum, title, busy, className, babyQ, ...props }: ReportProps & { /** Records that hold the day. */ from: RecordRow[]; date: string; sum: DaySummary; title: string; busy?: ReactNode; className?: string; babyQ: string | undefined }) {
   const { q, todayStr, nowMin, members, records: week } = props;
+  // What was written about the day, and the memos of all its records: read in the diary, not in this list.
+  const written = diaryDay(date, props.diary, props.noted).length;
   const isToday = date === todayStr;
   const all = from.filter((r) => r.local_date === date);
   const own = all.filter(isFed);
@@ -200,7 +202,7 @@ function DayCard({ from, date, sum, title, busy, className, ...props }: ReportPr
   const past = isToday ? Array.from({ length: q.days - 1 }, (_, i) => shiftDate(q.from, i)).flatMap((d) => nutritionOf(d, week, props)?.kcal ?? []) : [];
   const averageKcal = past.length ? Math.round(past.reduce((x, y) => x + y, 0) / past.length) : null;
   return (
-    <Card data-cal-day id="day" className={cn("relative scroll-mt-20 gap-4 overflow-hidden pb-2", className)}>
+    <Card data-cal-day id="day" className={cn("relative scroll-mt-20 gap-4 overflow-hidden", written > 0 ? "pb-0" : "pb-2", className)}>
       {busy}
       <CardHeader className="grid-cols-[1fr_auto] items-baseline">
         <CardTitle>{title}</CardTitle>
@@ -221,6 +223,11 @@ function DayCard({ from, date, sum, title, busy, className, ...props }: ReportPr
         <CardContent className="px-2 md:px-4">
           <DayRecords records={own} showAuthor={members.length > 1} empty="이 날의 수유·기저귀 기록이 없습니다." />
         </CardContent>
+        {written > 0 && (
+          <div className="border-t">
+            <NavRow page="diary" go={`${link({ view: "diary", baby: babyQ, date: date === todayStr ? undefined : date })}#${dayId(date)}`} icon={<NotebookPen />} title="이 날의 일기·메모" summary={`${written}건`} />
+          </div>
+        )}
       </div>
     </Card>
   );
@@ -422,6 +429,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
       </div>
       <DayCard
         {...props}
+        babyQ={babyQ}
         from={monthRecords}
         date={selected}
         sum={byDate.get(selected) ?? emptyDay(selected)}
@@ -534,7 +542,8 @@ function Doses({ q, given, todayStr, members }: ReportProps) {
 }
 
 /** The baby: basic facts, and the latest of each measurement, each with a page of its own. */
-function BabyFacts({ q, todayStr, measured, to }: ReportProps & { to: (page: PageId) => string }) {
+function BabyFacts({ q, todayStr, measured, diary, noted, to }: ReportProps & { to: (page: PageId) => string }) {
+  const latest = diaryDays(diary, noted)[0]?.date;
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
       <Card className="gap-2 pb-2">
@@ -552,6 +561,63 @@ function BabyFacts({ q, todayStr, measured, to }: ReportProps & { to: (page: Pag
         </CardHeader>
         <MeasureTable measures={measurements(measured)} todayStr={todayStr} to={to} />
       </Card>
+      <Card data-diary-card className="gap-0 overflow-hidden py-0">
+        <NavRow
+          page="diary"
+          go={to("diary")}
+          icon={<NotebookPen />}
+          title="일기"
+          summary={latest ? `마지막 ${latest === todayStr ? "오늘" : latest === shiftDate(todayStr, -1) ? "어제" : short(latest)}` : "아직 없어요"}
+        />
+      </Card>
+    </div>
+  );
+}
+
+/** The id of a day in the diary's month, for a link that leads to it. */
+const dayId = (date: string) => `day-${date}`;
+/** Where a month lies among the pages: after the months before it, and still inside the diary's place. */
+const monthOrder = (month: string) => (Number(month.slice(0, 4)) * 12 + Number(month.slice(5))) / 1_000_000;
+
+/**
+ * The diary, a month at a time: the days with something to read, the latest first, each with what was written
+ * about it and the memos of its records in order of time. It is written in Claude; here it is read.
+ */
+function Diary({ q, todayStr, diary, noted, members, babyQ }: ReportProps & { babyQ: string | undefined }) {
+  const { month } = q;
+  const all = diaryDays(diary, noted);
+  const days = all.filter((d) => d.date.startsWith(month));
+  const thisMonth = todayStr.slice(0, 7);
+  return (
+    <div data-diary-page className="grid grid-cols-1 gap-6">
+      <Card className="gap-4 pb-4">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <NotebookPen className="size-4" /> 일기
+          </CardTitle>
+          <CardDescription className="leading-relaxed break-keep">Claude에서 “오늘 일기 써줘”, “방금 목욕했어”처럼 남깁니다. 기록에 적은 메모도 여기에 모입니다.</CardDescription>
+        </CardHeader>
+        <CardContent className="px-2 md:px-4">
+          <MonthSwitch month={month} todayStr={todayStr} first={all.at(-1)?.date.slice(0, 7) ?? null} to={(m) => link({ view: "diary", baby: babyQ, month: m === thisMonth ? undefined : m })} />
+        </CardContent>
+      </Card>
+      {days.length === 0 ? (
+        <p className="text-muted-foreground py-8 text-center text-[13px]">이 달에 쓴 일기와 메모가 없어요.</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start min-[75rem]:grid-cols-3">
+          {days.map((d) => (
+            <Card key={d.date} id={dayId(d.date)} data-diary-day={d.date} className="scroll-mt-20 gap-2 pb-2">
+              <CardHeader className="grid-cols-[1fr_auto] items-baseline">
+                <CardTitle>{dayLabel(d.date, todayStr)}</CardTitle>
+                <CardDescription className="tabular-nums">{d.items.length}건</CardDescription>
+              </CardHeader>
+              <CardContent className="px-2 md:px-4">
+                <DiaryList items={d.items} showAuthor={members.length > 1} />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

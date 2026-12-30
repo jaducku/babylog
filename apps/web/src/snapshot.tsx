@@ -1,3 +1,4 @@
+import type { DiaryEntry } from "@babylog/core/diary-day";
 import type { Food, SupplementFood } from "@babylog/core/nutrition";
 import { isMeasure, latest, shiftDate, type Baby, type RecordRow } from "@babylog/core/records";
 import { vaccinePlan, type VaccinationRow } from "@babylog/core/vaccine-plan";
@@ -16,8 +17,8 @@ export interface Snapshot {
   email: string;
   family: { name: string; timezone: string };
   members: { name: string | null; email: string | null; role: string }[];
-  /** Records are oldest first. */
-  babies: (Baby & { records: RecordRow[]; vaccinations: VaccinationRow[] })[];
+  /** Records are oldest first; the diary is in the order of its days. */
+  babies: (Baby & { records: RecordRow[]; vaccinations: VaccinationRow[]; diary: DiaryEntry[] })[];
   /** What 100ml of each formula product holds, by product id (products with label values only). */
   foods: Record<string, Food>;
   /** What a serving of each supplement holds, by supplement id. */
@@ -25,7 +26,7 @@ export interface Snapshot {
 }
 
 /** Raise when Snapshot changes shape: devices then fetch it anew instead of drawing an old one. */
-export const SNAPSHOT_SCHEMA = 5;
+export const SNAPSHOT_SCHEMA = 6;
 export const SNAPSHOT_URL = "/app/snapshot.json";
 
 /** The query flag that asks for a sync before the report is drawn. */
@@ -60,7 +61,7 @@ export function SnapshotReport({ snapshot, query, version }: { snapshot: Snapsho
   const { family, babies } = snapshot;
   const { today, minutes } = clock(family.timezone, new Date());
   const q = reportQuery(query, babies, today);
-  const { records, vaccinations } = babies.find((b) => b.id === q.baby.id)!;
+  const { records, vaccinations, diary } = babies.find((b) => b.id === q.baby.id)!;
   const monthEnd = `${q.month}-${daysInMonth(q.month)}`;
   return (
     <ReportView
@@ -72,6 +73,8 @@ export function SnapshotReport({ snapshot, query, version }: { snapshot: Snapsho
       monthRecords={records.filter((r) => r.local_date >= `${q.month}-01` && r.local_date <= monthEnd)}
       measured={records.filter((r) => isMeasure(r.type))}
       given={records.filter((r) => r.type === "supplement" && r.local_date > shiftDate(today, -DOSE_DAYS))}
+      diary={diary}
+      noted={records.filter((r) => r.memo)}
       foods={snapshot.foods}
       supplements={snapshot.supplements}
       vaccines={vaccinePlan(q.baby.birth_date, today, vaccinations)}
