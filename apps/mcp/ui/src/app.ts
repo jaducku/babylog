@@ -4,34 +4,8 @@ import { recordDetail, TYPE_NAME } from "./labels";
 import type { Dashboard, RecordRow } from "./types";
 
 /** The connection to the host (Claude): tool calls, theme, and telling Claude what was done here. */
-export const app = new App({ name: "Baby Log", version: "0.5.0" }, {}, { autoResize: false });
-
-/**
- * Asks for a frame that fits the screen, rather than one as tall as the content: the page scrolls inside it
- * and the tabs stay at its bottom. The chat's own bars take about a quarter of a phone's screen.
- * A host with a fixed height, or in fullscreen, has already decided.
- */
-export function fitScreen() {
-  const ctx = app.getHostContext();
-  const size = ctx?.containerDimensions;
-  if ((ctx?.displayMode ?? "inline") !== "inline" || (size && "height" in size)) return;
-  const height = Math.min(Math.max(480, Math.min(720, Math.round(screen.height * 0.75))), size?.maxHeight ?? Infinity);
-  void app.sendSizeChanged({ height }).catch(() => {});
-}
-
-/** How the host shows the view now, and whether it can be switched between the chat and the whole screen. */
-export function display(): { mode: "inline" | "fullscreen" | "pip"; canSwitch: boolean } {
-  const ctx = app.getHostContext();
-  const modes = ctx?.availableDisplayModes ?? [];
-  return { mode: ctx?.displayMode ?? "inline", canSwitch: modes.includes("inline") && modes.includes("fullscreen") };
-}
-
-/** Asks for the whole screen, or to go back into the chat; the host answers with a context change. */
-export async function switchDisplay() {
-  const { mode, canSwitch } = display();
-  if (!canSwitch) return;
-  await app.requestDisplayMode({ mode: mode === "fullscreen" ? "inline" : "fullscreen" }).catch(() => {});
-}
+/** The frame is as tall as the card in it (autoResize): the chat scrolls, the view does not. */
+export const app = new App({ name: "Baby Log", version: "0.6.0" }, {}, { autoResize: true });
 
 export function applyContext(ctx: McpUiHostContext) {
   if (ctx.theme) applyDocumentTheme(ctx.theme);

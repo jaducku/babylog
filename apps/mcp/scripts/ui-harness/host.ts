@@ -28,7 +28,7 @@ const bridge = new AppBridge(
       locale: "ko-KR",
       platform: "mobile",
       displayMode: "inline",
-      availableDisplayModes: ["inline", "fullscreen"],
+      availableDisplayModes: ["inline"],
       containerDimensions: { width: innerWidth, maxHeight: 6000 },
       safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
     },
@@ -36,23 +36,6 @@ const bridge = new AppBridge(
 );
 bridge.onsizechange = async ({ height }) => {
   if (height) iframe.style.height = `${height}px`;
-};
-// The whole screen: the frame covers the window, and the app is told its height is fixed.
-let inlineHeight = "";
-bridge.onrequestdisplaymode = async ({ mode }) => {
-  const full = mode === "fullscreen";
-  if (full) inlineHeight = iframe.style.height;
-  iframe.style.height = full ? "100vh" : inlineHeight;
-  bridge.setHostContext({
-    theme,
-    locale: "ko-KR",
-    platform: "mobile",
-    displayMode: full ? "fullscreen" : "inline",
-    availableDisplayModes: ["inline", "fullscreen"],
-    containerDimensions: full ? { width: innerWidth, height: innerHeight } : { width: innerWidth, maxHeight: 6000 },
-    safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
-  });
-  return { mode: full ? "fullscreen" : "inline" };
 };
 bridge.onupdatemodelcontext = async (p) => {
   w.modelContext = (p.content ?? []).map((c) => ("text" in c ? c.text : "")).join("\n");

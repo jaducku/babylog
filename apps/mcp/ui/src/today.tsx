@@ -1,19 +1,19 @@
-import { AlertCircle, Syringe } from "lucide-react";
+import { AlertCircle, ClipboardList, Syringe } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavRow } from "@babylog/report/nav";
 import { NowPanel } from "@babylog/report/now";
 import { Button } from "@babylog/ui/components/button";
-import { Card } from "@babylog/ui/components/card";
 import { Input } from "@babylog/ui/components/input";
 import { Tabs, TabsList, TabsTrigger } from "@babylog/ui/components/tabs";
 import { cn } from "@babylog/ui/utils";
 import { call } from "./app";
+import { babyAge } from "./labels";
 import { Collapse } from "./motion";
-import { DayRecords } from "./records";
 import { Recorder } from "./recorder";
+import { Unit } from "./sheet";
 import type { PageProps } from "./types";
 
-/** Now, a new record, what to see to, and today's records in the order they happened. */
+/** Now: how long since the last feeding and diaper, today's totals, and the buttons for a new record. */
 export function TodayPage({ data, run, load, open }: PageProps) {
   // Elapsed times move on.
   const [, tick] = useState(0);
@@ -25,40 +25,28 @@ export function TodayPage({ data, run, load, open }: PageProps) {
   const warnings = data.formula.alerts.filter((a) => a.kind !== "out_of_stock");
   const more = (n: number) => (n > 1 ? `외 ${n - 1}건` : undefined);
   const { today } = data;
+  const baby = data.baby!;
   return (
-    <>
+    <Unit id="today" title={baby.name} aside={baby.birth_date && (babyAge(baby.birth_date, today) ?? `${baby.birth_date} 출생 예정`)}>
       <BabyHeader data={data} run={run} load={load} />
-
-      <NowPanel last={{ feeding: data.last?.feeding ?? null, diaper: data.last?.diaper ?? null }} usual={data.usual} today={data.today_summary} />
-
-      <Card className="gap-0 px-4 py-4">
+      <NowPanel className="rounded-none border-0 shadow-none" last={{ feeding: data.last?.feeding ?? null, diaper: data.last?.diaper ?? null }} usual={data.usual} today={data.today_summary} />
+      <div className="border-t px-4 py-4">
         <Recorder data={data} run={run} date={today} />
-      </Card>
-
-      {(warnings.length > 0 || due.length > 0) && (
-        <Card className="notices gap-0 divide-y overflow-hidden py-0">
-          {due.length > 0 && (
-            <NavRow
-              page="vaccines"
-              go={() => open("vaccines")}
-              icon={<Syringe className={cn(due[0]!.status === "overdue" && "text-destructive")} />}
-              title={`${due[0]!.name} ${due[0]!.dose}차 접종 ${due[0]!.status === "overdue" ? "시기가 지났어요" : "시기예요"}`}
-              summary={more(due.length)}
-            />
-          )}
-          {warnings.length > 0 && <NavRow page="formula" go={() => open("formula")} icon={<AlertCircle className="text-destructive" />} title={warnings[0]!.text} summary={more(warnings.length)} />}
-        </Card>
-      )}
-
-      <Card className="day gap-3 overflow-hidden pt-4 pb-1">
-        <div className="flex items-baseline justify-between px-4">
-          <h2 className="font-semibold">오늘 기록</h2>
-          {data.date === today && <span className="text-muted-foreground text-[13px] tabular-nums">{data.records.length}건</span>}
-        </div>
-        {/* Another day was chosen on the records page: today is on its way. */}
-        {data.date === today ? <DayRecords data={data} run={run} /> : <Waiting className="mx-4 mb-3" />}
-      </Card>
-    </>
+      </div>
+      <div className="links divide-y border-t">
+        {due.length > 0 && (
+          <NavRow
+            page="vaccines"
+            go={() => open("vaccines")}
+            icon={<Syringe className={cn(due[0]!.status === "overdue" && "text-destructive")} />}
+            title={`${due[0]!.name} ${due[0]!.dose}차 접종 ${due[0]!.status === "overdue" ? "시기가 지났어요" : "시기예요"}`}
+            summary={more(due.length)}
+          />
+        )}
+        {warnings.length > 0 && <NavRow page="formula" go={() => open("formula")} icon={<AlertCircle className="text-destructive" />} title={warnings[0]!.text} summary={more(warnings.length)} />}
+        <NavRow page="records" go={() => open("records")} icon={<ClipboardList />} title="오늘 기록" summary={data.date === today ? `${data.records.length}건` : undefined} />
+      </div>
+    </Unit>
   );
 }
 
@@ -67,10 +55,10 @@ export function Waiting({ className }: { className?: string }) {
 }
 
 /** Switches between babies, when there is more than one. */
-export function BabyTabs({ data, load }: Pick<PageProps, "data" | "load">) {
+export function BabyTabs({ data, load, className }: Pick<PageProps, "data" | "load"> & { className?: string }) {
   if (data.babies.length < 2) return null;
   return (
-    <Tabs value={data.baby!.id} onValueChange={(id) => load({ baby: id })}>
+    <Tabs value={data.baby!.id} onValueChange={(id) => load({ baby: id })} className={className}>
       <TabsList>
         {data.babies.map((b) => (
           <TabsTrigger key={b.id} value={b.id}>
@@ -82,7 +70,7 @@ export function BabyTabs({ data, load }: Pick<PageProps, "data" | "load">) {
   );
 }
 
-/** Above the today page: the babies to switch between, and the birth date asked for right here when it is missing. */
+/** Above now: the babies to switch between, and the birth date asked for right here when it is missing. */
 export function BabyHeader({ data, run, load }: Pick<PageProps, "data" | "run" | "load">) {
   const { today } = data;
   const baby = data.baby!;
@@ -90,7 +78,7 @@ export function BabyHeader({ data, run, load }: Pick<PageProps, "data" | "run" |
   const [birth, setBirth] = useState("");
   if (data.babies.length < 2 && baby.birth_date) return null;
   return (
-    <div className="baby grid gap-2">
+    <div className="baby grid gap-2 border-b px-4 py-2">
       <BabyTabs data={data} load={load} />
       {!baby.birth_date && (
         <>
