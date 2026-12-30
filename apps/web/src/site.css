@@ -72,9 +72,23 @@
 
 /* ---------------------------------------------------------------- pages (client/report.ts) */
 
-/* The tab bar stands still at the bottom of the screen; the page ends above it. */
+/*
+ * The app's frame: the header at the top and the tab bar at the bottom stand still, and the page moves between them.
+ * Both are fixed to the screen (a sticky header is dragged along when a phone's page bounces at its ends),
+ * and the page itself does not bounce.
+ */
+html:has([data-tabbar]) { overscroll-behavior-y: none; }
+body:has([data-tabbar]) > header {
+  position: fixed;
+  inset: 0 0 auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
 [data-tabbar] { padding-bottom: env(safe-area-inset-bottom); }
-body:has([data-tabbar]) { padding-bottom: calc(4rem + 1px + env(safe-area-inset-bottom)); }
+body:has([data-tabbar]) {
+  padding-top: calc(3.5rem + 1px + env(safe-area-inset-top));
+  padding-bottom: calc(4rem + 1px + env(safe-area-inset-bottom));
+}
+body:has([data-tabbar]) [data-pull] { top: calc(3.5rem + env(safe-area-inset-top)); }
 body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 
 /* Another page: it slides in from the side it lies on, under the header and the tabs. */

@@ -116,11 +116,33 @@ console.log("ok - MCP smoke created a family and records");
 await page.goto(`${BASE}/app`);
 let body = await text(page);
 check(body.includes("하율"), "report shows the baby");
-check((await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.to).join())) === "baby,records,doses,vaccines", "the home has one line for each subject: the baby, feedings and diapers, what was given, vaccinations");
-check((await page.textContent("[data-summary] [data-to=doses]"))!.includes("유산균") && (await page.textContent("[data-summary] [data-to=baby]"))!.includes("4.25kg"), "each line says what matters of it today");
+check((await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.to).join())) === "baby,records,doses,vaccines", "the home has one tile for each subject: the baby, feedings and diapers, what was given, vaccinations");
+check((await page.textContent("[data-summary] [data-to=doses]"))!.includes("비타민D 외 2") && (await page.textContent("[data-summary] [data-to=baby]"))!.includes("4.25kg"), "each line says what matters of it today");
 check((await page.locator("[data-summary] svg[data-glance]").count()) === 4 && (await page.locator("[data-cal-day]").count()) === 0, "with a small figure of its week, and no list of records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-summary] :is([data-grow], [data-pop], [data-draw])")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "the small figures are drawn in once the page script has run");
+{
+  const sizes = await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => `${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
+  check(new Set(sizes).size === 1, `the four tiles are the same size (${sizes.join(", ")})`);
+}
+{
+  // The narrowest phone: a tile's figure is whole, with a count of two digits too.
+  const narrow = await browser.newContext({ viewport: { width: 360, height: 740 }, locale: "ko-KR", storageState: await page.context().storageState() });
+  const n = await narrow.newPage();
+  await n.goto(`${BASE}/app`);
+  const fits = await n.locator("[data-summary] a[data-to] [data-figure]").evaluateAll((els) =>
+    els.map((e) => {
+      if (e.textContent!.startsWith("수유")) e.textContent = "수유 12회";
+      const row = e.parentElement!.getBoundingClientRect();
+      const viz = e.nextElementSibling?.getBoundingClientRect();
+      return e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= row.right && (!viz || (viz.left >= e.getBoundingClientRect().right && viz.right <= row.right + 0.5));
+    }),
+  );
+  check(fits.length === 4 && fits.every(Boolean), "at 360px a tile's figure is not cut, and its small picture stays inside the tile");
+  check(await n.locator("[data-summary] a[data-to] [data-title]").evaluateAll((els) => els.length === 4 && els.every((e) => e.scrollWidth <= e.clientWidth)), "nor is its name");
+  check(await n.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "and the home does not scroll sideways");
+  await narrow.close();
+}
 check(/^(방금|\d+분 전|\d+시간)/.test((await page.textContent("time[data-ago]")) ?? ""), "last feeding shows elapsed time");
 check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
@@ -199,6 +221,23 @@ await page.goto(`${BASE}/app`);
   // pull to refresh, on a phone with the same session
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "ko-KR", storageState: await page.context().storageState() });
   const p = await phone.newPage();
+  await p.goto(`${BASE}/app?view=records`);
+  {
+    const frame = () =>
+      p.evaluate(() => {
+        const header = document.querySelector("body > header")!.getBoundingClientRect();
+        const tabs = document.querySelector("[data-tabbar]")!.getBoundingClientRect();
+        return [Math.round(scrollY), Math.round(header.top), Math.round(innerHeight - tabs.bottom), Math.round(document.querySelector("main")!.getBoundingClientRect().top - header.bottom)];
+      });
+    const top = await frame();
+    await p.evaluate(() => scrollTo(0, 400));
+    const mid = await frame();
+    await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const end = await frame();
+    check(top[3] === 0, "the page starts right under the header");
+    check(mid[0] === 400 && end[0] > 400 && [top, mid, end].every((f) => f[1] === 0 && f[2] === 0), "the header and the tabs stay where they are while the page scrolls");
+    check((await p.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)) === "none", "and the page does not bounce at its ends");
+  }
   await p.goto(`${BASE}/app`);
   await p.waitForSelector("html.pull-on");
   await p.evaluate(() => document.querySelector("[data-report]")!.setAttribute("data-old", ""));
@@ -246,7 +285,7 @@ await page.goto(`${BASE}/app`);
   await p.click("#calendar a[aria-label='이전 달']");
   await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
   await p.goto(`${BASE}/app`);
-  check((await p.innerText("body")).includes("유산균"), "the device draws the report from its records");
+  check((await p.innerText("body")).includes("비타민D"), "the device draws the report from its records");
   check(syncs === 0 && reached.length === 0, "opening, reloading, the tabs and the calendar do not ask the server for records");
   await p.waitForSelector("html.pull-on");
   await pull(460);
@@ -254,14 +293,14 @@ await page.goto(`${BASE}/app`);
   check(syncs === 1, "a pull syncs once");
   await phone.setOffline(true);
   await p.goto(`${BASE}/app`);
-  check((await p.innerText("body")).includes("유산균"), "the report opens without a connection");
+  check((await p.innerText("body")).includes("비타민D"), "the report opens without a connection");
   await turn(p, "[data-tab=baby]", "baby");
   check((await p.innerText("body")).includes("36.9℃"), "and so do its other pages");
   await turn(p, "[data-tab=today]", "today");
   await p.waitForSelector("html.pull-on");
   await pull(460);
   await p.waitForFunction(() => document.querySelector("[data-pull-label]")?.textContent?.startsWith("불러오지 못했어요"));
-  check((await p.innerText("body")).includes("유산균"), "a pull without a connection says so and keeps the records");
+  check((await p.innerText("body")).includes("비타민D"), "a pull without a connection says so and keeps the records");
   await p.goto(`${BASE}/connect`);
   check((await p.innerText("body")).includes("연결할 수 없어요"), "other pages say there is no connection");
   await phone.setOffline(false);
@@ -332,7 +371,7 @@ check(anon === 302, "CSV export needs a session");
   await shot(a.p, "join");
   await a.p.click("button:has-text('참여하기')");
   await a.p.waitForSelector("[data-report]");
-  check((await text(a.p)).includes("유산균"), "the new member sees the family's records");
+  check((await text(a.p)).includes("비타민D"), "the new member sees the family's records");
   await a.p.goto(`${BASE}/app/family`);
   check((await text(a.p)).includes("구성원 2명") && (await fits(a.p)), "both are listed as members");
   const small = await a.p.$$eval("main a, main button", (els) => els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.textContent));
@@ -355,7 +394,7 @@ check(anon === 302, "CSV export needs a session");
   await b.p.click("button:has-text('참여')");
   await b.p.click("button:has-text('참여하기')");
   await b.p.waitForSelector("[data-report]");
-  check((await text(b.p)).includes("유산균"), "an account that already signed up joins by a typed code");
+  check((await text(b.p)).includes("비타민D"), "an account that already signed up joins by a typed code");
 
   const third = await makeInvite();
   await page.click("[data-invite] button:has-text('취소')");
