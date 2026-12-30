@@ -135,6 +135,20 @@ check(true, "the small figures are drawn in once the page script has run");
     return beat.left >= name.right && beat.right <= gear.left && beat.width >= 48;
   });
   check(box, "it sits between the name and the buttons");
+  // Reduced motion turned on while the page is open: the heartbeat stops and is drawn whole, and starts again when turned off.
+  // In the middle of a beat, the heart larger than at rest.
+  await page.waitForFunction(() => document.querySelector("[data-heartbeat] [data-beat]")!.getBoundingClientRect().width > 17.5, null, { polling: "raf" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-heartbeat]")?.dataset.heartbeat === "");
+  const still = await at();
+  await page.waitForTimeout(300);
+  check(
+    (await at()) === still && Math.round(await page.evaluate(() => document.querySelector("[data-heartbeat] [data-beat]")!.getBoundingClientRect().width)) === 16 && (await page.evaluate(() => getComputedStyle(document.querySelector("[data-heartbeat] [data-sweep]")!).display === "none" && getComputedStyle(document.querySelector("[data-heartbeat] [data-trace]")!).opacity === "1")),
+    "with reduced motion turned on meanwhile the heartbeat stops, drawn whole and the heart at its own size",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-heartbeat]")?.dataset.heartbeat === "on");
+  check(true, "and runs again when it is turned off");
 }
 {
   const sizes = await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => `${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
