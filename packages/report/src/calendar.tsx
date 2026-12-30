@@ -1,10 +1,8 @@
-import { ChevronDown, ChevronLeft, ChevronRight, Droplets, Milk, Pill, Tablets, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Droplets, MessageSquareText, Milk, Pill, Tablets, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
-import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@babylog/ui/components/table";
 import { cn } from "@babylog/ui/utils";
-import { COLOR, DIAPER, FEED, SIDE, TEXTURE, dayMeasure, measureText, medicineTimes, recordDetail, supplementTimes, won } from "@babylog/core/format";
+import { COLOR, DIAPER, FEED, SIDE, TEXTURE, dayMeasure, measureText, medicineTimes, supplementTimes, won } from "@babylog/core/format";
 import { emptySummary, HIGH_TEMP_C, isMeasure, isMedicine, MEASURE_TYPES, MEASURES, recordName, shiftDate, TYPE_NAME, type DaySummary, type RecordRow } from "@babylog/core/records";
 import { StackList, type StackItem } from "@babylog/web-kit/lists";
 import { isHigh, MEASURE_ICON, MeasureValue } from "./measures.js";
@@ -317,8 +315,11 @@ function TypeIcon({ r, className }: { r: RecordRow; className?: string }) {
   );
 }
 
-/** A record as a phone row: time · icon · label + figure, then details, memo, author. */
-export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
+/**
+ * A record as a phone row: time · icon · label + figure, then details, memo, author.
+ * `foldMemo`: the row says that there is a memo and shows it when tapped (a list that has room for it only on request).
+ */
+export function recordItem(r: RecordRow, showAuthor: boolean, foldMemo = false): StackItem {
   const p = recordParts(r);
   const author = showAuthor && r.created_by_name;
   const high = highTemp(r);
@@ -334,7 +335,18 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
     aside: high != null ? <MeasureValue type="temperature" value={high} className="text-base" /> : p.figure ? <span className="text-base font-semibold">{p.figure}</span> : undefined,
     lines: [
       p.facts.length ? [<span className="break-keep">{p.facts.join(" · ")}</span>] : [],
-      r.memo ? [<span className="text-foreground/80 break-words whitespace-normal">“{r.memo}”</span>] : [],
+      r.memo
+        ? [
+            foldMemo ? (
+              <span data-memo className="inline-flex items-center gap-1 text-[13px]">
+                <MessageSquareText aria-hidden="true" className="size-3" />
+                메모
+              </span>
+            ) : (
+              <span className="text-foreground/80 break-words whitespace-normal">“{r.memo}”</span>
+            ),
+          ]
+        : [],
       author
         ? [
             <span className="inline-flex items-center gap-1 text-[13px]">
@@ -344,50 +356,12 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
           ]
         : [],
     ],
+    more: foldMemo && r.memo ? <p className="bg-muted/50 text-foreground/80 rounded-lg px-3 py-2 text-[15px] break-words whitespace-pre-wrap">{r.memo}</p> : undefined,
   };
 }
 
-/** The day's records, earliest first: a phone list and a table from `sm`. */
-export function DayRecords({ records, showAuthor }: { records: RecordRow[]; showAuthor: boolean }) {
-  if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-[13px]">이 날의 기록이 없습니다.</p>;
-  return (
-    <>
-      {/* The phone list also serves wide screens, where the day sits in a half-width column beside the calendar. */}
-      <StackList
-        className="md:block"
-        items={records.map((r) => recordItem(r, showAuthor))}
-      />
-      <Table containerClassName="hidden sm:block md:hidden">
-        <TableHeader>
-          <TableRow>
-            <TableHead>시간</TableHead>
-            <TableHead>종류</TableHead>
-            <TableHead>내용</TableHead>
-            <TableHead>메모</TableHead>
-            {showAuthor && <TableHead>기록</TableHead>}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {records.map((r) => {
-            const Icon = isMeasure(r.type) ? MEASURE_ICON[r.type] : r.type === "feeding" ? Milk : isMedicine(r) ? Tablets : r.type === "supplement" ? Pill : Droplets;
-            const high = highTemp(r);
-            return (
-            <TableRow key={r.id}>
-              <TableCell className="font-medium tabular-nums">{r.local_time}</TableCell>
-              <TableCell>
-                <Badge variant="secondary" className="gap-1">
-                  <Icon className={cn(isMeasure(r.type) ? "text-chart-3" : r.type === "feeding" ? "text-brand" : r.type === "diaper" && "text-chart-2")} />
-                  {recordName(r)}
-                </Badge>
-              </TableCell>
-              <TableCell className="tabular-nums">{high != null ? <MeasureValue type="temperature" value={high} /> : recordDetail(r)}</TableCell>
-              <TableCell className="text-muted-foreground min-w-40 whitespace-normal">{r.memo ?? ""}</TableCell>
-              {showAuthor && <TableCell className="text-muted-foreground">{r.created_by_name ?? ""}</TableCell>}
-            </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </>
-  );
+/** The day's records, earliest first, as one list at every width. A memo stays folded under its record until the row is tapped. */
+export function DayRecords({ records, showAuthor, empty = "이 날의 기록이 없습니다." }: { records: RecordRow[]; showAuthor: boolean; empty?: string }) {
+  if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-[13px]">{empty}</p>;
+  return <StackList until="never" items={records.map((r) => recordItem(r, showAuthor, true))} />;
 }

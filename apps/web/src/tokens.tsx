@@ -106,9 +106,9 @@ async function tokenPage(req: Request, res: Response, { made, error }: { made?: 
   send(
     res,
     <Page title="액세스 토큰" session={req.session} area="app" tabs>
-      <AppTabs active="more" />
+      <AppTabs active={null} />
       <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
-        <BackRow label="더보기" go="/app?view=more" />
+        <BackRow label="설정" go="/app?view=more" />
         <div className="grid grid-cols-1 gap-2">
           <h1 className="text-base font-semibold">액세스 토큰</h1>
           <p className="text-muted-foreground text-[15px] leading-relaxed break-keep">

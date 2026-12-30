@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@babylog/ui/utils";
 
@@ -36,6 +36,8 @@ export interface StackItem {
   lines?: ReactNode[][];
   /** Controls under the facts, e.g. action buttons (not with href: a link cannot hold buttons). */
   footer?: ReactNode;
+  /** Kept folded under the row until it is tapped, e.g. a memo (StackList only, not with href). */
+  more?: ReactNode;
   href?: string;
   active?: boolean;
   muted?: boolean;
@@ -66,17 +68,19 @@ export function StackRow({ item: it }: { item: StackItem }) {
         {it.footer && <div className="pt-1">{it.footer}</div>}
       </div>
       {it.href && <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
+      {it.more != null && !it.href && <ChevronDown aria-hidden="true" data-fold className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180" />}
     </>
   );
 }
 
-const UNTIL = { sm: "sm:hidden", md: "md:hidden", lg: "lg:hidden" };
+const UNTIL = { sm: "sm:hidden", md: "md:hidden", lg: "lg:hidden", never: "" };
 
 /**
  * The phone form of a table: one row per item with a title, a figure on the
  * right and wrapped facts below, so nothing scrolls sideways. Shown below `sm`;
  * pair it with the real table in a `hidden sm:block` wrapper. A table that needs more
- * room takes over later: `until="md"` with `hidden md:block`, and so on.
+ * room takes over later: `until="md"` with `hidden md:block`, and so on. A list that is a list
+ * at every width (no table behind it) says `until="never"`.
  */
 export function StackList({ items, empty, until = "sm", className }: { items: StackItem[]; empty?: string; until?: keyof typeof UNTIL; className?: string }) {
   if (items.length === 0) {
@@ -93,6 +97,12 @@ export function StackList({ items, empty, until = "sm", className }: { items: St
               <a href={it.href} aria-current={it.active ? "true" : undefined} className={cn(cls, "hover:bg-muted/50 active:bg-muted transition-colors")}>
                 {body}
               </a>
+            ) : it.more != null ? (
+              // Opens without a script: the report is also drawn where none has run yet.
+              <details data-fold className="group">
+                <summary className={cn(cls, "hover:bg-muted/50 cursor-pointer list-none transition-colors [&::-webkit-details-marker]:hidden")}>{body}</summary>
+                <div className="px-2 pb-3">{it.more}</div>
+              </details>
             ) : (
               <div className={cls}>{body}</div>
             )}

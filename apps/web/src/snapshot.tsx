@@ -1,8 +1,8 @@
 import type { Food, SupplementFood } from "@babylog/core/nutrition";
-import { isMeasure, latest, type Baby, type RecordRow } from "@babylog/core/records";
+import { isMeasure, latest, shiftDate, type Baby, type RecordRow } from "@babylog/core/records";
 import { vaccinePlan, type VaccinationRow } from "@babylog/core/vaccine-plan";
 import { daysInMonth } from "@babylog/report/calendar";
-import { ReportView, reportQuery } from "./report-view.js";
+import { DOSE_DAYS, ReportView, reportQuery } from "./report-view.js";
 
 /**
  * Everything the report shows, fetched at one moment. The server draws the first page from it;
@@ -71,6 +71,7 @@ export function SnapshotReport({ snapshot, query, version }: { snapshot: Snapsho
       records={records.filter((r) => r.local_date >= q.from)}
       monthRecords={records.filter((r) => r.local_date >= `${q.month}-01` && r.local_date <= monthEnd)}
       measured={records.filter((r) => isMeasure(r.type))}
+      given={records.filter((r) => r.type === "supplement" && r.local_date > shiftDate(today, -DOSE_DAYS))}
       foods={snapshot.foods}
       supplements={snapshot.supplements}
       vaccines={vaccinePlan(q.baby.birth_date, today, vaccinations)}

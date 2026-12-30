@@ -116,13 +116,12 @@ console.log("ok - MCP smoke created a family and records");
 await page.goto(`${BASE}/app`);
 let body = await text(page);
 check(body.includes("하율"), "report shows the baby");
-check(body.includes("양 많음"), "report lists today's records with memo");
+check((await page.locator("[data-summary] a[data-to]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.to).join())) === "baby,records,doses,vaccines", "the home has one line for each subject: the baby, feedings and diapers, what was given, vaccinations");
+check((await page.textContent("[data-summary] [data-to=doses]"))!.includes("유산균") && (await page.textContent("[data-summary] [data-to=baby]"))!.includes("4.25kg"), "each line says what matters of it today");
+check((await page.locator("[data-summary] svg[data-glance]").count()) === 4 && (await page.locator("[data-cal-day]").count()) === 0, "with a small figure of its week, and no list of records");
+await page.waitForFunction(() => [...document.querySelectorAll("[data-summary] :is([data-grow], [data-pop], [data-draw])")].every((e) => getComputedStyle(e).opacity === "1"));
+check(true, "the small figures are drawn in once the page script has run");
 check(/^(방금|\d+분 전|\d+시간)/.test((await page.textContent("time[data-ago]")) ?? ""), "last feeding shows elapsed time");
-// today's page: figures and records, earliest first
-check(body.includes("140ml"), "report reflects the edited amount");
-check(((await page.textContent("[data-cal-day]")) ?? "").includes("유산균"), "the day lists supplements");
-const clocks = await page.$$eval("[data-cal-day] tbody tr", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
-check(clocks.length > 3 && clocks.every((t, i) => i === 0 || clocks[i - 1]! <= t), "today's records are in the order they happened");
 check((await page.locator("circle[data-ring]").count()) + (await page.locator("time[data-ago]").count()) > 0, "report shows the time since the last records");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-rise]")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "held-back elements are shown once the page script has run");
@@ -150,11 +149,25 @@ check((await page.textContent("[data-line=temperature]"))!.includes("21:40"), "a
 await page.goBack();
 await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "baby");
 check(true, "browser back returns to the page before");
-await turn(page, "[data-to=vaccines]", "vaccines");
-check((await text(page)).includes("국가예방접종 전체"), "vaccinations have their own page");
-await turn(page, "[data-tab=more]", "more");
-check(await page.locator("a:has-text('액세스 토큰')").count(), "account and family are under more");
+await turn(page, "[data-tab=vaccines]", "vaccines");
+check((await text(page)).includes("국가예방접종 전체") && (await page.getAttribute("[data-tab=vaccines]", "aria-current")) === "page", "vaccinations have their own tab");
+await turn(page, "[data-tab=doses]", "doses");
+check((await page.textContent("[data-doses-today]"))!.includes("유산균") && (await page.locator("[data-doses-week] tr[data-given]").count()) >= 3, "what was given has its own tab: today's, and the days of the week by name");
+check((await page.textContent("[data-doses-before]"))!.includes("해열제") && !/간격|용량을|권장/.test((await page.textContent("[data-page]"))!), "with the days before, and no advice on what to give");
+await turn(page, "header a[data-to=more]", "more");
+check((await page.locator("a:has-text('액세스 토큰')").count()) && (await page.locator("[data-tab][aria-current]").count()) === 0, "account and family are behind the header's button, outside the tabs");
+await turn(page, "[data-back]", "today");
 await turn(page, "[data-tab=records]", "records");
+// the day: feedings and diapers only, earliest first, memos folded
+const clocks = await page.$$eval("[data-cal-day] [data-slot=stack-list] > li", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
+check(clocks.length > 3 && clocks.every((t, i) => i === 0 || clocks[i - 1]! <= t), "the day's records are in the order they happened");
+check((await page.textContent("[data-cal-day]"))!.includes("140ml"), "report reflects the edited amount");
+check(!/유산균|체온|몸무게/.test((await page.textContent("[data-cal-day] [data-slot=stack-list]"))!), "the day of this tab lists feedings and diapers only");
+check((await page.locator("[data-cal-day] [data-memo]").count()) >= 1 && !(await text(page)).includes("양 많음"), "a record with a memo says so and keeps it folded");
+await page.click("[data-cal-day] details:has([data-memo]) summary");
+await page.waitForFunction(() => document.querySelector("[data-cal-day] details[open]") && document.body.innerText.includes("양 많음"));
+check(true, "tapping the record unfolds its memo");
+check((await page.locator("[data-week-card] figure[data-week]").count()) === 2 && (await page.locator("[data-week-card] [data-grow]").count()) >= 2, "the tab charts the feedings and diapers of the last 7 days");
 check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "pages change without a page load");
 check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-label"))?.includes("오늘"), "calendar selects today");
 check(await page.evaluate(() => ((r) => r.bottom === innerHeight && r.left === 0 && r.width === document.documentElement.clientWidth)(document.querySelector("[data-tabbar]")!.getBoundingClientRect())), "the tabs stand at the bottom of a wide screen too");
@@ -168,10 +181,10 @@ await page.click("#calendar a[aria-label='이전 달']");
 await page.waitForFunction((t) => document.querySelector("[data-cal-day] [data-slot=card-title]")?.textContent !== t, todayTitle);
 check(/month=\d{4}-\d{2}/.test(page.url()) && (await page.locator("#calendar a[aria-current=date]").count()) === 1, "calendar goes to the previous month and selects a day");
 check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "calendar swaps in place without a page load");
-check(!(await text(page)).includes("양 많음"), "previous month's day does not show today's records");
+check(!(await page.textContent("[data-cal-day]"))!.includes("140ml"), "previous month's day does not show today's records");
 await page.click("#calendar a:has-text('이번 달')");
 await page.waitForFunction((t) => document.querySelector("[data-cal-day] [data-slot=card-title]")?.textContent === t, todayTitle);
-check((await text(page)).includes("양 많음"), "calendar returns to this month");
+check((await page.textContent("[data-cal-day]"))!.includes("140ml"), "calendar returns to this month");
 await page.goBack();
 await page.waitForFunction((t) => document.querySelector("[data-cal-day] [data-slot=card-title]")?.textContent !== t, todayTitle);
 check(/month=/.test(page.url()), "browser back returns to the previous month");
@@ -214,11 +227,22 @@ await page.goto(`${BASE}/app`);
   const bar = await p.evaluate(() => document.querySelector("[data-tabbar]")!.getBoundingClientRect().bottom === innerHeight);
   check(bar, "on a phone the tabs stand at the bottom of the screen");
   check((await p.locator("section[aria-label='영양']").count()) === 1, "the device works out nutrition too");
+  const otherDay = p.locator("#calendar a[data-cal-link=day]:not([aria-current])").first();
+  if (await otherDay.count()) {
+    const title = await p.textContent("[data-cal-day] [data-slot=card-title]");
+    await otherDay.click();
+    await p.waitForFunction((t) => {
+      const card = document.querySelector("[data-cal-day]")!;
+      const top = card.getBoundingClientRect().top;
+      return card.querySelector("[data-slot=card-title]")?.textContent !== t && top >= 0 && top < innerHeight / 2;
+    }, title);
+    check(true, "choosing a day on a phone brings its records, which are above the calendar, into view");
+  }
   const month = await p.textContent("[data-cal-title]");
   await p.click("#calendar a[aria-label='이전 달']");
   await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
   await p.goto(`${BASE}/app`);
-  check((await p.innerText("body")).includes("양 많음"), "the device draws the report from its records");
+  check((await p.innerText("body")).includes("유산균"), "the device draws the report from its records");
   check(syncs === 0 && reached.length === 0, "opening, reloading, the tabs and the calendar do not ask the server for records");
   await p.waitForSelector("html.pull-on");
   await pull(460);
@@ -226,14 +250,14 @@ await page.goto(`${BASE}/app`);
   check(syncs === 1, "a pull syncs once");
   await phone.setOffline(true);
   await p.goto(`${BASE}/app`);
-  check((await p.innerText("body")).includes("양 많음"), "the report opens without a connection");
+  check((await p.innerText("body")).includes("유산균"), "the report opens without a connection");
   await turn(p, "[data-tab=baby]", "baby");
   check((await p.innerText("body")).includes("36.9℃"), "and so do its other pages");
   await turn(p, "[data-tab=today]", "today");
   await p.waitForSelector("html.pull-on");
   await pull(460);
   await p.waitForFunction(() => document.querySelector("[data-pull-label]")?.textContent?.startsWith("불러오지 못했어요"));
-  check((await p.innerText("body")).includes("양 많음"), "a pull without a connection says so and keeps the records");
+  check((await p.innerText("body")).includes("유산균"), "a pull without a connection says so and keeps the records");
   await p.goto(`${BASE}/connect`);
   check((await p.innerText("body")).includes("연결할 수 없어요"), "other pages say there is no connection");
   await phone.setOffline(false);
@@ -304,7 +328,7 @@ check(anon === 302, "CSV export needs a session");
   await shot(a.p, "join");
   await a.p.click("button:has-text('참여하기')");
   await a.p.waitForSelector("[data-report]");
-  check((await text(a.p)).includes("양 많음"), "the new member sees the family's records");
+  check((await text(a.p)).includes("유산균"), "the new member sees the family's records");
   await a.p.goto(`${BASE}/app/family`);
   check((await text(a.p)).includes("구성원 2명") && (await fits(a.p)), "both are listed as members");
   const small = await a.p.$$eval("main a, main button", (els) => els.filter((e) => (e as HTMLElement).offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.textContent));
@@ -327,7 +351,7 @@ check(anon === 302, "CSV export needs a session");
   await b.p.click("button:has-text('참여')");
   await b.p.click("button:has-text('참여하기')");
   await b.p.waitForSelector("[data-report]");
-  check((await text(b.p)).includes("양 많음"), "an account that already signed up joins by a typed code");
+  check((await text(b.p)).includes("유산균"), "an account that already signed up joins by a typed code");
 
   const third = await makeInvite();
   await page.click("[data-invite] button:has-text('취소')");
@@ -467,13 +491,13 @@ check((await page.locator(`form[action^='/accounts/${kcUser.id}/']`).count()) ==
 }
 
 await page.setViewportSize({ width: 390, height: 844 });
-const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "baby", "weight", "temperature", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
+const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "doses", "baby", "weight", "temperature", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
 for (const path of pages) {
   await page.goto(path);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
   await tappable(page, path);
-  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app` || path === `${BASE}/app?view=records`) {
+  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app?view=doses` || path === `${BASE}/app?view=records`) {
     const shown = await page.evaluate(() => ({
       tables: [...document.querySelectorAll("[data-slot=table-container]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
       lists: [...document.querySelectorAll("[data-slot=stack-list]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
@@ -518,6 +542,7 @@ const screens = [
   ["privacy", `${BASE}/privacy`],
   ["report", `${BASE}/app`],
   ["records", `${BASE}/app?view=records`],
+  ["doses", `${BASE}/app?view=doses`],
   ["baby", `${BASE}/app?view=baby`],
   ["temperature", `${BASE}/app?view=temperature`],
   ["vaccines", `${BASE}/app?view=vaccines`],
