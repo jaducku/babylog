@@ -7,13 +7,14 @@ import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { Input } from "@babylog/ui/components/input";
 import { getFamilyContext, UserError } from "@babylog/core/repo";
+import { shortDate, shortStamp, todayIn } from "@babylog/core/format";
 import { createToken, listTokens, MAX_TOKENS, revokeToken, TOKEN_DAYS, type TokenInfo } from "@babylog/core/tokens";
 import { send } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 import { config } from "./config.js";
 import { signedIn } from "./family.js";
 import { BackRow } from "@babylog/report/nav";
-import { AppTabs } from "./app-tabs.js";
+import { AppBar, AppTabs } from "./app-tabs.js";
 import { Page } from "./page.js";
 
 /**
@@ -65,7 +66,7 @@ function NewToken({ token }: { token: string }) {
   );
 }
 
-function TokenRow({ t }: { t: TokenInfo }) {
+function TokenRow({ t, todayStr }: { t: TokenInfo; todayStr: string }) {
   return (
     <li data-token className="grid grid-cols-1 gap-1 py-3">
       <div className="flex min-w-0 items-center gap-2">
@@ -74,7 +75,7 @@ function TokenRow({ t }: { t: TokenInfo }) {
         {t.expired && <Badge variant="secondary">만료됨</Badge>}
       </div>
       <span className="text-muted-foreground text-[13px] leading-relaxed tabular-nums">
-        {t.expires_on}까지 · {t.last_used ? `마지막 사용 ${t.last_used}` : "아직 안 씀"}
+        {shortDate(t.expires_on, todayStr)}까지 · {t.last_used ? `마지막 사용 ${shortStamp(t.last_used, todayStr)}` : "아직 안 씀"}
       </span>
       <details className="group">
         <summary className="text-muted-foreground flex h-11 w-fit cursor-pointer list-none items-center text-[15px] underline underline-offset-4 [&::-webkit-details-marker]:hidden">
@@ -93,7 +94,9 @@ function TokenRow({ t }: { t: TokenInfo }) {
 
 async function tokenPage(req: Request, res: Response, { made, error }: { made?: string; error?: string } = {}) {
   const ctx = await getFamilyContext(req.user!);
-  const list = await listTokens(req.user!, ctx?.timezone ?? "Asia/Seoul");
+  const timezone = ctx?.timezone ?? "Asia/Seoul";
+  const list = await listTokens(req.user!, timezone);
+  const todayStr = todayIn(timezone);
   const full = list.filter((t) => !t.expired).length >= MAX_TOKENS;
   const notice: ReactNode = made ? (
     <NewToken token={made} />
@@ -106,9 +109,13 @@ async function tokenPage(req: Request, res: Response, { made, error }: { made?: 
   send(
     res,
     <Page title="액세스 토큰" session={req.session} area="app" tabs>
+      <AppBar>
+        <div className="min-w-0 flex-1">
+          <BackRow label="설정" go="/app?view=more" />
+        </div>
+      </AppBar>
       <AppTabs active={null} />
       <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
-        <BackRow label="설정" go="/app?view=more" />
         <div className="grid grid-cols-1 gap-2">
           <h1 className="text-base font-semibold">액세스 토큰</h1>
           <p className="text-muted-foreground text-[15px] leading-relaxed break-keep">
@@ -171,7 +178,7 @@ async function tokenPage(req: Request, res: Response, { made, error }: { made?: 
             <CardContent>
               <ul className="divide-y">
                 {list.map((t) => (
-                  <TokenRow key={t.id} t={t} />
+                  <TokenRow key={t.id} t={t} todayStr={todayStr} />
                 ))}
               </ul>
             </CardContent>

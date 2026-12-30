@@ -1,11 +1,11 @@
-import { Baby as BabyIcon, ChevronRight, Droplets, Heart, History, KeyRound, Milk, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
+import { Baby as BabyIcon, ChevronLeft, ChevronRight, CloudOff, Droplets, Heart, History, KeyRound, LogOut, Milk, Moon, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Sun, Syringe, Tablets, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
 import { diaryDay, diaryDays, type DiaryEntry } from "@babylog/core/diary-day";
-import { babyAge, measureText } from "@babylog/core/format";
+import { babyAge, measureText, shortDate } from "@babylog/core/format";
 import { dayNutrition, type Food, type SupplementFood } from "@babylog/core/nutrition";
 import { isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
@@ -20,7 +20,7 @@ import { Ago, NowPanel } from "@babylog/report/now";
 import { ProfileTable } from "@babylog/report/profile";
 import { VaccineCard, VaccineTodo } from "@babylog/report/vaccines";
 import { LinkTabs } from "@babylog/web-kit/lists";
-import { AppTabs } from "./app-tabs.js";
+import { AppBar, AppTabs } from "./app-tabs.js";
 
 /**
  * The report as a pure view: portal.tsx reads the query and loads the
@@ -115,47 +115,55 @@ export function ReportView(props: ReportProps) {
         <span data-pull-label />
       </div>
       {/* The order the pages slide past in. The months of the diary lie in a row inside its place. */}
-      <div data-report data-view={view} data-order={PAGES.indexOf(view) + (view === "diary" ? monthOrder(q.month) : 0)} data-today={todayStr} data-tz={family.timezone} className="grid grid-cols-1 gap-6">
+      <div
+        data-report
+        data-view={view}
+        data-order={PAGES.indexOf(view) + (view === "diary" ? monthOrder(q.month) : 0)}
+        data-today={todayStr}
+        data-tz={family.timezone}
+        data-synced={syncedAt}
+        className="grid grid-cols-1 gap-6"
+      >
+        {/* The top bar is the page's: the baby and the settings on a tab, the way back on a page opened from one. */}
+        <AppBar>
+          {isTab(view) ? (
+            <>
+              <div className="grid min-w-0 grid-cols-1">
+                <h1 className="flex min-w-0 items-baseline gap-2 text-base leading-tight font-semibold">
+                  <span className="truncate">{baby.name}</span>
+                  {age && <span className="shrink-0 text-[13px] font-medium whitespace-nowrap tabular-nums">{age}</span>}
+                </h1>
+                <SyncLine at={syncedAt} />
+              </div>
+              {view === "today" && <Heartbeat sex={baby.sex} />}
+              {/* A mouse cannot pull. */}
+              <Button asChild variant="outline" size="icon-lg" className="ml-auto size-11 shrink-0 pointer-coarse:hidden">
+                <a href={link({ view: at, baby: babyQ, sync: "1" })} data-refresh aria-label="새 기록 불러오기" title="새 기록 불러오기">
+                  <RefreshCw />
+                </a>
+              </Button>
+              {/* Not a tab: the family and the account are no subject of the baby. It keeps the baby chosen, for the way back. */}
+              <Button asChild variant="outline" size="icon-lg" className="size-11 shrink-0 pointer-coarse:ml-auto">
+                <a href={to("more")} data-nav data-to="more" aria-label="설정: 가족과 계정" title="설정">
+                  <Settings />
+                </a>
+              </Button>
+            </>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <BackRow label={tabLabel(tab ?? "today")} go={to(tab ?? "today")}>
+                {tab ? baby.name : "설정"}
+              </BackRow>
+            </div>
+          )}
+        </AppBar>
         <AppTabs active={tab} to={to} />
         <script src={`/static/client/motion-on.js?v=${version}`} />
         <script src={`/static/client/report.js?v=${version}`} defer />
 
         <div data-page className="grid grid-cols-1 gap-6">
-          {isTab(view) ? (
-            <>
-              {family.babies.length > 1 && (
-                <LinkTabs items={family.babies.map((b) => ({ href: link({ view: at, baby: b.id }), label: b.name, active: b.id === baby.id }))} />
-              )}
-              <header className="flex items-start justify-between gap-3">
-                <div className="grid min-w-0 gap-1">
-                  <h1 className="flex flex-wrap items-baseline gap-x-2 text-base font-semibold">
-                    {baby.name}
-                    {age && <span className="text-[13px] font-medium whitespace-nowrap tabular-nums">{age}</span>}
-                  </h1>
-                  <p className="text-muted-foreground text-[13px]">
-                    <Ago at={syncedAt} /> 동기화
-                    <span className="hidden pointer-coarse:inline"> · 당겨서 새로고침</span>
-                  </p>
-                </div>
-                {view === "today" && <Heartbeat sex={baby.sex} />}
-                {/* A mouse cannot pull. */}
-                <Button asChild variant="outline" size="icon-lg" className="ml-auto size-11 shrink-0 pointer-coarse:hidden">
-                  <a href={link({ view: at, baby: babyQ, sync: "1" })} data-refresh aria-label="새 기록 불러오기" title="새 기록 불러오기">
-                    <RefreshCw />
-                  </a>
-                </Button>
-                {/* Not a tab: the family and the account are no subject of the baby. It keeps the baby chosen, for the way back. */}
-                <Button asChild variant="outline" size="icon-lg" className="size-11 shrink-0">
-                  <a href={to("more")} data-nav data-to="more" aria-label="설정: 가족과 계정" title="설정">
-                    <Settings />
-                  </a>
-                </Button>
-              </header>
-            </>
-          ) : (
-            <BackRow label={tabLabel(tab ?? "today")} go={to(tab ?? "today")}>
-              {tab ? baby.name : "설정"}
-            </BackRow>
+          {isTab(view) && family.babies.length > 1 && (
+            <LinkTabs items={family.babies.map((b) => ({ href: link({ view: at, baby: b.id }), label: b.name, active: b.id === baby.id }))} />
           )}
           {view === "today" ? (
             <Home {...props} to={to} />
@@ -182,6 +190,31 @@ export function ReportView(props: ReportProps) {
   );
 }
 
+/**
+ * Under the baby's name: when the records on the device were read from the server. The page script (client/report.ts)
+ * reads them again when the app comes into view, and says so here while it does; when it cannot, the line stands out
+ * and says that these are the records of then. Without the script it is the plain line.
+ */
+function SyncLine({ at }: { at: string }) {
+  return (
+    <p data-sync className="text-muted-foreground truncate text-[13px] leading-tight">
+      <span data-sync-if="off">
+        <CloudOff aria-hidden="true" className="mr-1 inline size-3 align-baseline" />
+        연결 안 됨 ·{" "}
+      </span>
+      <span data-sync-if="out">로그인이 끝났어요 · </span>
+      <span data-sync-if="busy">새 기록 확인 중…</span>
+      <span data-sync-at>
+        <Ago at={at} /> 동기화
+      </span>
+      <span data-sync-hint className="hidden pointer-coarse:inline">
+        {" "}
+        · 당겨서 새로고침
+      </span>
+    </p>
+  );
+}
+
 /** A day's nutrition by its records, and the baby's last weighing. */
 function nutritionOf(date: string, records: RecordRow[], { foods, supplements, measured, q }: ReportProps) {
   return dayNutrition(date, { records, foods, supplements, weights: measured, birthDate: q.baby.birth_date });
@@ -191,7 +224,17 @@ function nutritionOf(date: string, records: RecordRow[], { foods, supplements, m
 const isFed = (r: RecordRow) => r.type === "feeding" || r.type === "diaper";
 
 /** A day of feedings and diapers: its figures, and its records in order of time. */
-function DayCard({ from, date, sum, title, busy, className, babyQ, ...props }: ReportProps & { /** Records that hold the day. */ from: RecordRow[]; date: string; sum: DaySummary; title: string; busy?: ReactNode; className?: string; babyQ: string | undefined }) {
+function DayCard({
+  from,
+  date,
+  sum,
+  title,
+  busy,
+  className,
+  babyQ,
+  toDay,
+  ...props
+}: ReportProps & { /** Records that hold the day. */ from: RecordRow[]; date: string; sum: DaySummary; title: string; busy?: ReactNode; className?: string; babyQ: string | undefined; /** The address of another day. */ toDay: (date: string) => string }) {
   const { q, todayStr, nowMin, members, records: week } = props;
   // What was written about the day, and the memos of all its records: read in the diary, not in this list.
   const written = diaryDay(date, props.diary, props.noted).length;
@@ -206,9 +249,30 @@ function DayCard({ from, date, sum, title, busy, className, babyQ, ...props }: R
   return (
     <Card data-cal-day id="day" className={cn("relative scroll-mt-20 gap-4 overflow-hidden", written > 0 ? "pb-0" : "pb-2", className)}>
       {busy}
-      <CardHeader className="grid-cols-[1fr_auto] items-baseline">
-        <CardTitle>{title}</CardTitle>
-        <CardDescription className="tabular-nums">{own.length}건</CardDescription>
+      {/* The day before and the day after are one tap away: on a phone the calendar lies under the day's records. */}
+      <CardHeader className="grid-cols-[1fr_auto] items-center">
+        <CardTitle>
+          {title}
+          <span className="text-muted-foreground text-[13px] font-normal tabular-nums"> · {own.length}건</span>
+        </CardTitle>
+        <div data-day-step className="flex items-center gap-1">
+          <Button asChild variant="ghost" size="icon-lg">
+            <a href={toDay(shiftDate(date, -1))} data-cal-link="day" data-cal-date={shiftDate(date, -1)} aria-label="전날" title="전날">
+              <ChevronLeft className="size-5" />
+            </a>
+          </Button>
+          {isToday ? (
+            <Button variant="ghost" size="icon-lg" disabled aria-label="다음 날">
+              <ChevronRight className="size-5" />
+            </Button>
+          ) : (
+            <Button asChild variant="ghost" size="icon-lg">
+              <a href={toDay(shiftDate(date, 1))} data-cal-link="day" data-cal-date={shiftDate(date, 1)} aria-label="다음 날" title="다음 날">
+                <ChevronRight className="size-5" />
+              </a>
+            </Button>
+          )}
+        </div>
       </CardHeader>
       <div data-cal-body className="grid grid-cols-1 gap-3">
         {own.length > 0 ? (
@@ -278,8 +342,6 @@ function Tile({ page, to, icon, tone, title, figure, viz, children }: { page: Pa
   );
 }
 
-const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
-
 /** The summary: now, and a tile for each subject. The records themselves are on the tabs. */
 function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const { q, records, measured, given, todayStr, vaccines, to } = props;
@@ -289,7 +351,7 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const usual = { feeding: usualGap(records, "feeding"), diaper: usualGap(records, "diaper") };
   const latest = measurements(measured);
   const [weight, temp] = [latest.weight.at(-1), latest.temperature.at(-1)];
-  const day = (d: string) => (d === todayStr ? "오늘" : d === shiftDate(todayStr, -1) ? "어제" : short(d));
+  const day = (d: string) => (d === todayStr ? "오늘" : d === shiftDate(todayStr, -1) ? "어제" : shortDate(d, todayStr));
   const today = given.filter((r) => r.local_date === todayStr);
   const names = [...new Set(today.map((r) => r.supplement_name ?? "영양제"))];
   const { counts } = vaccines;
@@ -437,6 +499,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
         babyQ={babyQ}
         from={monthRecords}
         date={selected}
+        toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
         sum={byDate.get(selected) ?? emptyDay(selected)}
         title={dayLabel(selected, todayStr)}
         className="order-1 md:order-2"
@@ -577,11 +640,20 @@ function Given({ q, given, todayStr, members }: ReportProps) {
   );
 }
 
-/** The baby: basic facts, and the latest of each measurement, each with a page of its own. */
+/**
+ * The baby: the latest of each measurement, each with a page of its own, then the basic facts.
+ * What is measured comes first: it is what changes, and what the tab is opened for.
+ */
 function BabyFacts({ q, todayStr, measured, to }: ReportProps & { to: (page: PageId) => string }) {
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
-      <Card className="gap-2 pb-2">
+      <Card data-baby-measures className="gap-2 overflow-hidden pb-0">
+        <CardHeader>
+          <CardTitle>측정</CardTitle>
+        </CardHeader>
+        <MeasureTable measures={measurements(measured)} todayStr={todayStr} to={to} />
+      </Card>
+      <Card data-baby-facts className="gap-2 pb-2">
         <CardHeader>
           <CardTitle>기본정보</CardTitle>
           <CardDescription>고칠 때는 Claude에서 “출생 몸무게 3.2kg으로 넣어줘”처럼 말하세요.</CardDescription>
@@ -589,12 +661,6 @@ function BabyFacts({ q, todayStr, measured, to }: ReportProps & { to: (page: Pag
         <CardContent>
           <ProfileTable baby={q.baby} todayStr={todayStr} />
         </CardContent>
-      </Card>
-      <Card className="gap-2 overflow-hidden pb-0">
-        <CardHeader>
-          <CardTitle>측정</CardTitle>
-        </CardHeader>
-        <MeasureTable measures={measurements(measured)} todayStr={todayStr} to={to} />
       </Card>
     </div>
   );
@@ -668,7 +734,7 @@ function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { t
   );
 }
 
-/** Behind the settings button: the family, the account, the app on the home screen, and the site's own pages. */
+/** Behind the settings button: the family, the account (and the way out of it), the app on the home screen, light or dark, and the site's own pages. */
 function More({ family, members, email }: ReportProps) {
   return (
     <>
@@ -711,6 +777,13 @@ function More({ family, members, email }: ReportProps) {
               <Button asChild variant="outline" className="h-11">
                 <a href="/app/tokens">액세스 토큰</a>
               </Button>
+              {/* The app's top bar has no room for it: it is asked for once in a long while. */}
+              <form method="post" action="/logout" className="col-span-2">
+                <Button type="submit" variant="outline" className="h-11 w-full">
+                  <LogOut />
+                  로그아웃
+                </Button>
+              </form>
             </CardContent>
           </Card>
         </div>
@@ -727,6 +800,15 @@ function More({ family, members, email }: ReportProps) {
           </CardHeader>
         </Card>
         <Card className="gap-0 divide-y overflow-hidden py-0">
+          {/* Light or dark: both lines are drawn, and the one that leads away from what is on the screen shows. */}
+          <a href="/theme?mode=dark" data-theme-to="dark" className="hover:bg-muted/40 flex min-h-12 items-center gap-2 px-4 text-[15px] dark:hidden">
+            <Moon aria-hidden="true" className="size-4" />
+            다크 모드로 보기
+          </a>
+          <a href="/theme?mode=light" data-theme-to="light" className="hover:bg-muted/40 hidden min-h-12 items-center gap-2 px-4 text-[15px] dark:flex">
+            <Sun aria-hidden="true" className="size-4" />
+            라이트 모드로 보기
+          </a>
           {[
             { href: "/connect", text: "Claude 연결 방법" },
             { href: "/privacy", text: "개인정보 처리방침" },

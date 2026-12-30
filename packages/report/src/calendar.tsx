@@ -269,7 +269,7 @@ export function recordParts(r: RecordRow): { label: string; figure?: string; fac
       if (figure) facts.push(`${r.duration_min}분`);
       else figure = `${r.duration_min}분`;
     }
-    if (r.formula_cost_won != null) facts.push(won(r.formula_cost_won));
+    // What a feeding cost is told once, in the day's total: not on every line.
     return { label: FEED[r.feed_kind ?? ""] ?? "수유", figure, facts };
   }
   if (isMeasure(r.type)) {
@@ -315,7 +315,7 @@ export function TypeIcon({ r, className }: { r: RecordRow; className?: string })
   );
 }
 
-/** A record as a phone row: time · icon · label + figure, then details and author. Its memo is read in the diary (diary.tsx). */
+/** A record as a phone row: time · icon · label + figure, then one line of details and author. Its memo is read in the diary (diary.tsx). */
 export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
   const p = recordParts(r);
   const author = showAuthor && r.created_by_name;
@@ -330,16 +330,19 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
     ),
     title: <span className="text-foreground">{p.label}</span>,
     aside: high != null ? <MeasureValue type="temperature" value={high} className="text-base" /> : p.figure ? <span className="text-base font-semibold">{p.figure}</span> : undefined,
+    // One line under the title: what the record held, then who wrote it down.
     lines: [
-      p.facts.length ? [<span className="break-keep">{p.facts.join(" · ")}</span>] : [],
-      author
-        ? [
-            <span className="inline-flex items-center gap-1 text-[13px]">
-              <UserRound aria-hidden="true" className="size-3" />
-              {r.created_by_name}
-            </span>,
-          ]
-        : [],
+      [
+        ...(p.facts.length ? [<span className="break-keep">{p.facts.join(" · ")}</span>] : []),
+        ...(author
+          ? [
+              <span className="inline-flex items-center gap-1 text-[13px]">
+                <UserRound aria-hidden="true" className="size-3" />
+                {r.created_by_name}
+              </span>,
+            ]
+          : []),
+      ],
     ],
   };
 }

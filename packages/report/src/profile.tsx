@@ -1,18 +1,12 @@
 import type { ReactNode } from "react";
-import { babyAge, measureText, SEX } from "@babylog/core/format";
+import { babyAge, longDate, measureText, SEX } from "@babylog/core/format";
 import type { Baby } from "@babylog/core/records";
-
-/** "2026-11-02" → "2026년 11월 2일" */
-function dateText(date: string): string {
-  const [y, m, d] = date.split("-").map(Number);
-  return `${y}년 ${m}월 ${d}일`;
-}
 
 /** The baby's basic facts, one a line. What is measured over time is in MeasureTable. */
 export function ProfileTable({ baby, todayStr }: { baby: Baby; todayStr: string }) {
   const rows: [string, ReactNode][] = [
     ["이름", baby.name],
-    ["생일", baby.birth_date && dateText(baby.birth_date)],
+    ["생일", baby.birth_date && longDate(baby.birth_date)],
     ["나이", baby.birth_date && (babyAge(baby.birth_date, todayStr) ?? "출생 예정")],
     ["성별", baby.sex && SEX[baby.sex]],
     ["출생 몸무게", baby.birth_weight_g != null && measureText("weight", baby.birth_weight_g)],

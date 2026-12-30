@@ -132,7 +132,7 @@ check(true, "the small figures are drawn in once the page script has run");
   await page.waitForFunction((was) => Number(document.querySelector("[data-heartbeat] [data-sweep]")!.getAttribute("stroke-dashoffset")) !== was, first);
   check(true, "a light runs along its line");
   const box = await page.evaluate(() => {
-    const [name, beat, gear] = ["[data-page] > header h1", "[data-heartbeat] svg", "[data-page] > header [data-to=more]"].map((sel) => document.querySelector(sel)!.getBoundingClientRect());
+    const [name, beat, gear] = ["[data-appbar] h1 > span", "[data-heartbeat] svg", "[data-appbar] [data-to=more]"].map((sel) => document.querySelector(sel)!.getBoundingClientRect());
     return beat.left >= name.right && beat.right <= gear.left && beat.width >= 48;
   });
   check(box, "it sits between the name and the buttons");
@@ -218,7 +218,7 @@ check(true, "the small figures are drawn in once the page script has run");
   check(await n.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "and the home does not scroll sideways");
   check(
     await n.evaluate(() => {
-      const [heart, gear, name] = ["[data-heartbeat] [data-beat]", "[data-page] > header [data-to=more]", "[data-page] > header h1"].map((sel) => document.querySelector(sel)!.getBoundingClientRect());
+      const [heart, gear, name] = ["[data-heartbeat] [data-beat]", "[data-appbar] [data-to=more]", "[data-appbar] h1 > span"].map((sel) => document.querySelector(sel)!.getBoundingClientRect());
       return heart.width === 16 && heart.left >= name.left && heart.right <= gear.left;
     }),
     "the heart of the heartbeat is there at 360px too, before the buttons",
@@ -337,7 +337,7 @@ await page.goto(`${BASE}/app`);
   {
     const frame = () =>
       p.evaluate(() => {
-        const header = document.querySelector("body > header")!.getBoundingClientRect();
+        const header = document.querySelector("[data-appbar]")!.getBoundingClientRect();
         const tabs = document.querySelector("[data-tabbar]")!.getBoundingClientRect();
         return [Math.round(scrollY), Math.round(header.top), Math.round(innerHeight - tabs.bottom), Math.round(document.querySelector("main")!.getBoundingClientRect().top - header.bottom)];
       });
@@ -398,14 +398,34 @@ await page.goto(`${BASE}/app`);
   await p.waitForFunction((t) => document.querySelector("[data-cal-title]")?.textContent !== t, month);
   await p.goto(`${BASE}/app`);
   check(/투약 \d+건/.test(await p.innerText("body")), "the device draws the report from its records");
-  check(syncs === 0 && reached.length === 0, "opening, reloading, the tabs and the calendar do not ask the server for records");
+  check(syncs === 0 && reached.length === 0, "opening and reloading with records just read, the tabs and the calendar do not ask the server for records");
   await p.waitForSelector("html.pull-on");
   await pull(460);
   await p.waitForFunction(() => document.querySelector("[data-pull-label]")?.textContent === "새로고침했어요");
   check(syncs === 1, "a pull syncs once");
+  // coming into view (opened, come back to): the records are read again once when they are more than a minute old
+  const seen = (aged: boolean) =>
+    p.evaluate((aged) => {
+      const report = document.querySelector<HTMLElement>("[data-report]")!;
+      report.setAttribute("data-old", "");
+      if (aged) report.dataset.synced = new Date(Date.now() - 120_000).toISOString();
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, aged);
+  await seen(false);
+  await p.waitForTimeout(500);
+  check(syncs === 1 && (await p.locator("[data-report][data-old]").count()) === 1, "coming back to records just read asks nothing");
+  await seen(true);
+  await p.waitForSelector("[data-report]:not([data-old])");
+  await p.waitForTimeout(500);
+  check(syncs === 2 && (await p.locator("[data-sync][data-state]").count()) === 0, "coming back to records more than a minute old reads them again, once, in place");
   await phone.setOffline(true);
   await p.goto(`${BASE}/app`);
   check(/투약 \d+건/.test(await p.innerText("body")), "the report opens without a connection");
+  await seen(true);
+  await p.waitForSelector("[data-sync][data-state=off]");
+  if (process.env.SHOTS) await p.waitForTimeout(1600); // the home plays in
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/web-m-light-report-offline.png` });
+  check((await p.innerText("[data-sync]")).startsWith("연결 안 됨") && (await p.locator("[data-report][data-old]").count()) === 1, "with records that are not fresh it says there is no connection, and keeps them");
   await turn(p, "[data-tab=baby]", "baby");
   check((await p.innerText("body")).includes("36.9℃"), "and so do its other pages");
   await turn(p, "[data-tab=diary]", "diary");
@@ -421,6 +441,12 @@ await page.goto(`${BASE}/app`);
   await p.goto(`${BASE}/app`);
   await phone.clearCookies({ name: "bl_session" });
   await p.waitForSelector("html.pull-on");
+  await seen(true);
+  await p.waitForSelector("[data-sync][data-state=out]");
+  if (process.env.SHOTS) await p.waitForTimeout(1600); // the home plays in
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/web-m-light-report-signed-out.png` });
+  check(new URL(p.url()).pathname === "/app" && /투약 \d+건/.test(await p.innerText("body")), "coming back after the session ended keeps the records on the screen and says the login ended");
+  check(await p.evaluate(() => { const line = document.querySelector("[data-sync]")!; return line.scrollWidth <= line.clientWidth; }), "and that line is not cut at 390px");
   await pull(460);
   // Keycloak still knows the person, so this passes through its login without a form.
   await p.waitForURL((u) => u.searchParams.has("sync"));
@@ -429,9 +455,11 @@ await page.goto(`${BASE}/app`);
   check((await phone.cookies(BASE)).some((c) => c.name === "bl_session"), "a pull after the session ended logs in again and comes back to the report");
   const manifest = await (await p.request.get(`${BASE}/manifest.webmanifest`)).json();
   check(manifest.start_url === "/app" && manifest.display === "standalone", "the app is installable");
+  check((await p.locator("[data-appbar] button:has-text('로그아웃'), [data-appbar] a[href^='/theme']").count()) === 0, "the app's top bar holds the baby and the settings, not the logout or the theme");
+  await turn(p, "[data-appbar] a[data-to=more]", "more");
   await p.click("button:has-text('로그아웃')");
   await p.waitForURL(`${BASE}/`);
-  check(!(await p.evaluate(() => caches.match("/app/snapshot.json"))), "logout deletes the records on the device");
+  check(!(await p.evaluate(() => caches.match("/app/snapshot.json"))), "logout, in the settings, deletes the records on the device");
   await p.goto(`${BASE}/app`);
   check(p.url().startsWith(KC), "after logout the report asks for a login");
   await phone.close();
@@ -581,6 +609,7 @@ check((await kc(`/users/${kcUser.id}/role-mappings/realm`, { method: "POST", bod
   await phone.close();
 }
 
+await page.goto(`${BASE}/app?view=more`);
 await page.click("button:has-text('로그아웃')");
 await page.waitForURL(`${BASE}/`);
 check((await text(page)).includes("로그인"), "logged out");
@@ -680,10 +709,10 @@ await page.click("a[aria-label='다크 모드']");
 await page.waitForURL(`${BASE}/connect`);
 check((await page.getAttribute("html", "data-theme")) === "dark", "dark mode toggle switches the page to dark and returns to it");
 check(await page.locator("a[aria-label='라이트 모드']").isVisible(), "dark page offers the light mode toggle");
-await page.goto(`${BASE}/app`);
+await page.goto(`${BASE}/app?view=more`);
 check((await page.getAttribute("html", "data-theme")) === "dark", "chosen theme applies across the site");
-await page.click("a[aria-label='라이트 모드']");
-check((await page.getAttribute("html", "data-theme")) === "light", "light mode toggle switches back");
+await page.click("a[data-theme-to=light]");
+check((await page.getAttribute("html", "data-theme")) === "light" && (await page.locator("a[data-theme-to=dark]").isVisible()), "in the app the settings switch it back, in place");
 await page.context().clearCookies({ name: "theme" });
 await page.setViewportSize({ width: 1280, height: 720 });
 

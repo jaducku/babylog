@@ -2,10 +2,12 @@
  * Service worker of the user web app (bundled to dist/sw.js, served as /sw.js).
  *
  * It keeps one snapshot of the family's records on the device and draws every report page
- * (/app, any month or day) from it with the same components as the server. The server is asked
- * for records only when an address carries the sync flag (pull to refresh, or right after a
- * login), or when the device has no snapshot yet. Opening the app, moving through the calendar
- * and coming back to it use no network for records.
+ * (/app, any month or day) from it with the same components as the server: at once, and with
+ * no connection. The server is asked for records only when an address carries the sync flag, or
+ * when the device has no snapshot yet. The page (client/report.ts) asks with that flag when the
+ * app comes into view and the snapshot is more than a minute old, on a pull to refresh, and
+ * right after a login. Moving through the tabs and the calendar uses no network for records,
+ * and nothing asks on a timer.
  *
  * The snapshot is deleted on logout.
  */

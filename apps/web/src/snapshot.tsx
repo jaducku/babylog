@@ -8,7 +8,8 @@ import { DOSE_DAYS, ReportView, reportQuery } from "./report-view.js";
 /**
  * Everything the report shows, fetched at one moment. The server draws the first page from it;
  * after that the service worker (sw/sw.tsx) keeps it on the device and draws every page from it,
- * until the person pulls to refresh. No server code here: it runs in both places.
+ * until it is read again: when the app comes into view with a snapshot more than a minute old, or
+ * on a pull to refresh. No server code here: it runs in both places.
  */
 export interface Snapshot {
   schema: number;
