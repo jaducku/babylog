@@ -146,6 +146,7 @@ export function gapText(min: number): string {
 /**
  * A ring that fills as time passes since the last record, up to the usual gap.
  * Past the usual gap it stays full: it describes the rhythm, it does not raise an alarm.
+ * On the web's home the icon inside blinks slowly from ten minutes before the usual gap is up.
  */
 export function ElapsedRing({ at, usual, tone, size = "lg", children }: { at: string | Date | null; usual: number | null; tone: "feeding" | "diaper"; size?: "lg" | "sm"; children: ReactNode }) {
   const iso = at ? new Date(at).toISOString() : undefined;
@@ -173,7 +174,10 @@ export function ElapsedRing({ at, usual, tone, size = "lg", children }: { at: st
           />
         )}
       </svg>
-      <span className={cn("relative", size === "lg" ? "[&_svg]:size-6" : "[&_svg]:size-5", tone === "feeding" ? "text-chart-1" : "text-chart-2")}>{children}</span>
+      {/* The report script blinks the icon when the usual gap is nearly up (client/report.ts). */}
+      <span data-ring-icon data-at={usual ? iso : undefined} data-usual={iso && usual ? usual : undefined} className={cn("relative", size === "lg" ? "[&_svg]:size-6" : "[&_svg]:size-5", tone === "feeding" ? "text-chart-1" : "text-chart-2")}>
+        {children}
+      </span>
     </span>
   );
 }

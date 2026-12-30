@@ -292,7 +292,6 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const day = (d: string) => (d === todayStr ? "오늘" : d === shiftDate(todayStr, -1) ? "어제" : short(d));
   const today = given.filter((r) => r.local_date === todayStr);
   const names = [...new Set(today.map((r) => r.supplement_name ?? "영양제"))];
-  const drunk = sum.formula_ml + sum.pumped_ml;
   const { counts } = vaccines;
   const next = vaccines.items.find((i) => i.status === "soon" || (i.status === "later" && i.from));
   // The diary: what there is to read of today, and the last thing written or noted on any day.
@@ -301,7 +300,7 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const none = <span className="text-muted-foreground font-normal">없음</span>;
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
-      <NowPanel even last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} />
+      <NowPanel brief last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
       {/* Two by two. The lines between the four are the grid's own ground showing through. */}
       <Card data-summary className="gap-0 overflow-hidden p-0">
         <div className="bg-border grid h-full grid-cols-2 gap-px">
@@ -335,7 +334,7 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
             figure={`수유 ${sum.feedings}회`}
             viz={<MiniBars tone="feeding" values={week.map((d) => byDate.get(d)?.feedings ?? 0)} />}
           >
-            기저귀 {sum.diapers}회{drunk > 0 && ` · ${drunk}ml`}
+            기저귀 {sum.diapers}회
           </Tile>
           <Tile
             page="doses"
