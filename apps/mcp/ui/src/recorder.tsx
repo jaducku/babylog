@@ -19,7 +19,7 @@ const KINDS = [
 /** The baby's last record of a type, which a new one starts from. */
 export const lastOf = (data: Ready, mode: RecordType): RecordRow | null => (mode === "supplement" ? null : (data.last?.[mode] ?? null));
 
-/** Writes a new record on `date`, says above the tabs that it did, and offers to take it back. */
+/** Writes a new record on `date`, says under the card that it did, and offers to take it back. */
 export function useLog(data: Ready, run: Run, date: string) {
   const { notify } = useUi();
   return async function log(mode: RecordType, args: Record<string, unknown>): Promise<boolean> {
@@ -48,8 +48,11 @@ export function useLog(data: Ready, run: Run, date: string) {
 /** What the sheet of a new record is called. */
 const sheetTitle = (draft: Draft) => (draft.supplement ? draft.supplement.name : isMeasure(draft.mode) ? "측정 기록" : `${TYPE_NAME[draft.mode]} 기록`);
 
-/** Buttons for a new record on `date`; the form comes up in a sheet. A supplement's usual dose takes one tap. */
-export function Recorder({ data, run, date }: { data: Ready; run: Run; date: string }) {
+/**
+ * Buttons for a new record on `date`; the form takes the card's place. A supplement's usual dose takes one tap.
+ * `quiet`: the buttons are not what the screen is for, and stay outlined.
+ */
+export function Recorder({ data, run, date, quiet = false }: { data: Ready; run: Run; date: string; quiet?: boolean }) {
   // The sheet keeps what it was about while it goes away.
   const [draft, setDraft] = useState<Draft>({ mode: "feeding" });
   const [open, setOpen] = useState(false);
@@ -80,7 +83,7 @@ export function Recorder({ data, run, date }: { data: Ready; run: Run; date: str
           <TapButton
             key={mode}
             size="xl"
-            variant={isToday && !isMeasure(mode) ? "default" : "outline"}
+            variant={!quiet && isToday && !isMeasure(mode) ? "default" : "outline"}
             className="px-2 has-[>svg]:px-2"
             aria-haspopup="dialog"
             aria-label={`${label} 기록`}

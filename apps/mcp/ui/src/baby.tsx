@@ -6,7 +6,6 @@ import { ProfileTable } from "@babylog/report/profile";
 import { isMeasure, MEASURES, type MeasureType } from "@babylog/core/records";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
-import { Card } from "@babylog/ui/components/card";
 import { Input } from "@babylog/ui/components/input";
 import { call } from "./app";
 import { Field, fieldText, Segmented, TapButton } from "./controls";
@@ -14,19 +13,19 @@ import { TYPE_NAME } from "./labels";
 import { Collapse } from "./motion";
 import { RecordForm } from "./record-form";
 import { lastOf, useLog } from "./recorder";
-import { Sheet } from "./sheet";
+import { Sheet, Unit } from "./sheet";
 import { BabyTabs } from "./today";
 import type { Baby, PageProps, Ready, Run } from "./types";
 
-/** The baby: the basic facts, the latest of each measurement, and the vaccinations. */
+/** The baby: the basic facts and the latest of each measurement, each of which opens its own screen. */
 export function BabyPage({ data, run, load, open }: PageProps) {
   const baby = data.baby!;
   const counts = data.vaccine_counts;
   const [editing, setEditing] = useState(false);
   return (
-    <>
-      <BabyTabs data={data} load={load} />
-      <Card data-section="profile" className="gap-0 px-4 pt-2 pb-2">
+    <Unit id="baby" title="아기" aside={baby.name}>
+      <BabyTabs data={data} load={load} className="border-b px-4 py-2" />
+      <section data-section="profile" className="px-4 py-2">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">기본정보</h2>
           <Button variant="ghost" className="text-muted-foreground -mr-3 h-11 px-3" aria-expanded={editing} onClick={() => setEditing(!editing)}>
@@ -40,12 +39,12 @@ export function BabyPage({ data, run, load, open }: PageProps) {
         <Collapse show={!editing}>
           <ProfileTable baby={baby} todayStr={data.today} />
         </Collapse>
-      </Card>
-      <Card data-section="measures" className="gap-2 overflow-hidden pt-4 pb-0">
+      </section>
+      <section data-section="measures" className="grid grid-cols-1 gap-2 border-t pt-4">
         <h2 className="px-4 font-semibold">측정</h2>
         <MeasureTable measures={data.measures} todayStr={data.today} to={(type) => () => open(type)} />
-      </Card>
-      <Card className="overflow-hidden py-0">
+      </section>
+      <div className="border-t">
         <NavRow
           page="vaccines"
           go={() => open("vaccines")}
@@ -67,8 +66,8 @@ export function BabyPage({ data, run, load, open }: PageProps) {
             )
           }
         />
-      </Card>
-    </>
+      </div>
+    </Unit>
   );
 }
 
@@ -135,8 +134,8 @@ export function MeasurePage({ data, run, type }: { data: Ready; run: Run; type: 
   const log = useLog(data, run, data.today);
   const points = data.measures[type];
   return (
-    <Card data-section={type} className="gap-4 px-4 py-4">
-      <h2 className="font-semibold">{TYPE_NAME[type]}</h2>
+    <Unit id={type} title={TYPE_NAME[type]} aside={data.baby!.name}>
+      <div className="grid grid-cols-1 gap-4 px-4 py-4">
       {points.length > 0 ? (
         <MeasureBody type={type} points={points} todayStr={data.today} birth={birthOf(type, data.baby!)} doses={data.doses} />
       ) : (
@@ -159,7 +158,8 @@ export function MeasurePage({ data, run, type }: { data: Ready; run: Run; type: 
           }}
         />
       </Sheet>
-      {points.length > 0 && <p className="text-muted-foreground text-[13px] break-keep">고치거나 지우려면 기록 탭에서 그날을 골라 기록을 누르세요.</p>}
-    </Card>
+      {points.length > 0 && <p className="text-muted-foreground text-[13px] break-keep">고치거나 지우려면 그날의 하루 기록에서 기록을 누르세요.</p>}
+      </div>
+    </Unit>
   );
 }

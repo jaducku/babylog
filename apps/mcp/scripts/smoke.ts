@@ -130,6 +130,13 @@ await mcp.connect(
 );
 const tools = await mcp.listTools();
 console.log("tools:", tools.tools.map((t) => t.name).join(", "));
+// One tool opens a screen; the others answer in words (the two kept from the model are the screen's own).
+const screens = tools.tools.filter((t) => {
+  const ui = (t._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
+  return ui?.resourceUri && (ui.visibility?.includes("model") ?? true);
+});
+if (screens.map((t) => t.name).join() !== "show_baby_log") throw new Error(`FAIL: only show_baby_log opens a screen, not ${screens.map((t) => t.name).join()}`);
+console.log("ok - only show_baby_log opens a screen");
 
 const call = async (name: string, args: Record<string, unknown>) => {
   const r = await mcp.callTool({ name, arguments: args });
@@ -214,6 +221,11 @@ assert((await call("get_records", { days: 120 })).isError, "other records are li
 const wRecs = await call("get_records", { type: "weight", days: 2 });
 assert((wRecs.structuredContent as { records: { type: string }[] }).records.every((r) => r.type === "weight"), "get_records(type=weight) lists only weighings");
 assert(text(await call("show_baby_log", {})).includes("최근 몸무게"), "the dashboard tells the latest weight");
+const trendView = await call("show_baby_log", { view: "trend", days: 7, type: "feeding" });
+const trendData = trendView.structuredContent as { screen: string; period: { view: string; days: number; type: string } };
+assert(trendData.screen === "trend" && trendData.period.days === 7 && trendData.period.type === "feeding" && text(trendView).includes("추이 화면을 열었습니다"), "show_baby_log(view=trend) hands the screen its period and says what it opened");
+assert(((await call("show_baby_log", { view: "temperature" })).structuredContent as { screen: string }).screen === "temperature", "a measurement is a view of its own");
+assert((((await call("get_records", { days: 1 })).structuredContent as { text?: string }).text ?? "").includes("기간:"), "a tool without a screen says its answer in the data too");
 assert(text(await call("show_baby_log", {})).includes("최근 체온"), "and the latest temperature");
 assert(/생후 \d+일째/.test(text(await call("manage_family", { action: "status" }))), "status tells the baby's age from the birth date");
 

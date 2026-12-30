@@ -56,14 +56,17 @@ export function NowPanel({
   last,
   usual,
   today,
+  className,
 }: {
   last: { feeding: RecordRow | null; diaper: RecordRow | null };
   /** Minutes usually between two of them (usualGap). */
   usual: { feeding: number | null; diaper: number | null };
   today: DaySummary;
+  /** Where the panel is part of a card, the card's frame is enough. */
+  className?: string;
 }) {
   return (
-    <section aria-label="지금" className="bg-card text-card-foreground @container grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm">
+    <section aria-label="지금" className={cn("bg-card text-card-foreground @container grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm", className)}>
       {/* By the panel's own width: the MCP App stays narrow in a wide window. */}
       <div className="grid grid-cols-1 divide-y @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-y-0">
         <Since main label="마지막 수유" tone="feeding" icon={<Milk />} rec={last.feeding} usual={usual.feeding} />

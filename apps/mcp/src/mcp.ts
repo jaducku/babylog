@@ -202,7 +202,8 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       instructions:
         "아기 수유·기저귀·측정(몸무게·체온·키·머리둘레)·영양제·약 기록 서비스. 가족이 함께 기록을 공유한다. " +
         "처음이면 manage_family(status)로 상태를 확인하고 create 또는 join 을 안내한다. " +
-        "기록 화면이 필요하면 show_baby_log 를 호출한다. 시각은 가족 시간대 기준이다. " +
+        "도구는 둘로 나뉜다. 화면을 여는 것은 show_baby_log 하나뿐이고, 요청한 것 하나만 담은 작은 카드를 view 로 고른다(지금·하루 기록·추이·측정·아기·예방접종·분유·가족). " +
+        "나머지 도구(기록 log_*·edit_record, 조회 get_records, 관리 manage_*)는 화면 없이 말로 답한다. 사용자가 보여 달라고 할 때만 화면을 열고, 기록하거나 묻는 말에는 화면을 열지 않는다. 시각은 가족 시간대 기준이다. " +
         "분유는 manage_formula 에 제품을 등록해 두고(통별 유통기한·개봉·재고) 분유 수유 때 formula 로 고른다. " +
         "등록할 때는 먼저 manage_formula(catalog)로 국내 판매 분유 목록에서 찾아 그 code 로 등록한다. " +
         "예방접종은 manage_vaccines 로 국가예방접종 일정을 보고 맞은 접종을 기록한다. " +
@@ -216,40 +217,9 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
 
   // ------------------------------------------------------------ UI
   registerAppResource(server, "아기 기록", UI_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-    contents: [{ uri: UI_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(UI_FILE, "utf8"), _meta: { ui: { availableDisplayModes: ["inline", "fullscreen"] } } }],
+    contents: [{ uri: UI_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(UI_FILE, "utf8"), _meta: { ui: { availableDisplayModes: ["inline"] } } }],
   }));
 
-  registerAppTool(
-    server,
-    "show_baby_log",
-    {
-      title: "아기 기록 화면",
-      description:
-        "베이비로그 화면을 연다. 오늘(마지막 수유/기저귀 경과 시간, 빠른 기록, 오늘 기록), 기록(달력과 날짜별 기록), 아기(기본정보, 몸무게·체온·키·머리둘레, 예방접종), 더보기(분유, 가족) 네 탭이다. date 를 주면 기록 탭에서 그날을 연다. " +
-        "가족이 없으면 시작/참여 화면이 나온다.",
-      inputSchema: z.object({ baby: babySchema.optional(), date: dateSchema.optional().describe("볼 날짜. 생략하면 오늘 탭") }),
-      annotations: READS,
-      _meta: { ui: { resourceUri: UI_URI } },
-    },
-    guard(async ({ baby, date }) => {
-      const data = await dashboard(user, baby, date);
-      if (!data.family) return ok("아직 가족이 없습니다. 화면에서 새로 시작하거나 초대 코드로 참여하세요.", data);
-      const lines = [
-        `${data.family.name} · ${data.baby?.name ?? "아기 없음"}${ageNote(data.baby, data.today)} · ${data.date}`,
-        data.last?.feeding ? `마지막 수유: ${ago(data.last.feeding.at)} (${describeRecord(data.last.feeding)})` : "수유 기록 없음",
-        data.last?.diaper ? `마지막 기저귀: ${ago(data.last.diaper.at)} (${describeRecord(data.last.diaper)})` : "기저귀 기록 없음",
-        ...latestMeasures(data.last),
-        ...(data.doses.length ? [`최근 먹인 약: ${describeRecord(data.doses.at(-1)!)}`] : []),
-        ...(data.vaccines.length
-          ? [`챙길 예방접종: ${data.vaccines.map((v) => `${v.name} ${v.dose}차${v.status === "overdue" ? "(시기 지남)" : ""}`).join(", ")} (manage_vaccines)`]
-          : []),
-        describeSummary(data.summary),
-        ...(data.supplements.length ? [`등록된 영양제·약: ${data.supplements.map((s) => s.name).join(", ")}`] : []),
-        ...(data.nutrition ? [describeNutrition(data.nutrition)] : []),
-      ];
-      return ok(lines.join("\n"), data);
-    }),
-  );
 
   registerAppTool(
     server,
@@ -383,15 +353,70 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     guard(logMeasurement),
   );
 
-  registerAppTool(
-    server,
+  // ------------------------------------------------------------ reading
+  /** The records of a period: in words, and as what the trend screen draws. */
+  async function recordsReport(a: { date?: string; days: number; type?: repo.RecordType; baby?: string }) {
+    const measure = repo.isMeasure(a.type) ? a.type : null;
+    if (a.days > 31 && !measure) {
+      throw new repo.UserError("BAD_RANGE", "한 번에 31일까지 볼 수 있습니다. 측정(type=weight·temperature·height·head)만 366일까지 됩니다.");
+    }
+    const ctx = await repo.requireFamily(user);
+    const baby = a.baby || ctx.babies.length === 1 ? repo.resolveBaby(ctx, a.baby) : undefined;
+    const today = await repo.today(ctx.timezone);
+    const from = a.date ?? repo.shiftDate(today, 1 - a.days);
+    // Nutrition adds feedings and supplements up, so a feeding or supplement report reads both.
+    const withNutrition = !a.type || a.type === "feeding" || a.type === "supplement";
+    const all = await repo.listRecords(ctx, { babyId: baby?.id, from, days: a.days, type: withNutrition ? undefined : a.type, limit: 3000 });
+    const records = a.type ? all.filter((r) => r.type === a.type) : all;
+    const summary = repo.summarize(records);
+    const last = baby ? await repo.lastRecords(ctx, baby.id) : null;
+    const [foods, given, weights] =
+      baby && withNutrition
+        ? await Promise.all([formula.foods(ctx), supplements.supplementFoods(ctx), repo.listMeasurements(ctx, baby.id)])
+        : [{}, {}, []];
+    const nutrition = summary.flatMap((s) => dayNutrition(s.date, { records: all, foods, supplements: given, weights, birthDate: baby?.birth_date ?? null }) ?? []);
+    const to = repo.shiftDate(from, a.days - 1);
+    const dose = baby ? await repo.lastMedicine(ctx, baby.id) : null;
+    const lines = [
+      `기간: ${a.days === 1 ? from : `${from} ~ ${to}`} (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
+      ...(last?.feeding ? [`마지막 수유: ${ago(last.feeding.at)}`] : []),
+      ...(last?.diaper ? [`마지막 기저귀: ${ago(last.diaper.at)}`] : []),
+      ...latestMeasures(last),
+      ...(dose ? [`최근 먹인 약: ${describeRecord(dose)}`] : []),
+      // one baby's course: with several babies and none chosen, the records are not one series
+      ...(measure && baby ? course(measure, records, baby) : []),
+      "",
+      ...(summary.length ? summary.flatMap((s) => {
+            const n = nutrition.find((x) => x.date === s.date);
+            return [describeSummary(s, a.type), ...(n ? [`  ${describeNutrition(n)}`] : [])];
+          }) : ["기록 없음"]),
+      ...(records.length ? ["", ...records.map(describeRecord)] : []),
+    ];
+    const data = {
+      view: "records" as const,
+      type: a.type ?? null,
+      from,
+      days: a.days,
+      today,
+      timezone: ctx.timezone,
+      baby: baby ?? null,
+      babies: ctx.babies.map((b) => ({ id: b.id, name: b.name })),
+      summary,
+      nutrition,
+      records,
+      last,
+    };
+    return { text: lines.join("\n"), data };
+  }
+
+  server.registerTool(
     "get_records",
     {
       title: "기록 조회",
       description:
-        "수유·기저귀·측정·영양제·약 기록을 기간으로 조회하고 화면으로 보여준다. 기록은 이른 시각부터 나온다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게·체온 변화, 영양제나 약을 언제 먹였는지, 분유와 영양제로 먹은 열량과 영양소 균형 같은 질문에 쓴다. " +
-        "type=feeding 이면 수유 화면(양·횟수·직수 시간, 기간이면 일별 차트), type=diaper 면 기저귀 화면(소변·대변 구분, 기간이면 일별 차트), " +
-        "type=weight·temperature·height·head 면 그 측정의 화면(변화와 그래프; 이때만 days 를 366 까지 줄 수 있고 출생 때 값과도 비교한다), type=supplement 면 영양제·약 화면(제품별 먹인 날), 없으면 전부. 날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다. 영양은 등록한 분유와 영양제의 제품 표시값으로 계산하며 모유는 빠진다(의학적 판단이 아님).",
+        "수유·기저귀·측정·영양제·약 기록을 기간으로 읽어 말로 답한다. 화면은 열지 않는다(화면은 show_baby_log 의 day·trend·측정 view). 기록은 이른 시각부터 나온다. 오늘 수유량, 최근 며칠 수유 추이, 기저귀 소변/대변 횟수, 몸무게·체온 변화, 영양제나 약을 언제 먹였는지, 분유와 영양제로 먹은 열량과 영양소 균형 같은 질문에 쓴다. " +
+        "type 으로 한 종류만 본다. 측정(type=weight·temperature·height·head)은 변화를 함께 알려 주고, 이때만 days 를 366 까지 줄 수 있으며 출생 때 값과도 비교한다. " +
+        "날짜별 요약과 마지막 수유/기저귀 시각도 함께 준다. 영양은 등록한 분유와 영양제의 제품 표시값으로 계산하며 모유는 빠진다(의학적 판단이 아님).",
       inputSchema: z.object({
         date: dateSchema.optional().describe("시작 날짜. 없으면 오늘로 끝나는 days일 (예: days=7 은 최근 7일)"),
         days: z.number().int().min(1).max(366).default(1).describe("date 부터 며칠. 31 까지, 측정(type=weight 등)만 366 까지"),
@@ -399,59 +424,10 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         baby: babySchema.optional(),
       }),
       annotations: READS,
-      _meta: { ui: { resourceUri: UI_URI } },
     },
     guard(async (a) => {
-      const measure = repo.isMeasure(a.type) ? a.type : null;
-      if (a.days > 31 && !measure) {
-        throw new repo.UserError("BAD_RANGE", "한 번에 31일까지 볼 수 있습니다. 측정(type=weight·temperature·height·head)만 366일까지 됩니다.");
-      }
-      const ctx = await repo.requireFamily(user);
-      const baby = a.baby || ctx.babies.length === 1 ? repo.resolveBaby(ctx, a.baby) : undefined;
-      const today = await repo.today(ctx.timezone);
-      const from = a.date ?? repo.shiftDate(today, 1 - a.days);
-      // Nutrition adds feedings and supplements up, so a feeding or supplement report reads both.
-      const withNutrition = !a.type || a.type === "feeding" || a.type === "supplement";
-      const all = await repo.listRecords(ctx, { babyId: baby?.id, from, days: a.days, type: withNutrition ? undefined : a.type, limit: 3000 });
-      const records = a.type ? all.filter((r) => r.type === a.type) : all;
-      const summary = repo.summarize(records);
-      const last = baby ? await repo.lastRecords(ctx, baby.id) : null;
-      const [foods, given, weights] =
-        baby && withNutrition
-          ? await Promise.all([formula.foods(ctx), supplements.supplementFoods(ctx), repo.listMeasurements(ctx, baby.id)])
-          : [{}, {}, []];
-      const nutrition = summary.flatMap((s) => dayNutrition(s.date, { records: all, foods, supplements: given, weights, birthDate: baby?.birth_date ?? null }) ?? []);
-      const to = repo.shiftDate(from, a.days - 1);
-      const dose = baby ? await repo.lastMedicine(ctx, baby.id) : null;
-      const lines = [
-        `기간: ${a.days === 1 ? from : `${from} ~ ${to}`} (${ctx.timezone})${baby ? ` · ${baby.name}` : ""}`,
-        ...(last?.feeding ? [`마지막 수유: ${ago(last.feeding.at)}`] : []),
-        ...(last?.diaper ? [`마지막 기저귀: ${ago(last.diaper.at)}`] : []),
-        ...latestMeasures(last),
-        ...(dose ? [`최근 먹인 약: ${describeRecord(dose)}`] : []),
-        // one baby's course: with several babies and none chosen, the records are not one series
-        ...(measure && baby ? course(measure, records, baby) : []),
-        "",
-        ...(summary.length ? summary.flatMap((s) => {
-              const n = nutrition.find((x) => x.date === s.date);
-              return [describeSummary(s, a.type), ...(n ? [`  ${describeNutrition(n)}`] : [])];
-            }) : ["기록 없음"]),
-        ...(records.length ? ["", ...records.map(describeRecord)] : []),
-      ];
-      return ok(lines.join("\n"), {
-        view: "records",
-        type: a.type ?? null,
-        from,
-        days: a.days,
-        today,
-        timezone: ctx.timezone,
-        baby: baby ?? null,
-        babies: ctx.babies.map((b) => ({ id: b.id, name: b.name })),
-        summary,
-        nutrition,
-        records,
-        last,
-      });
+      const { text, data } = await recordsReport(a);
+      return say(text, data);
     }),
   );
 
@@ -528,13 +504,12 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
     servingMl: a.serving_ml,
     servingBasis: a.serving_basis,
   });
-  registerAppTool(
-    server,
+  server.registerTool(
     "manage_formula",
     {
       title: "분유 관리",
       description:
-        "분유 제품과 통(재고·유통기한)을 관리하고 분유 화면을 연다. " +
+        "분유 제품과 통(재고·유통기한)을 관리하고 말로 답한다. 화면은 열지 않는다(분유 화면은 show_baby_log 의 view=formula). " +
         "list=제품별 새 통 개수, 사용 중인 통, 유통기한 임박 알림 보기. " +
         "catalog=국내 판매 분유 목록 찾기(query: 제품·브랜드·단계·별칭, 예 '명작 2단계', '독일 압타밀 1'). " +
         "add_product=제품 등록: 먼저 catalog 로 찾아 catalog 에 그 code 를 주면 이름·용량·조유 기준·개봉 후 사용 일수가 채워진다. " +
@@ -570,7 +545,6 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         can_id: z.string().optional(),
       }),
       annotations: CHANGES,
-      _meta: { ui: { resourceUri: UI_URI } },
     },
     guard(async (a) => {
       const ctx = await repo.requireFamily(user);
@@ -653,7 +627,7 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
       }
       const inv = await formula.inventory(ctx);
       const text = formula.describeInventory(inv);
-      return ok(message ? `${message}\n\n${text}` : text, { view: "formula", message, ...inv });
+      return say(message ? `${message}\n\n${text}` : text, { view: "formula", message, ...inv });
     }),
   );
 
@@ -740,13 +714,31 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
   );
 
   // ------------------------------------------------------------ vaccines
-  registerAppTool(
-    server,
+  /** A baby's vaccinations against the national schedule: in words, and as what the vaccination screen draws. */
+  async function vaccineReport(ctx: repo.FamilyContext, baby: repo.Baby, today: string, message: string | null = null) {
+    const given = await vaccines.listVaccinations(ctx, baby.id);
+    const plan = vaccines.vaccinePlan(baby.birth_date, today, given);
+    const text = vaccines.describePlan(baby.name, plan);
+    return {
+      text: message ? `${message}\n\n${text}` : text,
+      data: {
+        view: "vaccines" as const,
+        message,
+        baby: { id: baby.id, name: baby.name, birth_date: baby.birth_date },
+        babies: ctx.babies.map((b) => ({ id: b.id, name: b.name })),
+        ...plan,
+        records: given,
+        optional: vaccines.VACCINES.filter((v) => !v.national || v.code === "flu").map((v) => ({ code: v.code, name: v.name, disease: v.disease, note: v.note ?? null })),
+      },
+    };
+  }
+
+  server.registerTool(
     "manage_vaccines",
     {
       title: "예방접종",
       description:
-        "아기 예방접종을 관리하고 접종 화면을 연다. 한국 국가예방접종(표준예방접종일정) 시기를 아기 생일로 계산해 " +
+        "아기 예방접종을 관리하고 말로 답한다. 화면은 열지 않는다(접종 화면은 show_baby_log 의 view=vaccines). 한국 국가예방접종(표준예방접종일정) 시기를 아기 생일로 계산해 " +
         "지난 접종·지금 맞을 접종·다가오는 접종을 보여 주고, 맞은 접종을 기록한다. " +
         "schedule=일정과 기록 보기(기본). record=맞은 접종 기록: vaccine 에 접종 이름·질병·제품명(예: 'B형간염', 'DTaP', '폐구균', '로타텍', " +
         "'일본뇌염 생백신', '독감', '수막구균', 혼합백신 '펜탁심'·'테트락심'은 들어 있는 접종을 한 번에), dose 생략하면 다음 차수, date 생략하면 오늘. " +
@@ -765,7 +757,6 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
         id: z.string().optional().describe("접종 기록 id (update, remove)"),
       }),
       annotations: CHANGES,
-      _meta: { ui: { resourceUri: UI_URI } },
     },
     guard(async (a) => {
       const ctx = await repo.requireFamily(user);
@@ -798,18 +789,89 @@ export function createMcpServer(user: User, audit: CallAudit | null = null): Mcp
           break;
         }
       }
-      const given = await vaccines.listVaccinations(ctx, baby.id);
-      const plan = vaccines.vaccinePlan(baby.birth_date, today, given);
-      const text = vaccines.describePlan(baby.name, plan);
-      return ok(message ? `${message}\n\n${text}` : text, {
-        view: "vaccines",
-        message,
-        baby: { id: baby.id, name: baby.name, birth_date: baby.birth_date },
-        babies: ctx.babies.map((b) => ({ id: b.id, name: b.name })),
-        ...plan,
-        records: given,
-        optional: vaccines.VACCINES.filter((v) => !v.national || v.code === "flu").map((v) => ({ code: v.code, name: v.name, disease: v.disease, note: v.note ?? null })),
-      });
+      const { text, data } = await vaccineReport(ctx, baby, today, message);
+      return say(text, data);
+    }),
+  );
+
+  // ------------------------------------------------------------ the screen
+  // The one tool that opens a screen: a small card for one thing. Every other tool answers in words.
+  const VIEWS = ["now", "day", "trend", ...repo.MEASURE_TYPES, "baby", "vaccines", "formula", "family"] as const;
+  registerAppTool(
+    server,
+    "show_baby_log",
+    {
+      title: "베이비로그 화면",
+      description:
+        "베이비로그의 작은 화면(카드) 하나를 대화에 연다. 화면을 여는 도구는 이것 하나이고, 화면은 한 가지만 담으니 사용자가 보려는 것 하나를 view 로 고른다. " +
+        "사용자가 보여 달라거나 화면에서 직접 누르려 할 때 쓰고, 말로 답하면 되는 질문과 기록은 다른 도구로 한다. " +
+        "now(기본)=지금: 마지막 수유·기저귀에서 지난 시간, 오늘 합계, 기록 버튼(수유·기저귀·측정·영양제). " +
+        "day=하루 기록: 24시간 타임라인, 합계, 기록 목록(고치기·지우기·추가). date 로 날짜를 고른다(생략하면 오늘). " +
+        "trend=추이: 최근 days일의 하루 평균과 일별 그래프. type 으로 수유·기저귀·영양제 하나만 볼 수 있다. " +
+        "weight·temperature·height·head=그 측정의 변화 그래프와 기록(여기서 새로 잰 값도 적는다). " +
+        "baby=아기: 기본정보(고치기)와 측정별 마지막 값. vaccines=예방접종: 국가예방접종 일정과 맞은 접종 기록. " +
+        "formula=분유: 제품·통 재고·유통기한, 제품 등록과 통 개봉. family=가족: 구성원, 아기 추가, 초대. " +
+        "가족이 없으면 무엇을 골라도 시작/참여 화면이 나온다.",
+      inputSchema: z.object({
+        view: z.enum(VIEWS).optional().describe("열 화면. 생략하면 now(date 를 주면 day)"),
+        baby: babySchema.optional(),
+        date: dateSchema.optional().describe("view=day 에서 볼 날짜. 생략하면 오늘"),
+        days: z.number().int().min(2).max(31).optional().describe("view=trend 에서 볼 일수. 기본 7"),
+        type: z.enum(["feeding", "diaper", "supplement"]).optional().describe("view=trend 에서 하나만 볼 때. 없으면 전부"),
+      }),
+      annotations: READS,
+      _meta: { ui: { resourceUri: UI_URI } },
+    },
+    guard(async ({ view, baby, date, days, type }) => {
+      const screen = view ?? (date ? "day" : "now");
+      const board = await dashboard(user, baby, screen === "day" ? date : undefined);
+      if (!board.family) return ok("아직 가족이 없습니다. 화면에서 새로 시작하거나 초대 코드로 참여하세요.", { ...board, screen });
+      const head = `${board.family.name} · ${board.baby?.name ?? "아기 없음"}${ageNote(board.baby, board.today)}`;
+      const shown = (name: string, lines: string[], more: object = {}) => ok([`${name} 화면을 열었습니다. ${head}`, ...lines].join("\n"), { ...board, screen, ...more });
+      if (screen === "family" || !board.baby) {
+        return shown("가족", [
+          `아기: ${board.babies.map((b) => `${b.name}${b.birth_date ? ` (${b.birth_date} 출생${ageNote(b, board.today)})` : " (생일 미등록)"}`).join(", ") || "없음"}`,
+          `구성원: ${board.family.members.map((m) => m.name ?? m.email).join(", ")}`,
+        ]);
+      }
+      const ctx = await repo.requireFamily(user);
+      const one = board.baby;
+      switch (screen) {
+        case "now":
+          return shown("지금", [
+            board.last?.feeding ? `마지막 수유: ${ago(board.last.feeding.at)} (${describeRecord(board.last.feeding)})` : "수유 기록 없음",
+            board.last?.diaper ? `마지막 기저귀: ${ago(board.last.diaper.at)} (${describeRecord(board.last.diaper)})` : "기저귀 기록 없음",
+            ...latestMeasures(board.last),
+            ...(board.doses.length ? [`최근 먹인 약: ${describeRecord(board.doses.at(-1)!)}`] : []),
+            ...(board.vaccines.length
+              ? [`챙길 예방접종: ${board.vaccines.map((v) => `${v.name} ${v.dose}차${v.status === "overdue" ? "(시기 지남)" : ""}`).join(", ")}`]
+              : []),
+            describeSummary(board.today_summary),
+            ...(board.supplements.length ? [`등록된 영양제·약: ${board.supplements.map((s) => s.name).join(", ")}`] : []),
+          ]);
+        case "day":
+          return shown("하루 기록", [
+            describeSummary(board.summary),
+            ...(board.nutrition ? [describeNutrition(board.nutrition)] : []),
+            ...(board.records.length ? ["", ...board.records.map(describeRecord)] : []),
+          ]);
+        case "trend": {
+          const { text, data } = await recordsReport({ days: days ?? 7, type, baby: one.id });
+          return shown("추이", [text], { period: data });
+        }
+        case "baby":
+          return shown("아기", [`${one.name}${one.birth_date ? ` (${one.birth_date} 출생${birthNote(one)})` : ` (생일 미등록${birthNote(one)})`}`, ...latestMeasures(board.last)]);
+        case "vaccines": {
+          const { text, data } = await vaccineReport(ctx, one, board.today);
+          return shown("예방접종", [text], { schedule: data });
+        }
+        case "formula":
+          return shown("분유", [formula.describeInventory(await formula.inventory(ctx))]);
+        default: {
+          const { text } = await recordsReport({ days: 30, type: screen, baby: one.id });
+          return shown(repo.TYPE_NAME[screen], [text]);
+        }
+      }
     }),
   );
 
