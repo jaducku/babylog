@@ -87,7 +87,7 @@ export function WeekChart({ icon, title, unit, days, todayStr, tone, className }
           )}
         </span>
       </figcaption>
-      <svg role="img" aria-label={`${title} 최근 ${days.length}일: ${days.map((d) => `${weekday(d.date)} ${d.value}${unit}`).join(", ")}`} className="h-20 w-full">
+      <svg data-week-bars role="img" aria-label={`${title} 최근 ${days.length}일: ${days.map((d) => `${weekday(d.date)} ${d.value}${unit}`).join(", ")}`} className="h-20 w-full">
         {days.map((d, i) => {
           const h = (d.value / max) * 72;
           const today = d.date === todayStr;
