@@ -4,16 +4,12 @@ import type { Session } from "@babylog/web-kit/auth";
 import { LogoutButton, Shell } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 
-/**
- * A page of the user web app: the shell with login / sign-up or logout, and the site footer.
- * A page of the signed-in app (`tabs`) has no site header: it draws its own top bar (AppBar) and its tabs.
- */
-export function Page({ title, session, area = "site", tabs = false, children }: { title: string; session?: Pick<Session, "sub">; area?: "site" | "app"; /** The page has the app's bar and tabs (AppBar, AppTabs): the header's buttons and the footer's links are in the settings then. */ tabs?: boolean; children: ReactNode }) {
+/** A page of the user web app: the shell with login / sign-up or logout, and the site footer. */
+export function Page({ title, session, area = "site", tabs = false, children }: { title: string; session?: Pick<Session, "sub">; area?: "site" | "app"; /** The page has the app's tabs (AppTabs): the footer's links are in the settings then. */ tabs?: boolean; children: ReactNode }) {
   return (
     <Shell
       title={title}
       area={area}
-      bare={tabs}
       version={version}
       head={
         <>
