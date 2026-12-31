@@ -172,10 +172,66 @@ function beat(root: ParentNode = document) {
   ];
 }
 
+const MIRROR = { ease: "easeInOut", repeat: Infinity, repeatType: "mirror" } as const;
+const FIG_PARTS = "[data-fig-bob], [data-fig-tilt], [data-fig-eye], [data-fig-wave], [data-fig-kick]";
+let living: { cancel(): void }[] = [];
+let alive: HTMLElement | null = null;
+/** The figure that is shown: a measurement's page has one beside the measurement on a wide screen, and none on a phone. */
+const figure = (root: ParentNode = document) => $$("[data-baby-figure]", root).find((f) => f.getClientRects().length > 0) ?? null;
+
+/**
+ * The baby's figure (packages/report: BabyFigure) is never quite still: it rises and settles, tilts its head,
+ * blinks, and waves a hand or wiggles its feet. One figure moves at a time, and only one that is shown.
+ * What each part turns about is in site.css.
+ */
+function live(root: ParentNode = document) {
+  for (const a of living) a.cancel();
+  living = [];
+  // Still, as the server drew it.
+  for (const p of alive?.isConnected ? $$<SVGElement>(FIG_PARTS, alive) : []) for (const k of ["transform", "scale", "rotate", "translate"]) p.style.removeProperty(k);
+  const fig = (alive = figure(root));
+  if (!fig || reduce.matches) return;
+  const run = (sel: string, keyframes: Parameters<typeof animate>[1], options: Parameters<typeof animate>[2]) => {
+    const els = $$<SVGElement>(sel, fig);
+    if (els.length) living.push(animate(els, keyframes, options));
+  };
+  run("[data-fig-bob]", { y: [0, -3] }, { ...MIRROR, duration: 3.6 });
+  run("[data-fig-tilt]", { rotate: [-2.5, 2.5] }, { ...MIRROR, duration: 5 });
+  run("[data-fig-eye]", { scaleY: [1, 1, 0.1, 1] }, { duration: 4.6, times: [0, 0.93, 0.96, 1], ease: "easeInOut", repeat: Infinity });
+  run("[data-fig-wave]", { rotate: [0, -16] }, { ...MIRROR, duration: 1.3 });
+  run('[data-fig-kick="l"]', { rotate: [-5, 5] }, { ...MIRROR, duration: 1.9 });
+  run('[data-fig-kick="r"]', { rotate: [5, -5] }, { ...MIRROR, duration: 1.9 });
+}
+
+/** Tapped, the figure hops with a laugh and lands (the laughing face shows while data-giggle is set: site.css). */
+function giggle(fig: HTMLElement) {
+  const body = fig.querySelector<SVGElement>("[data-fig-bob]");
+  if (!body || reduce.matches || fig.dataset.giggle != null) return;
+  fig.dataset.giggle = "";
+  const done = () => {
+    fig.removeAttribute("data-giggle");
+    // The rise and fall it was in takes up again.
+    if (fig.isConnected) live();
+  };
+  for (const a of living) a.cancel();
+  living = [];
+  void animate(body, { y: [0, -14, 0, -5, 0], scale: [1, 1.04, 0.97, 1.01, 1] }, { duration: 0.75, times: [0, 0.3, 0.6, 0.8, 1], ease: "easeOut" }).then(done, done);
+}
+
+// Whether the figure is shown can change with the screen (a phone turned on its side).
+let turned = 0;
+addEventListener("resize", () => {
+  clearTimeout(turned);
+  turned = window.setTimeout(() => {
+    if (figure() !== alive) live();
+  }, 200);
+});
+
 // These run for as long as the page is open, so they follow the setting when that changes meanwhile.
 reduce.addEventListener("change", () => {
   beat();
   blink();
+  live();
 });
 
 function intro() {
@@ -198,6 +254,7 @@ function intro() {
   }
   rise($$("[data-rise]"), 0.1);
   beat();
+  live();
 
   for (const g of $$("[data-glance]")) {
     inView(
@@ -361,6 +418,7 @@ async function turn(url: string, opts: { push?: boolean; y?: number } = {}) {
       if (mark) document.getElementById(mark)?.scrollIntoView();
       tick();
       beat(next);
+      live(next);
       draw(next, 0.18);
       // The icon of a tab just chosen lands with a small bounce.
       const icon = tab(next)?.dataset.tab !== from ? tab(next)?.querySelector("svg") : null;
@@ -406,6 +464,11 @@ document.addEventListener("click", (e) => {
   if (!a || !plain(e)) return;
   e.preventDefault();
   void go(a.href, { push: true, link: a });
+});
+/** A tap on the baby's figure: it hops and laughs once. */
+document.addEventListener("click", (e) => {
+  const fig = (e.target as Element).closest?.("[data-fig-tickle]")?.closest<HTMLElement>("[data-baby-figure]");
+  if (fig) giggle(fig);
 });
 addEventListener("popstate", (e) => {
   const view = document.querySelector<HTMLElement>(REPORT)?.dataset.view;
@@ -477,6 +540,7 @@ async function refresh(sync = true, quiet = false): Promise<boolean | null> {
     document.querySelector(REPORT)?.replaceWith(next);
     tick();
     beat(next);
+    live(next);
     return true;
   } catch {
     if (ctrl !== own) return null;
