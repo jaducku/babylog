@@ -2,7 +2,7 @@ import type { DayNutrition } from "@babylog/core/nutrition";
 import { shiftDate, type DaySummary, type RecordRow } from "@babylog/core/records";
 import { DayTotals } from "./calendar.js";
 import { NutritionPanel } from "./nutrition.js";
-import { DayTrack } from "./rhythm.js";
+import { FeedLine } from "./feed-line.js";
 
 /** "12월 25일 (금) · 오늘" */
 export function dayLabel(date: string, todayStr: string): string {
@@ -12,29 +12,32 @@ export function dayLabel(date: string, todayStr: string): string {
   return `${m}월 ${d}일 (${wd})${rel}`;
 }
 
-/** A day in figures, above its records: the 24-hour track, the totals and the intake. */
+/**
+ * A day of feedings and diapers in figures: the totals (how often a diaper was changed is what matters of the
+ * diapers, not when), the intake, and the feedings down their line with the time between them.
+ */
 export function DayFigures({
   records,
   sum,
   nutrition,
   isToday,
-  nowMin,
+  gaps,
   averageKcal,
 }: {
   records: RecordRow[];
   sum: DaySummary;
   nutrition: DayNutrition | null;
   isToday: boolean;
-  /** Minutes into the family's day right now. */
-  nowMin: number;
+  /** Minutes since the feeding before, by the id of a feeding (feedingGaps). */
+  gaps: Map<string, number>;
   /** Beside an unfinished today: what the days before it came to. */
   averageKcal: number | null;
 }) {
   return (
     <div className="grid grid-cols-1 gap-3">
-      <DayTrack records={records} nowMin={isToday ? nowMin : undefined} />
       <DayTotals sum={sum} />
       {nutrition && <NutritionPanel fold n={nutrition} soFar={isToday} average={averageKcal} />}
+      <FeedLine records={records} gaps={gaps} isToday={isToday} className="py-1" />
     </div>
   );
 }

@@ -22,7 +22,7 @@ import { send } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 import { config } from "./config.js";
 import { BackRow } from "@babylog/report/nav";
-import { AppBar, AppTabs } from "./app-tabs.js";
+import { AppTabs } from "./app-tabs.js";
 import { Page } from "./page.js";
 import { syncUrl } from "./snapshot.js";
 
@@ -74,13 +74,9 @@ family.get("/app/family", async (req, res) => {
   send(
     res,
     <Page title="가족" session={req.session} area="app" tabs>
-      <AppBar>
-        <div className="min-w-0 flex-1">
-          <BackRow label="설정" go="/app?view=more" />
-        </div>
-      </AppBar>
       <AppTabs active={null} />
       <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
+        <BackRow label="설정" go="/app?view=more" />
         <h1 className="text-base font-semibold">{ctx.familyName}</h1>
         <Card>
           <CardHeader>
