@@ -125,9 +125,9 @@ check((await page.locator("[data-summary] svg[data-glance]").count()) === 4 && (
 await page.waitForFunction(() => [...document.querySelectorAll("[data-summary] :is([data-grow], [data-pop], [data-draw])")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "the small figures are drawn in once the page script has run");
 {
-  // The heartbeat by the baby's name: on the home only, in the colour of the baby's sex, running once the script has it.
+  // The heartbeat by the baby's name: on the home only, red for every baby, running once the script has it.
   const beat = page.locator("[data-heartbeat]");
-  check((await beat.count()) === 1 && /\btext-chart-1\b/.test((await beat.getAttribute("class"))!) && (await beat.getAttribute("aria-hidden")) === "true", "the home has a heartbeat by the baby's name, in the girl's colour");
+  check((await beat.count()) === 1 && /\btext-chart-1\b/.test((await beat.getAttribute("class"))!) && (await beat.getAttribute("aria-hidden")) === "true", "the home has a heartbeat by the baby's name, in red");
   await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-heartbeat]")?.dataset.heartbeat === "on");
   const at = () => page.evaluate(() => Number(document.querySelector("[data-heartbeat] [data-sweep]")!.getAttribute("stroke-dashoffset")));
   const first = await at();
@@ -907,6 +907,31 @@ for (const [w, h] of [[820, 1180], [1180, 820]] as const) {
   const [cal, day] = await page.evaluate(() => ["#calendar", "[data-cal-day]"].map((q) => Math.round(document.querySelector(q)!.getBoundingClientRect().left)));
   const [calTop, dayTop, weekTop] = await page.evaluate(() => ["#calendar", "[data-cal-day]", "[data-week-card]"].map((q) => Math.round(document.querySelector(q)!.getBoundingClientRect().top)));
   check(w < 1024 ? cal === day && calTop! < dayTop! && dayTop! < weekTop! : cal! < day! && calTop === dayTop, `at ${w}px the calendar leads: ${w < 1024 ? "the day under it, the week last" : "the day beside it"}`);
+}
+// Wide and high enough, the two halves part: the calendar with the week under it fits the height and does not scroll, the day scrolls on its own.
+for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 800, "the lowest such screen"], [1920, 1080, "a PC"]] as const) {
+  await page.setViewportSize({ width: w, height: h });
+  for (const month of ["", "&month=2026-11"]) {
+    await page.goto(`${BASE}/app?view=records${month}`);
+    const seen = await page.evaluate(() => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const [left, right] = ["calendar", "day"].map((p) => document.querySelector<HTMLElement>(`[data-cal-pane=${p}]`)!);
+      const [cal, week, tabs, cell] = ["#calendar", "[data-week-card]", "[data-tabbar]", "[data-cal-cell]"].map((q) => document.querySelector(q)!.getBoundingClientRect());
+      return {
+        weeks: document.querySelectorAll("#calendar tbody tr").length,
+        page: document.documentElement.scrollHeight - innerHeight,
+        left: left!.scrollHeight - left!.clientHeight,
+        right: right!.scrollHeight - right!.clientHeight,
+        under: week!.left === cal!.left && week!.top > cal!.bottom,
+        gap: (tabs!.top - week!.bottom) / rem,
+        cell: cell!.height / rem,
+        bars: document.querySelector("[data-week-bars]")!.getBoundingClientRect().height / rem,
+      };
+    });
+    check(seen.page <= 0 && seen.left <= 0 && seen.under, `on ${what} (${w}×${h}) a month of ${seen.weeks} weeks and the last seven days under it fit the height: neither the page nor that half scrolls`);
+    check(seen.gap > 0 && seen.gap < 1 && seen.cell >= 2.125 && seen.cell <= 3.5 && seen.bars >= 2.49, `and they fill it down to the tabs (a day ${seen.cell.toFixed(2)}rem high, the bars ${seen.bars.toFixed(2)}rem)`);
+    if (!month) check(seen.right > 0, `on ${what} the day beside them scrolls on its own`);
+  }
 }
 await page.setViewportSize({ width: 390, height: 844 });
 

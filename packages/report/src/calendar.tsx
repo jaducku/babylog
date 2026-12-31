@@ -109,7 +109,7 @@ export function MonthCalendar({ month, todayStr, selected, byDate, toDay, toMont
         )}
       </div>
 
-      <table data-cal-grid className="w-full table-fixed border-separate border-spacing-0">
+      <table data-cal-grid data-weeks={cells.length / 7} className="w-full table-fixed border-separate border-spacing-0">
         <thead>
           <tr>
             {[...WEEKDAYS].map((w) => (
@@ -159,6 +159,7 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
   const body = (
     <>
       <span
+        data-cal-num
         className={cn(
           "flex size-8 items-center justify-center rounded-full text-[15px] tabular-nums transition-colors duration-200",
           isToday && "ring-foreground font-semibold ring-1 ring-inset",
@@ -169,7 +170,7 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
         {day}
       </span>
       {/* One line under the number, the same height on every day: what was recorded, or a high temperature. */}
-      <span aria-hidden="true" className="flex h-4 items-center justify-center gap-1 text-[13px] leading-none tabular-nums">
+      <span data-cal-marks aria-hidden="true" className="flex h-4 items-center justify-center gap-1 text-[13px] leading-none tabular-nums">
         {high ? (
           <span className="text-destructive font-semibold">{temperature.toFixed(1)}°</span>
         ) : (
@@ -184,11 +185,11 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
       </span>
     </>
   );
-  // 56px high. `roomy:` is the web app's variant for a calendar that stands beside the day it chose and has to fit the screen (48px there).
-  const cls = "roomy:min-h-12 roomy:gap-0 flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg";
+  // 56px high. Where the web app fits the calendar to the height of the screen (beside the day it chose), site.css sizes the cell by [data-cal-cell].
+  const cls = "flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg";
   if (future) {
     return (
-      <span className={cn(cls, "text-muted-foreground/50")} aria-label={label}>
+      <span data-cal-cell className={cn(cls, "text-muted-foreground/50")} aria-label={label}>
         {body}
       </span>
     );
@@ -200,6 +201,7 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
       aria-current={isSel ? "date" : undefined}
       data-cal-link="day"
       data-cal-date={date}
+      data-cal-cell
       className={cn(
         cls,
         "group w-full hover:bg-muted/60 active:bg-muted aria-[current=date]:bg-muted transition-[background-color,scale] duration-150 active:scale-95",
