@@ -26,8 +26,6 @@ export interface ShellProps {
   home?: string;
   /** Small label after the name, e.g. "운영". */
   badge?: string;
-  /** No header: the page draws its own top bar (the signed-in app of the user web app). */
-  bare?: boolean;
   /** Header buttons after the theme toggle: login / logout and the like. */
   actions?: ReactNode;
   nav?: ReactNode;
@@ -80,7 +78,7 @@ export function container(area: ShellProps["area"]) {
 }
 
 /** The page every app renders into: head, header with the brand, optional sub-navigation and footer. */
-export function Shell({ title, area = "site", home = "/", badge, bare = false, actions, nav, footer, head, viewport = "width=device-width, initial-scale=1", version, children }: ShellProps) {
+export function Shell({ title, area = "site", home = "/", badge, actions, nav, footer, head, viewport = "width=device-width, initial-scale=1", version, children }: ShellProps) {
   const v = version ? `?v=${version}` : "";
   return (
     <html lang="ko">
@@ -98,7 +96,7 @@ export function Shell({ title, area = "site", home = "/", badge, bare = false, a
       </head>
       <body className="min-h-dvh">
         {/* With a section nav the header can take three lines on a phone: it stays in view from md only. */}
-        {!bare && <header className={cn("bg-background/95 z-10 border-b backdrop-blur", nav ? "md:sticky md:top-0" : "sticky top-0")}>
+        <header className={cn("bg-background/95 z-10 border-b backdrop-blur", nav ? "md:sticky md:top-0" : "sticky top-0")}>
           <div className={cn(container(area), "flex h-14 items-center justify-between gap-4")}>
             <a href={home} className="flex min-h-11 shrink-0 items-center gap-2 font-semibold whitespace-nowrap">
               <img src={brandUrl("mark.png")} alt="" width={30} height={32} className="h-8 w-auto" />
@@ -111,7 +109,7 @@ export function Shell({ title, area = "site", home = "/", badge, bare = false, a
             </nav>
           </div>
           {nav && <div className={container(area)}>{nav}</div>}
-        </header>}
+        </header>
         <main className={cn(container(area), "py-6 md:py-8")}>{children}</main>
         {footer && (
           <footer className="border-t">

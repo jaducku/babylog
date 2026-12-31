@@ -1,4 +1,4 @@
-import { Baby as BabyIcon, ChevronLeft, ChevronRight, CloudOff, Droplets, Heart, History, KeyRound, LogOut, Milk, Moon, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Sun, Syringe, Tablets, UserPlus, Users } from "lucide-react";
+import { Baby as BabyIcon, ChevronLeft, ChevronRight, CloudOff, Droplets, Heart, History, KeyRound, Milk, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -20,7 +20,7 @@ import { Ago, NowPanel } from "@babylog/report/now";
 import { ProfileTable } from "@babylog/report/profile";
 import { VaccineCard, VaccineTodo } from "@babylog/report/vaccines";
 import { LinkTabs } from "@babylog/web-kit/lists";
-import { AppBar, AppTabs } from "./app-tabs.js";
+import { AppTabs } from "./app-tabs.js";
 
 /**
  * The report as a pure view: portal.tsx reads the query and loads the
@@ -124,46 +124,43 @@ export function ReportView(props: ReportProps) {
         data-synced={syncedAt}
         className="grid grid-cols-1 gap-6"
       >
-        {/* The top bar is the page's: the baby and the settings on a tab, the way back on a page opened from one. */}
-        <AppBar>
-          {isTab(view) ? (
-            <>
-              <div className="grid min-w-0 grid-cols-1">
-                <h1 className="flex min-w-0 items-baseline gap-2 text-base leading-tight font-semibold">
-                  <span className="truncate">{baby.name}</span>
-                  {age && <span className="shrink-0 text-[13px] font-medium whitespace-nowrap tabular-nums">{age}</span>}
-                </h1>
-                <SyncLine at={syncedAt} />
-              </div>
-              {view === "today" && <Heartbeat sex={baby.sex} />}
-              {/* A mouse cannot pull. */}
-              <Button asChild variant="outline" size="icon-lg" className="ml-auto size-11 shrink-0 pointer-coarse:hidden">
-                <a href={link({ view: at, baby: babyQ, sync: "1" })} data-refresh aria-label="새 기록 불러오기" title="새 기록 불러오기">
-                  <RefreshCw />
-                </a>
-              </Button>
-              {/* Not a tab: the family and the account are no subject of the baby. It keeps the baby chosen, for the way back. */}
-              <Button asChild variant="outline" size="icon-lg" className="size-11 shrink-0 pointer-coarse:ml-auto">
-                <a href={to("more")} data-nav data-to="more" aria-label="설정: 가족과 계정" title="설정">
-                  <Settings />
-                </a>
-              </Button>
-            </>
-          ) : (
-            <div className="min-w-0 flex-1">
-              <BackRow label={tabLabel(tab ?? "today")} go={to(tab ?? "today")}>
-                {tab ? baby.name : "설정"}
-              </BackRow>
-            </div>
-          )}
-        </AppBar>
         <AppTabs active={tab} to={to} />
         <script src={`/static/client/motion-on.js?v=${version}`} />
         <script src={`/static/client/report.js?v=${version}`} defer />
 
         <div data-page className="grid grid-cols-1 gap-6">
-          {isTab(view) && family.babies.length > 1 && (
-            <LinkTabs items={family.babies.map((b) => ({ href: link({ view: at, baby: b.id }), label: b.name, active: b.id === baby.id }))} />
+          {isTab(view) ? (
+            <>
+              {family.babies.length > 1 && (
+                <LinkTabs items={family.babies.map((b) => ({ href: link({ view: at, baby: b.id }), label: b.name, active: b.id === baby.id }))} />
+              )}
+              <header data-baby-row className="flex items-center gap-2">
+                <div className="grid min-w-0 grid-cols-1 gap-1">
+                  <h1 className="flex min-w-0 items-baseline gap-2 text-base leading-tight font-semibold">
+                    <span className="truncate">{baby.name}</span>
+                    {age && <span className="shrink-0 text-[13px] font-medium whitespace-nowrap tabular-nums">{age}</span>}
+                  </h1>
+                  <SyncLine at={syncedAt} />
+                </div>
+                {view === "today" && <Heartbeat sex={baby.sex} />}
+                {/* A mouse cannot pull. */}
+                <Button asChild variant="outline" size="icon-lg" className="ml-auto size-11 shrink-0 pointer-coarse:hidden">
+                  <a href={link({ view: at, baby: babyQ, sync: "1" })} data-refresh aria-label="새 기록 불러오기" title="새 기록 불러오기">
+                    <RefreshCw />
+                  </a>
+                </Button>
+                {/* Not a tab: the family and the account are no subject of the baby. It keeps the baby chosen, for the way back. */}
+                <Button asChild variant="outline" size="icon-lg" className="size-11 shrink-0 pointer-coarse:ml-auto">
+                  <a href={to("more")} data-nav data-to="more" aria-label="설정: 가족과 계정" title="설정">
+                    <Settings />
+                  </a>
+                </Button>
+              </header>
+            </>
+          ) : (
+            <BackRow label={tabLabel(tab ?? "today")} go={to(tab ?? "today")}>
+              {tab ? baby.name : "설정"}
+            </BackRow>
           )}
           {view === "today" ? (
             <Home {...props} to={to} />
@@ -777,13 +774,6 @@ function More({ family, members, email }: ReportProps) {
               <Button asChild variant="outline" className="h-11">
                 <a href="/app/tokens">액세스 토큰</a>
               </Button>
-              {/* The app's top bar has no room for it: it is asked for once in a long while. */}
-              <form method="post" action="/logout" className="col-span-2">
-                <Button type="submit" variant="outline" className="h-11 w-full">
-                  <LogOut />
-                  로그아웃
-                </Button>
-              </form>
             </CardContent>
           </Card>
         </div>
@@ -800,15 +790,6 @@ function More({ family, members, email }: ReportProps) {
           </CardHeader>
         </Card>
         <Card className="gap-0 divide-y overflow-hidden py-0">
-          {/* Light or dark: both lines are drawn, and the one that leads away from what is on the screen shows. */}
-          <a href="/theme?mode=dark" data-theme-to="dark" className="hover:bg-muted/40 flex min-h-12 items-center gap-2 px-4 text-[15px] dark:hidden">
-            <Moon aria-hidden="true" className="size-4" />
-            다크 모드로 보기
-          </a>
-          <a href="/theme?mode=light" data-theme-to="light" className="hover:bg-muted/40 hidden min-h-12 items-center gap-2 px-4 text-[15px] dark:flex">
-            <Sun aria-hidden="true" className="size-4" />
-            라이트 모드로 보기
-          </a>
           {[
             { href: "/connect", text: "Claude 연결 방법" },
             { href: "/privacy", text: "개인정보 처리방침" },

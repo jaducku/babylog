@@ -14,7 +14,7 @@ import { version } from "./build.js";
 import { config } from "./config.js";
 import { signedIn } from "./family.js";
 import { BackRow } from "@babylog/report/nav";
-import { AppBar, AppTabs } from "./app-tabs.js";
+import { AppTabs } from "./app-tabs.js";
 import { Page } from "./page.js";
 
 /**
@@ -109,13 +109,9 @@ async function tokenPage(req: Request, res: Response, { made, error }: { made?: 
   send(
     res,
     <Page title="액세스 토큰" session={req.session} area="app" tabs>
-      <AppBar>
-        <div className="min-w-0 flex-1">
-          <BackRow label="설정" go="/app?view=more" />
-        </div>
-      </AppBar>
       <AppTabs active={null} />
       <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
+        <BackRow label="설정" go="/app?view=more" />
         <div className="grid grid-cols-1 gap-2">
           <h1 className="text-base font-semibold">액세스 토큰</h1>
           <p className="text-muted-foreground text-[15px] leading-relaxed break-keep">
