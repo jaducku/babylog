@@ -377,16 +377,96 @@ const migrations: string[] = [
   );
   create index diary_entries_baby_day on diary_entries (baby_id, day);
   `,
+  // 18: the community. Unlike everything above, what is written here is read by every member of the
+  // service, not by one family: a post, what was shared with it (a day's feedings or a diary entry, copied
+  // when it was posted and without the baby's name), comments one level deep (a reply hangs under a
+  // top-level comment; reply_to remembers which reply it answered), likes and reports. Writers are shown by
+  // a nickname of their own choosing, never by the account's name or e-mail.
+  // The operator moderates what was reported and nothing else: a view of the reported posts and comments
+  // (as any member reads them, with no account id), and the right to set hidden_at.
+  `
+  create table community_profiles (
+    user_id uuid primary key references users(id) on delete cascade,
+    nickname text not null check (char_length(nickname) between 2 and 12),
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+  create unique index community_profiles_nickname on community_profiles (lower(nickname));
+
+  create table community_posts (
+    id uuid primary key default gen_random_uuid(),
+    author_id uuid not null references users(id) on delete cascade,
+    body text not null check (char_length(body) between 1 and 2000),
+    shared jsonb check (jsonb_typeof(shared) = 'object'),
+    created_at timestamptz not null default now(),
+    hidden_at timestamptz
+  );
+  create index community_posts_at on community_posts (created_at desc);
+  create index community_posts_author on community_posts (author_id, created_at desc);
+
+  create table community_comments (
+    id uuid primary key default gen_random_uuid(),
+    post_id uuid not null references community_posts(id) on delete cascade,
+    parent_id uuid references community_comments(id) on delete cascade,
+    reply_to uuid references community_comments(id) on delete set null,
+    author_id uuid not null references users(id) on delete cascade,
+    body text not null check (char_length(body) between 1 and 1000),
+    created_at timestamptz not null default now(),
+    hidden_at timestamptz
+  );
+  create index community_comments_post on community_comments (post_id, created_at);
+  create index community_comments_author on community_comments (author_id, created_at desc);
+
+  create table community_likes (
+    post_id uuid references community_posts(id) on delete cascade,
+    comment_id uuid references community_comments(id) on delete cascade,
+    user_id uuid not null references users(id) on delete cascade,
+    created_at timestamptz not null default now(),
+    check ((post_id is null) <> (comment_id is null))
+  );
+  create unique index community_likes_post on community_likes (post_id, user_id) where post_id is not null;
+  create unique index community_likes_comment on community_likes (comment_id, user_id) where comment_id is not null;
+
+  create table community_reports (
+    id uuid primary key default gen_random_uuid(),
+    post_id uuid references community_posts(id) on delete cascade,
+    comment_id uuid references community_comments(id) on delete cascade,
+    reporter_id uuid not null references users(id) on delete cascade,
+    reason text not null check (reason in ('spam', 'abuse', 'privacy', 'other')),
+    created_at timestamptz not null default now(),
+    check ((post_id is null) <> (comment_id is null))
+  );
+  create unique index community_reports_post on community_reports (post_id, reporter_id) where post_id is not null;
+  create unique index community_reports_comment on community_reports (comment_id, reporter_id) where comment_id is not null;
+
+  create view operator_community_reports as
+    select 'post'::text as kind, p.id, p.id as post_id, pr.nickname, p.body, p.shared, p.created_at, p.hidden_at,
+           r.reports, r.reasons, r.reported_at
+    from community_posts p
+    join (select post_id, count(*)::int as reports, array_agg(distinct reason order by reason) as reasons, max(created_at) as reported_at
+          from community_reports where post_id is not null group by post_id) r on r.post_id = p.id
+    left join community_profiles pr on pr.user_id = p.author_id
+    union all
+    select 'comment'::text, c.id, c.post_id, pr.nickname, c.body, null::jsonb, c.created_at, c.hidden_at,
+           r.reports, r.reasons, r.reported_at
+    from community_comments c
+    join (select comment_id, count(*)::int as reports, array_agg(distinct reason order by reason) as reasons, max(created_at) as reported_at
+          from community_reports where comment_id is not null group by comment_id) r on r.comment_id = c.id
+    left join community_profiles pr on pr.user_id = c.author_id;
+  grant select on operator_community_reports to babylog_operator;
+  grant select (id, hidden_at), update (hidden_at) on community_posts, community_comments to babylog_operator;
+  `,
 ];
 
 /**
  * Run queries as the operator: inside a transaction switched to the restricted
  * `babylog_operator` role, so the database itself refuses any read of user data.
  */
-export function asOperator<T>(fn: (tx: postgres.TransactionSql) => Promise<T>): Promise<T> {
+export function asOperator<T>(fn: (tx: postgres.TransactionSql) => Promise<T>, opts: { write?: boolean } = {}): Promise<T> {
   return sql.begin(async (tx) => {
     await tx`set local role babylog_operator`;
-    await tx`set local transaction read only`;
+    // Reads only, but for the one thing the role may change: hiding what was reported in the community.
+    if (!opts.write) await tx`set local transaction read only`;
     return fn(tx);
   }) as Promise<T>;
 }

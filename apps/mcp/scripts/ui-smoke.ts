@@ -4,8 +4,8 @@
  *
  *   npx tsx scripts/ui-smoke.ts            (SHOTS=<dir> to save screenshots)
  *
- * The view shows one small card for what was asked: now, a day, the trends, a measurement, the baby, the
- * vaccinations, the formula, the family. New account → start a family → log from the now card → correct and
+ * The view shows one small card for what was asked: now, a day, the trends, a measurement, the baby, the diary,
+ * the community, the vaccinations, the formula, the family. New account → start a family → log from the now card → correct and
  * delete in the day card (another day, the calendar, trends) → the baby, family and formula cards, each opened
  * by its tool call → what every tool opens. Claude receives what was done in the screen through updateModelContext.
  */
@@ -634,6 +634,63 @@ try {
   await mcp.callTool({ name: "manage_diary", arguments: { action: "write", entries: [{ text: "처음으로 뒤집었다!\n아빠가 영상으로 남겼다.", date: inDays(0) }, { text: "목욕", at: "00:10" }] } });
   await diary.page.close();
 
+  // the community card: a nickname first; then a post that shares the day is written, opened with its comments, liked, answered and deleted
+  const comm = await tool("show_baby_log", { view: "community" });
+  await comm.app.waitForSelector("[data-page=community] [data-nickname-form]");
+  check((await comm.app.locator("button:has-text('글쓰기')").count()) === 0 && (await comm.app.locator("[data-back]").count()) === 0, "view=community opens the community alone, and nothing is written before a nickname is chosen");
+  const nick = `화면${String(Date.now()).slice(-6)}`;
+  await comm.app.fill("[data-nickname-form] input", nick);
+  await comm.app.click("[data-nickname-form] button[type=submit]");
+  await comm.app.waitForSelector(`[data-unit-head]:has-text('${nick}')`);
+  /** A notice has its place under the card for a few seconds: the card is measured once it has left. */
+  const quiet = () => comm.app.waitForFunction(() => !document.querySelector("[role=status]")?.childElementCount, null, { timeout: 10_000 });
+  await quiet();
+  await comm.app.click("button:has-text('글쓰기')");
+  // Everyone's posts are in the list, those of earlier runs too: this one is told by its writer's name.
+  await comm.app.fill("[data-sheet] textarea", `${nick}의 글\n오늘 하루를 나눠요.`);
+  await comm.app.click("[data-sheet] [role=radio]:has-text('하루 기록')");
+  await comm.app.waitForSelector("[data-sheet] [data-share-note]");
+  await shot(comm.page, "32-community-form");
+  check(await hugs(comm.page, comm.app), "the post form is as tall as what is in it");
+  await tappable(comm.app, "post form");
+  await comm.app.click("[data-sheet] button:has-text('올리기')");
+  await closed(comm.app);
+  const mine = `[data-posts] [data-post]:has-text('${nick}의 글')`;
+  await comm.app.waitForSelector(mine);
+  const listed = await comm.app.locator(mine).first().innerText();
+  check(listed.startsWith(nick) && /생후 \d+일째/.test(listed) && listed.includes("수유") && !listed.includes("하율"), "a post is written with the day's records: under the nickname, with the baby's age and not its name");
+  check((await modelContext(comm.page)).includes("커뮤니티에 글을 올렸습니다"), "and Claude is told");
+  await tappable(comm.app, "community");
+  await shot(comm.page, "33-community");
+  await comm.app.locator(mine).first().click();
+  await comm.app.waitForSelector("[data-section=post] [data-shared=day] [data-feed-line]");
+  check((await comm.app.locator("[data-back]").count()) === 1 && (await comm.app.locator("[data-section=community]").count()) === 0, "a post opens in the place of the list, with a way back");
+  await comm.app.click("[data-section=post] > [data-post] [data-like]");
+  await comm.app.waitForSelector("[data-section=post] > [data-post] [data-like][aria-pressed=true]:has-text('1')");
+  await comm.app.click("button:has-text('댓글 쓰기')");
+  await comm.app.fill("[data-sheet] textarea", "첫 댓글");
+  await comm.app.click("[data-sheet] button:has-text('등록')");
+  await closed(comm.app);
+  await comm.app.waitForSelector("[data-comment]:has-text('첫 댓글')");
+  await comm.app.click("[data-comment] [data-reply]");
+  await comm.app.fill("[data-sheet] textarea", "첫 답글");
+  await comm.app.click("[data-sheet] button:has-text('등록')");
+  await closed(comm.app);
+  await comm.app.waitForSelector("[data-replies][open] [data-comment]:has-text('첫 답글')");
+  check((await comm.app.locator("[data-replies] summary").innerText()).includes("답글 1개") && (await comm.app.locator("[data-unit-head]").innerText()).includes("댓글 2개"), "a reply lies under its comment, folded behind their count");
+  await quiet();
+  check(await hugs(comm.page, comm.app), "the post card is as tall as what is in it");
+  await tappable(comm.app, "community post");
+  await shot(comm.page, "34-community-post");
+  await comm.app.click("[data-section=post] > [data-post] button:has-text('삭제')");
+  await comm.app.click("[data-sheet] button:has-text('삭제')");
+  await comm.app.click("[data-sheet] button:has-text('정말 삭제')");
+  await comm.app.waitForSelector("[data-section=community]");
+  await comm.app.waitForSelector(mine, { state: "detached" });
+  check((await comm.app.locator("[data-back]").count()) === 0, "one's own post is deleted, and the list is back without it");
+  await mcp.callTool({ name: "manage_community", arguments: { action: "post", text: "밤에 다섯 시간을 내리 잤어요!\n다들 언제부터 통잠 잤나요?", share_day: inDays(0) } });
+  await comm.page.close();
+
   // a conversation opened again hands over the result of the old call: the screen reads what it is now
   const old = await open("light", "&old=1");
   await old.app.waitForFunction(() => Number(document.querySelector<HTMLElement>("[data-to=records] [data-count]")?.dataset.count) > 0);
@@ -729,6 +786,9 @@ try {
     await into(dark.app, "diary");
     await dark.app.waitForSelector("[data-diary-line=entry]");
     await shot(dark.page, "30-diary-dark");
+    const darkComm = await tool("show_baby_log", { view: "community" }, "dark");
+    await darkComm.app.waitForSelector("[data-posts] [data-post]");
+    await shot(darkComm.page, "35-community-dark");
     const darkBaby = await tool("show_baby_log", { view: "baby" }, "dark");
     await into(darkBaby.app, "temperature");
     await shot(darkBaby.page, "26-temperature-dark");

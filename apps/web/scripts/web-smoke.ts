@@ -6,11 +6,12 @@
  *
  * 1. Sign up through the web app → empty report; the admin portal refuses the account.
  * 2. Run apps/mcp's smoke.ts as the same user (creates a family and records over MCP).
- * 3. Report shows the records and the diary.
+ * 3. Report shows the records and the diary. The community: read and written by two members, a post reported.
  *    Installed app: new records only on a pull, the calendar and reopening work offline, logout deletes them.
  * 4. Grant the realm role `admin` (Keycloak admin API), log in to the admin portal → every
  *    observation page renders and none contains the baby's name, the memo or the user's email;
- *    account management lists the account by email; a program added in the portal can register with Keycloak at once.
+ *    account management lists the account by email; a program added in the portal can register with Keycloak at once;
+ *    the reported post is hidden and shown again.
  *    Access tokens: made and revoked on the web, used over MCP, refused for a suspended account.
  *
  * Env: BASE (http://localhost:3002), ADMIN (http://localhost:3003), MCP_URL (http://localhost:3000/mcp), ADMIN_MCP_URL (http://localhost:3001/mcp),
@@ -261,22 +262,27 @@ check(true, "browser back returns to the page before");
 // the diary: a tab of its own, a month of days with what was written and the memos of the records
 await page.waitForFunction(() => !document.documentElement.dataset.pageNav);
 const tabs = await page.locator("[data-tabbar] [data-tab]").evaluateAll((els) => els.map((e) => `${(e as HTMLElement).dataset.tab}=${e.textContent?.trim()}`).join());
-check(tabs === "today=홈,baby=아기,records=수유·기저귀,doses=투약·접종,diary=일기", `there are five tabs: the home, the baby, feedings and diapers, what was given with the vaccinations, the diary (${tabs})`);
+check(tabs === "today=홈,baby=아기,records=수유·기저귀,doses=투약·접종,diary=일기·수다", `there are five tabs: the home, the baby, feedings and diapers, what was given with the vaccinations, the diary with the community (${tabs})`);
 await turn(page, "[data-tab=diary]", "diary");
 check(page.url() === `${BASE}/app?view=diary` && (await page.getAttribute("[data-tab=diary]", "aria-current")) === "page" && (await page.locator("[data-back]").count()) === 0, "the diary has its own tab");
 {
+  // On the first day of a month, what smoke.ts wrote about yesterday lies in the month before.
+  const kstDay = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(t));
+  const yesterdayHere = kstDay(Date.now() - 86_400_000).slice(0, 7) === kstDay(Date.now()).slice(0, 7);
   const days = await page.$$eval("[data-diary-day]", (els) => els.map((e) => (e as HTMLElement).dataset.diaryDay!));
-  check(days.length >= 2 && days.every((d, i) => i === 0 || days[i - 1]! > d), "the diary has the days of the month with something to read, the latest first");
+  check(days.length >= (yesterdayHere ? 2 : 1) && days.every((d, i) => i === 0 || days[i - 1]! > d), "the diary has the days of the month with something to read, the latest first");
   const first = page.locator("[data-diary-day]").first();
   check((await first.locator("[data-diary-line]").first().innerText()).startsWith("일기") && (await first.innerText()).includes("목욕하고 로션"), "what was written about a day leads it");
   check((await first.locator("[data-diary-line=memo]:has-text('양 많음')").innerText()).includes("기저귀"), "a record's memo is read here, with the record it was kept with");
-  check((await text(page)).includes("접종 후") && (await text(page)).includes("할머니가 다녀가셨다."), "and so are the memos of measurements and the entries of other days");
+  check(!yesterdayHere || ((await text(page)).includes("접종 후") && (await text(page)).includes("할머니가 다녀가셨다.")), "and so are the memos of measurements and the entries of other days");
+  check((await page.locator("[data-diary-switch] a[aria-current=page]").innerText()) === "내 일기" && (await page.getAttribute("[data-diary-switch] a:not([aria-current])", "href")) === "/app/community", "the diary tab has two halves: the family's diary, and the community");
   check((await page.locator("[data-diary-page] :is(textarea, input, form, button[type=submit])").count()) === 0, "the web only reads the diary");
   const title = await page.textContent("[data-month-switch] h2");
   check((await page.locator("[data-month-switch] button[aria-label='다음 달'][disabled]").count()) === 1, "nothing lies after this month");
   await page.click("[data-month-link][aria-label='이전 달']");
   await page.waitForFunction((t) => document.querySelector("[data-month-switch] h2")?.textContent !== t && !document.documentElement.dataset.pageNav, title);
   check(/view=diary&month=\d{4}-\d{2}/.test(page.url()) && (await text(page)).includes("지난달의 마지막 날") && !(await text(page)).includes("양 많음"), "the month before has its own days");
+  check(yesterdayHere || (await text(page)).includes("할머니가 다녀가셨다."), "yesterday's page among them, when this month began today");
   check((await page.locator("[data-month-switch] button[aria-label='이전 달'][disabled]").count()) === 1, "and nothing lies before the first month written in");
   check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "months change without a page load");
   await page.click("[data-month-switch] a:has-text('이번 달')");
@@ -533,6 +539,8 @@ await page.goto(`${BASE}/app`);
 const gone = await page.request.get(`${BASE}/app/export.csv`);
 check(gone.status() === 404, "the records are not handed out as a file");
 
+/** The post written on the web and reported by another member, and a member who did neither: for the operator's part. */
+let reported: { url: string; id: string; words: string; onlooker: Page } | null = null;
 // family: an invite link from the web, joined by a new account and by one with an unused family
 {
   const makeInvite = async () => {
@@ -602,8 +610,73 @@ check(gone.status() === 404, "the records are not handed out as a file");
   await page.click("[data-invite] button:has-text('취소')");
   await page.waitForFunction((l) => !document.querySelector(`[data-copy="${l}"]`), third);
   check((await page.request.get(third)).status() === 404, "a cancelled link no longer works");
+
+  // the community: what every family reads, in the diary tab. Written here as well as in Claude (smoke.ts left a post with a day's records
+  // and a thread under it). A writer is a nickname; replies lie folded under their comment; a reported post leaves the reporter's list.
+  await page.goto(`${BASE}/app?view=diary`);
+  await page.click("[data-diary-switch] a:has-text('커뮤니티')");
+  await page.waitForURL(`${BASE}/app/community`);
+  const feed = await text(page);
+  check((await page.getAttribute("[data-tabbar] [data-tab=diary]", "aria-current")) === "page" && (await page.locator("[data-diary-switch] a[aria-current=page]").innerText()) === "커뮤니티", "the community is the other half of the diary tab");
+  check(feed.includes("밤에 다섯 시간을") && /생후 \d+일째/.test(feed) && (await page.locator("[data-post] [data-shared=day]").count()) >= 1, "it lists the post made in Claude, with the day it shares");
+  // The newest such post is this run's (the list is everyone's, of earlier runs too).
+  const own = await page.locator("[data-post]:has-text('밤에 다섯 시간을')").first().innerText();
+  check(/^스모크\d+/.test(own) && !own.includes("하율") && !feed.includes(email) && !own.includes("테스트"), "under a nickname: no baby's name, no account");
+  await page.click("[data-write]");
+  await page.waitForURL(`${BASE}/app/community/new`);
+  const words = `웹에서 쓴 글 ${Date.now()}`;
+  await page.fill("[data-post-form] textarea", words);
+  check((await page.locator("select[name=share] option[value^='day:']").count()) >= 1, "a day of the last week can go with a post");
+  await page.selectOption("select[name=share]", (await page.locator("select[name=share] option[value^='diary:']").first().getAttribute("value"))!);
+  await tappable(page, "new post");
+  await shot(page, "community-new");
+  await page.click("[data-post-form] button[type=submit]");
+  await page.waitForURL(/\/app\/community\/[0-9a-f-]{36}$/);
+  const written = page.url();
+  check((await text(page)).includes(words) && (await page.locator("[data-post] [data-shared=diary]").count()) === 1, "a post is written on the web, with a diary entry");
+  await page.goto(`${BASE}/app/community?mine=1`);
+  const theirs = BASE + (await page.locator("[data-post]:has-text('밤에 다섯 시간을') a[data-open]").first().getAttribute("href"));
+
+  await a.p.goto(`${BASE}/app/community`);
+  check((await a.p.locator("[data-nickname-card]").count()) === 1 && (await a.p.locator("[data-write]").count()) === 0, "nothing is written before a nickname is chosen");
+  const guestNick = `손님${String(Date.now()).slice(-6)}`;
+  await a.p.fill("[data-nickname-card] input[name=nickname]", guestNick);
+  await a.p.click("[data-nickname-card] button[type=submit]");
+  await a.p.waitForURL(/notice=nickname/);
+  await a.p.goto(theirs);
+  check((await a.p.locator("[data-post] [data-shared=day] [data-feed-line]").count()) === 1, "a post's own page draws the shared day on its line");
+  check((await a.p.locator("[data-post] [data-menu] [data-delete]").count()) === 0 && (await a.p.locator("[data-post] [data-menu] [data-report]").count()) === 1, "someone else's post can be reported, not deleted");
+  await a.p.click("[data-post] [data-like]");
+  await a.p.waitForSelector("[data-post] [data-like][aria-pressed=true]");
+  check((await a.p.locator("[data-replies]").count()) === 1 && !(await a.p.locator("[data-replies]").evaluate((e) => (e as HTMLDetailsElement).open)), "replies lie folded under their comment");
+  await a.p.fill("[data-comment-form=comment] textarea", "저희는 8주부터였어요");
+  await a.p.click("[data-comment-form=comment] button[type=submit]");
+  await a.p.waitForURL(/#c-/);
+  await a.p.click("[data-replies] summary");
+  await a.p.click("[data-replies] [data-reply]");
+  await a.p.waitForSelector("[data-comment-form=reply]");
+  await a.p.fill("[data-comment-form=reply] textarea", "저도 궁금해요");
+  await a.p.click("[data-comment-form=reply] button[type=submit]");
+  await a.p.waitForURL(/open=/);
+  const thread = await a.p.locator("[data-replies][open]").innerText();
+  check(thread.includes("답글 2개") && /@스모크\d+ 저도 궁금해요/.test(thread) && (await a.p.locator("[data-comments]").innerText()).includes("댓글 4개"), "a reply to a reply joins the same thread and names whom it answers");
+  check(await fits(a.p), "a post has no horizontal overflow");
+  await tappable(a.p, "community post");
+  await shot(a.p, "community-post");
+  await a.p.goto(written);
+  await a.p.click("[data-post] [data-menu] summary");
+  await a.p.selectOption("[data-post] [data-menu] select[name=reason]", "privacy");
+  await a.p.click("[data-post] [data-menu] [data-report]");
+  await a.p.waitForURL(/notice=reported/);
+  check(!(await text(a.p)).includes(words) && (await a.p.request.get(written)).status() === 404, "a reported post is no longer shown to the one who reported it");
+  check(await fits(a.p), "the community has no horizontal overflow");
+  await tappable(a.p, "community");
+  await shot(a.p, "community");
+  check((await b.p.request.get(written).then((r) => r.text())).includes(words), "but still to everyone else, until an operator hides it");
+  const anon = await fetch(`${BASE}/app/community`, { method: "POST", redirect: "manual", body: new URLSearchParams({ text: "x" }) });
+  check(anon.status === 303 && (anon.headers.get("location") ?? "").startsWith("/login"), "writing needs a login");
+  reported = { url: written, id: written.split("/").pop()!, words, onlooker: b.p };
   await a.c.close();
-  await b.c.close();
 }
 
 // 4. admin
@@ -735,14 +808,35 @@ check((await page.locator(`form[action^='/accounts/${kcUser.id}/']`).count()) ==
   for (const c of left) await kc(`/clients/${c.id}`, { method: "DELETE" });
 }
 
+// the community's reports: the operator reads what was reported, and nothing else of the community, and hides it
+{
+  const { url, id, words, onlooker } = reported!;
+  await page.goto(`${ADMIN}/community`);
+  const html = await page.content();
+  check(html.includes(words) && html.includes("개인정보 노출"), "the portal lists the reported post with why it was reported");
+  check(!/하율|example\.com|밤에 다섯 시간을/.test(html), "and no post that was not reported, no baby's name, no account");
+  const forged = await page.request.post(`${ADMIN}/community/post/${id}/hide`, { headers: { origin: "https://evil.example.com" } });
+  check(forged.status() === 403, "hiding from another site is refused");
+  await page.locator(`[data-reported='${id}'] button:has-text('가리기')`).click();
+  await page.waitForURL(/done=hidden/);
+  check((await onlooker.request.get(url)).status() === 404, "a hidden post is gone for the other members");
+  await page.goto(url); // back into the web app by the login that is still open
+  await page.waitForURL(url);
+  check((await text(page)).includes(words) && (await page.locator("[data-post] [data-byline]").innerText()).includes("가려짐"), "its writer still reads it, marked as hidden");
+  await page.goto(`${ADMIN}/community`);
+  await page.locator(`[data-reported='${id}'] button:has-text('다시 보이기')`).click();
+  await page.waitForURL(/done=shown/);
+  check((await onlooker.request.get(url)).status() === 200, "and it shows again once the operator lets it");
+}
+
 await page.setViewportSize({ width: 390, height: 844 });
-const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "doses", "given", "baby", "weight", "temperature", "diary", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/static/app/offline"].map((p) => BASE + p), ...["/", "/tools", "/calls", "/users", "/accounts", "/programs"].map((p) => ADMIN + p)];
+const pages = [...["/", "/connect", "/privacy", "/app", ...["records", "doses", "given", "baby", "weight", "temperature", "diary", "vaccines", "more"].map((v) => `/app?view=${v}`), "/app/family", "/app/tokens", "/app/community", "/app/community/new", "/static/app/offline"].map((p) => BASE + p), reported!.url, ...["/", "/tools", "/calls", "/users", "/accounts", "/programs", "/community"].map((p) => ADMIN + p)];
 for (const path of pages) {
   await page.goto(path);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
   await tappable(page, path);
-  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app?view=doses` || path === `${BASE}/app?view=given`) {
+  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs` && path !== `${ADMIN}/community`) || path === `${BASE}/app?view=doses` || path === `${BASE}/app?view=given`) {
     const shown = await page.evaluate(() => ({
       tables: [...document.querySelectorAll("[data-slot=table-container]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
       lists: [...document.querySelectorAll("[data-slot=stack-list]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
@@ -844,6 +938,9 @@ const screens = [
   ["more", `${BASE}/app?view=more`],
   ["family", `${BASE}/app/family`],
   ["tokens", `${BASE}/app/tokens`],
+  ["community", `${BASE}/app/community`],
+  ["community-post", reported!.url],
+  ["community-new", `${BASE}/app/community/new`],
   ["offline", `${BASE}/static/app/offline`],
   ["admin", `${ADMIN}/`],
   ["tools", `${ADMIN}/tools`],
@@ -851,6 +948,7 @@ const screens = [
   ["users", `${ADMIN}/users`],
   ["accounts", `${ADMIN}/accounts`],
   ["programs", `${ADMIN}/programs`],
+  ["reports", `${ADMIN}/community`],
 ] as const;
 for (const [name, path] of screens) {
   if (!process.env.SHOTS) break;
