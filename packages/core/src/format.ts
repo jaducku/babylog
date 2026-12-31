@@ -127,6 +127,12 @@ export function todayIn(timezone: string, now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+/** Minutes into the day (0–1439) in a time zone, right now. */
+export function minuteOfDay(timezone: string, now = new Date()): number {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now).split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
 /** "2026-11-02" → "2026년 11월 2일": a date on its own, where the year matters (a birthday). */
 export function longDate(date: string): string {
   const [y, m, d] = date.split("-").map(Number);

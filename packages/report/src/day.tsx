@@ -14,13 +14,15 @@ export function dayLabel(date: string, todayStr: string): string {
 
 /**
  * A day of feedings and diapers in figures: the totals (how often a diaper was changed is what matters of the
- * diapers, not when), the intake, and the feedings as moments down the line of the day.
+ * diapers, not when), the intake, and the feedings as moments down the line of the day. A day with nothing
+ * recorded keeps the line: it stands empty and says so.
  */
 export function DayFigures({
   records,
   sum,
   nutrition,
   isToday,
+  nowMin,
   gaps,
   averageKcal,
 }: {
@@ -28,6 +30,8 @@ export function DayFigures({
   sum: DaySummary;
   nutrition: DayNutrition | null;
   isToday: boolean;
+  /** Minutes into the family's day right now (FeedLine). */
+  nowMin?: number;
   /** Minutes since the feeding before, by the id of a feeding (feedingGaps). */
   gaps: Map<string, number>;
   /** Beside an unfinished today: what the days before it came to. */
@@ -35,9 +39,9 @@ export function DayFigures({
 }) {
   return (
     <div className="grid grid-cols-1 gap-3">
-      <DayTotals sum={sum} />
+      {records.length > 0 && <DayTotals sum={sum} />}
       {nutrition && <NutritionPanel fold n={nutrition} soFar={isToday} average={averageKcal} />}
-      <FeedLine records={records} gaps={gaps} isToday={isToday} />
+      <FeedLine records={records} gaps={gaps} isToday={isToday} nowMin={nowMin} />
     </div>
   );
 }

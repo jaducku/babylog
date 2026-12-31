@@ -123,13 +123,13 @@ export function ReportView(props: ReportProps) {
         data-today={todayStr}
         data-tz={family.timezone}
         data-synced={syncedAt}
-        className="grid grid-cols-1 gap-6"
+        className="grid grid-cols-1 gap-4 md:gap-6"
       >
         <AppTabs active={tab} to={to} />
         <script src={`/static/client/motion-on.js?v=${version}`} />
         <script src={`/static/client/report.js?v=${version}`} defer />
 
-        <div data-page className="grid grid-cols-1 gap-6">
+        <div data-page className="grid grid-cols-1 gap-4 md:gap-6">
           {isTab(view) ? (
             <>
               {family.babies.length > 1 && (
@@ -270,18 +270,9 @@ function DayCard({
         </div>
       </CardHeader>
       <div data-cal-body className="grid grid-cols-1 gap-3">
-        {own.length > 0 ? (
-          <div className="px-4">
-            <DayFigures records={own} sum={sum} nutrition={nutrition} isToday={isToday} gaps={feedingGaps(from)} averageKcal={averageKcal} />
-          </div>
-        ) : (
-          nutrition && (
-            <div className="px-4">
-              <NutritionPanel fold n={nutrition} soFar={isToday} average={averageKcal} />
-            </div>
-          )
-        )}
-        {own.length === 0 && <p className="text-muted-foreground px-4 py-8 text-center text-[13px]">이 날의 수유·기저귀 기록이 없습니다.</p>}
+        <div className="px-4">
+          <DayFigures records={own} sum={sum} nutrition={nutrition} isToday={isToday} nowMin={props.nowMin} gaps={feedingGaps(from)} averageKcal={averageKcal} />
+        </div>
         {written > 0 && (
           <div className="border-t">
             <NavRow page="diary" go={`${link({ view: "diary", baby: babyQ, date: date === todayStr ? undefined : date })}#${dayId(date)}`} icon={<NotebookPen />} title="이 날의 일기·메모" summary={`${written}건`} />
@@ -321,7 +312,7 @@ function Heartbeat({ sex }: { sex: Baby["sex"] }) {
  */
 function Tile({ page, to, icon, tone, title, figure, viz, children }: { page: PageId; to: (page: PageId) => string; icon: ReactNode; tone: string; title: string; figure: ReactNode; viz?: ReactNode; children: ReactNode }) {
   return (
-    <a href={to(page)} data-nav data-to={page} data-rise className="bg-card hover:bg-muted focus-visible:bg-muted roomy:gap-1 roomy:py-2 grid min-w-0 content-center gap-2 p-4 outline-none">
+    <a href={to(page)} data-nav data-to={page} data-rise className="bg-card hover:bg-muted focus-visible:bg-muted roomy:gap-1 roomy:py-2 snug:gap-1 snug:py-2 grid min-w-0 content-center gap-2 p-4 outline-none">
       <span className="flex min-w-0 items-center gap-2">
         <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
         <span data-title className="min-w-0 truncate text-[15px] font-medium">{title}</span>
@@ -366,11 +357,7 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
           <CardTitle>오늘 수유</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col">
-          {fedToday.length > 0 ? (
-            <FeedLine fill records={fedToday} gaps={feedingGaps(records)} isToday />
-          ) : (
-            <p className="text-muted-foreground m-auto text-[15px]">오늘 수유 기록이 아직 없어요</p>
-          )}
+          <FeedLine fill records={fedToday} gaps={feedingGaps(records)} isToday nowMin={props.nowMin} />
         </CardContent>
       </Card>
       {/* Two by two. The lines between the four are the grid's own ground showing through. */}
@@ -465,56 +452,59 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
     { icon: <span className={cn(dot, "bg-chart-2")} />, text: "기저귀" },
   ];
   return (
-    <div data-cal-root className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-      {/* In one column the calendar leads, the day it chose is under it, and the week comes last: the two cards of the first column stand apart there. */}
-      <div className="contents lg:flex lg:flex-col lg:gap-6">
-      <Card className="order-1 gap-4 pb-4" id="calendar">
-        <CardHeader>
-          <CardTitle>달력</CardTitle>
-          <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>날짜를 누르면 그날 기록을 보여 줍니다.</span>
-            <span aria-hidden="true" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+    <div data-cal-root className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start">
+      {/*
+        In one column the calendar leads, the day it chose is under it, and the week comes last. Side by side the
+        week stands under the calendar. Where the screen is also high enough (`roomy:`, site.css) the two halves
+        part: the calendar stays where it is, and the day and the week scroll beside it on their own.
+      */}
+      <div data-cal-pane="calendar" className="contents">
+        <Card className="order-1 gap-2 pb-2 lg:col-start-1 lg:row-start-1" id="calendar">
+          <CardHeader className="grid-cols-[1fr_auto] items-center">
+            <CardTitle>달력</CardTitle>
+            <CardDescription aria-hidden="true" className="flex items-center gap-3">
               {legend.map((l) => (
                 <span key={l.text} className="inline-flex items-center gap-1">
                   {l.icon}
                   {l.text}
                 </span>
               ))}
-            </span>
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="px-2 md:px-4">
-          <MonthCalendar
-            month={month}
-            todayStr={todayStr}
-            selected={selected}
-            byDate={byDate}
-            toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
-            toMonth={(m) => at({ month: m === thisMonth ? undefined : m }, "calendar")}
-          />
-        </CardContent>
-      </Card>
-      <Card data-week-card className="order-3 gap-4">
-        <CardHeader>
-          <CardTitle>최근 7일</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-2 gap-4">
-          <WeekChart icon={<Milk className="text-chart-1" />} title="수유" unit="회" tone="feeding" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.feedings ?? 0 }))} />
-          <WeekChart icon={<Droplets className="text-chart-2" />} title="기저귀" unit="회" tone="diaper" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.diapers ?? 0 }))} />
-        </CardContent>
-      </Card>
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="px-2 md:px-4">
+            <MonthCalendar
+              month={month}
+              todayStr={todayStr}
+              selected={selected}
+              byDate={byDate}
+              toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
+              toMonth={(m) => at({ month: m === thisMonth ? undefined : m }, "calendar")}
+            />
+          </CardContent>
+        </Card>
       </div>
-      <DayCard
-        {...props}
-        babyQ={babyQ}
-        from={monthRecords}
-        date={selected}
-        toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
-        sum={byDate.get(selected) ?? emptyDay(selected)}
-        title={dayLabel(selected, todayStr)}
-        className="order-2"
-        busy={<div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />}
-      />
+      <div data-cal-pane="day" className="contents">
+        <DayCard
+          {...props}
+          babyQ={babyQ}
+          from={monthRecords}
+          date={selected}
+          toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
+          sum={byDate.get(selected) ?? emptyDay(selected)}
+          title={dayLabel(selected, todayStr)}
+          className="order-2 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+          busy={<div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />}
+        />
+        <Card data-week-card className="order-3 gap-4 lg:col-start-1 lg:row-start-2">
+          <CardHeader>
+            <CardTitle>최근 7일</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-4">
+            <WeekChart icon={<Milk className="text-chart-1" />} title="수유" unit="회" tone="feeding" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.feedings ?? 0 }))} />
+            <WeekChart icon={<Droplets className="text-chart-2" />} title="기저귀" unit="회" tone="diaper" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.diapers ?? 0 }))} />
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }
@@ -527,7 +517,7 @@ function Doses({ q, given, todayStr, members, vaccines, to }: ReportProps & { to
   const today = given.filter((r) => r.local_date === todayStr);
   const inWeek = given.filter((r) => r.local_date >= q.from).length;
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+    <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:items-start">
       <Card data-doses-today className="gap-2 overflow-hidden pb-0">
         <CardHeader className="grid-cols-[1fr_auto] items-baseline">
           <CardTitle className="flex items-center gap-2">
@@ -574,7 +564,7 @@ function Given({ q, given, todayStr, members }: ReportProps) {
   const before = [...new Set(given.filter((r) => r.local_date < todayStr).map((r) => r.local_date))].sort().reverse();
   const shared = members.length > 1;
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+    <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:items-start">
       <Card data-doses-week className="gap-4">
         <CardHeader>
           <CardTitle>최근 7일</CardTitle>
@@ -656,7 +646,7 @@ function Given({ q, given, todayStr, members }: ReportProps) {
  */
 function BabyFacts({ q, todayStr, measured, to }: ReportProps & { to: (page: PageId) => string }) {
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+    <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:items-start">
       <Card data-baby-measures className="gap-2 overflow-hidden pb-0">
         <CardHeader>
           <CardTitle>측정</CardTitle>
@@ -691,7 +681,7 @@ function Diary({ q, todayStr, diary, noted, members, babyQ }: ReportProps & { ba
   const days = all.filter((d) => d.date.startsWith(month));
   const thisMonth = todayStr.slice(0, 7);
   return (
-    <div data-diary-page className="grid grid-cols-1 gap-6">
+    <div data-diary-page className="grid grid-cols-1 gap-4 md:gap-6">
       <Card className="gap-4 pb-4">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -706,7 +696,7 @@ function Diary({ q, todayStr, diary, noted, members, babyQ }: ReportProps & { ba
       {days.length === 0 ? (
         <p className="text-muted-foreground py-8 text-center text-[13px]">이 달에 쓴 일기와 메모가 없어요.</p>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:items-start xl:grid-cols-3">
           {days.map((d) => (
             <Card key={d.date} id={dayId(d.date)} data-diary-day={d.date} className="scroll-mt-20 gap-2 pb-2">
               <CardHeader className="grid-cols-[1fr_auto] items-baseline">
@@ -748,7 +738,7 @@ function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { t
 function More({ family, members, email }: ReportProps) {
   return (
     <>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

@@ -19,16 +19,16 @@ export function Ago({ at }: { at: string | Date }) {
  * A row of now: how long since the last one, when that was, and what today has come to. Nothing else:
  * what the record held is on the day's line of feedings, and the ring says how near the usual gap is.
  * The two rows are alike in every size (DESIGN.md). `roomy:` is the web app's variant for a wide screen with
- * today's feedings beside this card (apps/web/src/site.css), where the rows give up their margins; the MCP
- * App has no such variant.
+ * today's feedings beside this card (apps/web/src/site.css), where the rows give up their margins, and
+ * `snug:` its variant for a phone too low for the home; the MCP App has neither.
  */
 function Brief({ label, tone, icon, rec, usual, today, children }: { label: string; tone: "feeding" | "diaper"; icon: ReactNode; rec: RecordRow | null; usual: number | null; today: string; children: ReactNode }) {
   return (
-    <div data-since={tone} className="roomy:py-1 flex min-w-0 items-center gap-3 p-4">
+    <div data-since={tone} className="roomy:py-1 snug:py-2 flex min-w-0 items-center gap-3 p-4">
       <ElapsedRing at={rec?.at ?? null} usual={usual} tone={tone}>
         {icon}
       </ElapsedRing>
-      <div data-rise className="roomy:gap-0 grid min-w-0 flex-1 grid-cols-1 gap-1 break-keep">
+      <div data-rise className="roomy:gap-0 snug:gap-0 grid min-w-0 flex-1 grid-cols-1 gap-1 break-keep">
         <div className="text-muted-foreground text-[13px] font-medium tabular-nums">
           {label}
           {/* The time of day says when only for today: of an earlier day, the figure below does. */}
