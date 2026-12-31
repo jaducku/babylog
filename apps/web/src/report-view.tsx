@@ -232,7 +232,7 @@ function DayCard({
   toDay,
   ...props
 }: ReportProps & { /** Records that hold the day. */ from: RecordRow[]; date: string; sum: DaySummary; title: string; busy?: ReactNode; className?: string; babyQ: string | undefined; /** The address of another day. */ toDay: (date: string) => string }) {
-  const { q, todayStr, nowMin, members, records: week } = props;
+  const { q, todayStr, records: week } = props;
   // What was written about the day, and the memos of all its records: read in the diary, not in this list.
   const written = diaryDay(date, props.diary, props.noted).length;
   const isToday = date === todayStr;
@@ -248,10 +248,7 @@ function DayCard({
       {busy}
       {/* The day before and the day after are one tap away: on a phone the calendar lies under the day's records. */}
       <CardHeader className="grid-cols-[1fr_auto] items-center">
-        <CardTitle>
-          {title}
-          <span className="text-muted-foreground text-[13px] font-normal tabular-nums"> · {own.length}건</span>
-        </CardTitle>
+        <CardTitle>{title}</CardTitle>
         <div data-day-step className="flex items-center gap-1">
           <Button asChild variant="ghost" size="icon-lg">
             <a href={toDay(shiftDate(date, -1))} data-cal-link="day" data-cal-date={shiftDate(date, -1)} aria-label="전날" title="전날">
@@ -274,7 +271,7 @@ function DayCard({
       <div data-cal-body className="grid grid-cols-1 gap-3">
         {own.length > 0 ? (
           <div className="px-4">
-            <DayFigures records={own} sum={sum} nutrition={nutrition} isToday={isToday} nowMin={nowMin} averageKcal={averageKcal} />
+            <DayFigures records={own} sum={sum} nutrition={nutrition} isToday={isToday} gaps={feedingGaps(from)} averageKcal={averageKcal} />
           </div>
         ) : (
           nutrition && (
@@ -283,9 +280,7 @@ function DayCard({
             </div>
           )
         )}
-        <CardContent className="px-2 md:px-4">
-          <DayRecords records={own} showAuthor={members.length > 1} gaps={feedingGaps(from)} empty="이 날의 수유·기저귀 기록이 없습니다." />
-        </CardContent>
+        {own.length === 0 && <p className="text-muted-foreground px-4 py-8 text-center text-[13px]">이 날의 수유·기저귀 기록이 없습니다.</p>}
         {written > 0 && (
           <div className="border-t">
             <NavRow page="diary" go={`${link({ view: "diary", baby: babyQ, date: date === todayStr ? undefined : date })}#${dayId(date)}`} icon={<NotebookPen />} title="이 날의 일기·메모" summary={`${written}건`} />

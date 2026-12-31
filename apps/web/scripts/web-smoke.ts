@@ -295,16 +295,19 @@ await turn(page, "header a[data-to=more]", "more");
 check((await page.locator("a:has-text('액세스 토큰')").count()) && (await page.locator("[data-tab][aria-current]").count()) === 0, "account and family are behind the header's button, outside the tabs");
 await turn(page, "[data-back]", "today");
 await turn(page, "[data-tab=records]", "records");
-// the day: feedings and diapers only, earliest first; what was written about it is a line away
-const clocks = await page.$$eval("[data-cal-day] [data-slot=stack-list] > li", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
-check(clocks.length > 3 && clocks.every((t, i) => i === 0 || clocks[i - 1]! <= t), "the day's records are in the order they happened");
-check((await page.textContent("[data-cal-day]"))!.includes("140ml"), "report reflects the edited amount");
-check(!/유산균|체온|몸무게/.test((await page.textContent("[data-cal-day] [data-slot=stack-list]"))!), "the day of this tab lists feedings and diapers only");
+// the day: its totals, and its feedings down a line with the time between them; what was written about it is a line away
+const clocks = await page.$$eval("[data-cal-day] [data-feed-line] [data-fed] time", (els) => els.map((e) => e.textContent ?? ""));
+check(clocks.length > 3 && clocks.every((t, i) => /^\d\d:\d\d$/.test(t) && (i === 0 || clocks[i - 1]! <= t)), "the day's feedings stand down a line in the order they happened");
+check((await page.textContent("[data-cal-day] [data-feed-line]"))!.includes("140ml"), "report reflects the edited amount, beside its bar");
+check((await page.locator("[data-cal-day] [data-feed-line] [data-fed] svg rect").count()) === clocks.length, "each feeding has a bar as long as its amount");
 {
-  // a feeding says how long after the feeding before it it was, as a time
-  const gaps = await page.$$eval("[data-cal-day] [data-slot=stack-list] > li [data-gap]", (els) => els.map((e) => e.textContent!.trim()));
-  check(gaps.length > 0 && gaps.every((g) => /^텀 (\d+시간( \d+분)?|\d+분)$/.test(g)), "a feeding tells the time since the feeding before it");
-  check((await page.locator("[data-cal-day] [data-slot=stack-list] > li:has-text('기저귀') [data-gap]").count()) === 0, "a diaper does not");
+  // between two feedings, how long the baby went without one, as a time
+  const gaps = await page.$$eval("[data-cal-day] [data-feed-line] [data-gap]", (els) => els.map((e) => e.textContent!.trim()));
+  check(gaps.length > 0 && gaps.every((g) => /^(전날부터 )?(\d+시간( \d+분)?|\d+분)$/.test(g)), "the line tells the time between two feedings");
+  check(/^마지막수유(방금|(\d+시간)?(\d+분)?전)$/.test((await page.textContent("[data-cal-day] [data-feed-line] [data-since]"))!.replace(/\s/g, "")), "and today's ends with how long ago the last one was");
+  const day = (await page.textContent("[data-cal-day]"))!;
+  check((await page.locator("[data-cal-day] [data-slot=stack-list], [data-cal-day] [data-track]").count()) === 0 && !/유산균|체온|몸무게|기저귀/.test((await page.textContent("[data-cal-day] [data-feed-line]"))!), "the day has no list of records and no 24-hour track: its line is of feedings only");
+  check(/기저귀1회/.test((await page.textContent("[data-cal-day] [data-totals]"))!.replace(/\s/g, "")) && !/노랑|소변\+대변/.test(day), "a diaper is counted, not listed with its time");
 }
 check(!(await text(page)).includes("양 많음") && /2건/.test((await page.textContent("[data-cal-day] [data-to=diary]")) ?? ""), "a record's memo is not on its line: the day counts it with what was written about it");
 await turn(page, "[data-cal-day] [data-to=diary]", "diary");
@@ -317,7 +320,6 @@ check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-l
 check(await page.evaluate(() => ((r) => r.bottom === innerHeight && r.left === 0 && r.width === document.documentElement.clientWidth)(document.querySelector("[data-tabbar]")!.getBoundingClientRect())), "the tabs stand at the bottom of a wide screen too");
 check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
 check(/비타민 D13µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
-check((await page.locator("[data-cal-day] [data-track-of=feeding] [data-pop]").count()) > 0 && (await page.locator("[data-cal-day] [data-track-of=diaper] [data-pop]").count()) > 0, "report draws today's timeline with a track for feedings and one for diapers");
 check((await page.locator("#calendar a[aria-current=date]").evaluate((e) => e.getBoundingClientRect().height)) < 64, "a day of the calendar is a compact cell");
 const dayTitle = () => page.textContent("[data-cal-day] [data-slot=card-title]");
 const todayTitle = await dayTitle();
@@ -681,7 +683,7 @@ for (const path of pages) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 0, `${path} has no horizontal overflow at 390px`);
   await tappable(page, path);
-  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app?view=doses` || path === `${BASE}/app?view=given` || path === `${BASE}/app?view=records`) {
+  if ((path.startsWith(ADMIN) && path !== `${ADMIN}/` && path !== `${ADMIN}/programs`) || path === `${BASE}/app?view=doses` || path === `${BASE}/app?view=given`) {
     const shown = await page.evaluate(() => ({
       tables: [...document.querySelectorAll("[data-slot=table-container]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,
       lists: [...document.querySelectorAll("[data-slot=stack-list]")].filter((e) => (e as HTMLElement).offsetParent !== null).length,

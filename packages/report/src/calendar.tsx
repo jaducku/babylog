@@ -360,18 +360,7 @@ export function recordItem(r: RecordRow, showAuthor: boolean, gap?: number): Sta
 }
 
 /** The day's records, earliest first, as one list at every width. */
-export function DayRecords({
-  records,
-  showAuthor,
-  gaps,
-  empty = "이 날의 기록이 없습니다.",
-}: {
-  records: RecordRow[];
-  showAuthor: boolean;
-  /** Minutes since the feeding before, by the id of a feeding (feedingGaps). */
-  gaps?: Map<string, number>;
-  empty?: string;
-}) {
+export function DayRecords({ records, showAuthor, empty = "이 날의 기록이 없습니다." }: { records: RecordRow[]; showAuthor: boolean; empty?: string }) {
   if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-[13px]">{empty}</p>;
-  return <StackList until="never" items={records.map((r) => recordItem(r, showAuthor, gaps?.get(r.id)))} />;
+  return <StackList until="never" items={records.map((r) => recordItem(r, showAuthor))} />;
 }
