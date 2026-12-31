@@ -335,13 +335,14 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 /*
  * The baby's figure (packages/report/src/baby-figure.tsx). It is never quite still: it rises and settles,
  * tilts its head, blinks, and waves a hand or wiggles its feet, and a tap makes it hop and laugh once.
+ * The shadow it casts on the scale stays down and narrows as it rises.
  * The page script moves it (client/report.ts, with Motion). Here is only what each part turns about, and
  * which face shows while it laughs (data-giggle). Without the script, or with reduced motion, it is a still drawing.
  */
-[data-baby-figure] :is([data-fig-bob], [data-fig-tilt], [data-fig-eye], [data-fig-wave], [data-fig-kick]) { transform-box: fill-box; }
+[data-baby-figure] :is([data-fig-bob], [data-fig-tilt], [data-fig-eye], [data-fig-wave], [data-fig-kick], [data-fig-shadow]) { transform-box: fill-box; }
 [data-fig-bob] { transform-origin: center bottom; }
 [data-fig-tilt] { transform-origin: center 90%; }
-[data-fig-eye] { transform-origin: center; }
+[data-fig-eye], [data-fig-shadow] { transform-origin: center; }
 [data-fig-wave] { transform-origin: left bottom; }
 [data-fig-kick] { transform-origin: center top; }
 [data-baby-figure][data-giggle] [data-fig-face="calm"] { display: none; }

@@ -173,7 +173,7 @@ function beat(root: ParentNode = document) {
 }
 
 const MIRROR = { ease: "easeInOut", repeat: Infinity, repeatType: "mirror" } as const;
-const FIG_PARTS = "[data-fig-bob], [data-fig-tilt], [data-fig-eye], [data-fig-wave], [data-fig-kick]";
+const FIG_PARTS = "[data-fig-bob], [data-fig-tilt], [data-fig-eye], [data-fig-wave], [data-fig-kick], [data-fig-shadow]";
 let living: { cancel(): void }[] = [];
 let alive: HTMLElement | null = null;
 /** The figure that is shown: a measurement's page has one beside the measurement on a wide screen, and none on a phone. */
@@ -181,7 +181,7 @@ const figure = (root: ParentNode = document) => $$("[data-baby-figure]", root).f
 
 /**
  * The baby's figure (packages/report: BabyFigure) is never quite still: it rises and settles, tilts its head,
- * blinks, and waves a hand or wiggles its feet. One figure moves at a time, and only one that is shown.
+ * blinks, and waves a hand or wiggles its feet. The shadow under it narrows as it rises. One figure moves at a time, and only one that is shown.
  * What each part turns about is in site.css.
  */
 function live(root: ParentNode = document) {
@@ -196,6 +196,7 @@ function live(root: ParentNode = document) {
     if (els.length) living.push(animate(els, keyframes, options));
   };
   run("[data-fig-bob]", { y: [0, -3] }, { ...MIRROR, duration: 3.6 });
+  run("[data-fig-shadow]", { scale: [1, 0.94] }, { ...MIRROR, duration: 3.6 });
   run("[data-fig-tilt]", { rotate: [-2.5, 2.5] }, { ...MIRROR, duration: 5 });
   run("[data-fig-eye]", { scaleY: [1, 1, 0.1, 1] }, { duration: 4.6, times: [0, 0.93, 0.96, 1], ease: "easeInOut", repeat: Infinity });
   run("[data-fig-wave]", { rotate: [0, -16] }, { ...MIRROR, duration: 1.3 });
@@ -215,7 +216,10 @@ function giggle(fig: HTMLElement) {
   };
   for (const a of living) a.cancel();
   living = [];
-  void animate(body, { y: [0, -14, 0, -5, 0], scale: [1, 1.04, 0.97, 1.01, 1] }, { duration: 0.75, times: [0, 0.3, 0.6, 0.8, 1], ease: "easeOut" }).then(done, done);
+  const hop: Parameters<typeof animate>[2] = { duration: 0.75, times: [0, 0.3, 0.6, 0.8, 1], ease: "easeOut" };
+  const shadow = fig.querySelector<SVGElement>("[data-fig-shadow]");
+  if (shadow) void animate(shadow, { scale: [1, 0.78, 1, 0.92, 1] }, hop);
+  void animate(body, { y: [0, -14, 0, -5, 0], scale: [1, 1.04, 0.97, 1.01, 1] }, hop).then(done, done);
 }
 
 // Whether the figure is shown can change with the screen (a phone turned on its side).
