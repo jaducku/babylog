@@ -108,7 +108,7 @@ function InviteBox({ invite, today }: { invite: Invite; today: string }) {
   );
 }
 
-/** Members and inviting, then the babies (their facts are on the baby page). */
+/** Members, each with their part as on the web's family page, inviting, then the babies (their facts are on the baby page). */
 export function FamilySection({ data, run }: { data: Ready; run: Run }) {
   const [invite, setInvite] = useState<Invite | null>(null);
   const [adding, setAdding] = useState(data.babies.length === 0);
@@ -116,13 +116,17 @@ export function FamilySection({ data, run }: { data: Ready; run: Run }) {
   const [birth, setBirth] = useState("");
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        {data.family.members.map((x, i) => (
-          <Badge key={i} variant={x.role === "owner" ? "outline" : "secondary"}>
-            {x.name ?? x.email ?? "이름 없음"}
-          </Badge>
-        ))}
-      </div>
+      <section className="members grid gap-1">
+        <h2 className="text-muted-foreground text-[13px] font-medium">구성원 {data.family.members.length}명</h2>
+        <ul className="divide-y">
+          {data.family.members.map((x, i) => (
+            <li key={i} className="flex min-h-11 items-center justify-between gap-2 py-2">
+              <span className="min-w-0 truncate text-[15px] font-medium">{x.name ?? x.email ?? "이름 없음"}</span>
+              <Badge variant={x.role === "owner" ? "outline" : "secondary"}>{x.role === "owner" ? "관리자" : "구성원"}</Badge>
+            </li>
+          ))}
+        </ul>
+      </section>
       {invite ? (
         <InviteBox invite={invite} today={data.today} />
       ) : (
@@ -131,14 +135,17 @@ export function FamilySection({ data, run }: { data: Ready; run: Run }) {
           가족 초대
         </Button>
       )}
-      <ul className="divide-y border-t">
+      <section className="babies grid gap-1">
+        <h2 className="text-muted-foreground text-[13px] font-medium">아기</h2>
+        <ul className="divide-y">
         {data.babies.map((b) => (
           <li key={b.id} className="flex min-h-11 items-center justify-between gap-2 py-2">
             <span className="text-[15px] font-medium">{b.name}</span>
             <span className="text-muted-foreground text-[13px] tabular-nums">{b.birth_date ? babyAge(b.birth_date, data.today) : "생일 미등록"}</span>
           </li>
         ))}
-      </ul>
+        </ul>
+      </section>
       {!adding && (
         <Button variant="ghost" className="text-muted-foreground -mt-3 h-11 justify-self-start px-2" onClick={() => setAdding(true)}>
           <Plus />
