@@ -31,6 +31,16 @@
   /* More than one baby: the row that chooses one stands above. */
   [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 20.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
+/*
+ * `side:` — where the cards stand in two columns: a tablet on its side or a PC (64rem), and a phone on its side
+ * (45rem wide at least, and too low to be a tablet: it is not drawn larger, so two columns of a phone's width fit).
+ * The app's cards part with this and not with `lg:`, which a phone on its side never reaches.
+ */
+@custom-variant side {
+  @media (min-width: 64rem), (orientation: landscape) and (min-width: 45rem) and (max-height: 39.9375rem) {
+    @slot;
+  }
+}
 /* Side by side, each card has all of that height. */
 @media (min-width: 64rem) and (min-height: 40rem) {
   [data-home] { min-height: min(var(--home-room), 30rem); }
@@ -321,6 +331,22 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 [data-heartbeat="on"] [data-sweep] { display: inline; }
 [data-heartbeat="on"] [data-trace] { opacity: 0.3; }
 [data-heartbeat] [data-beat] { transform-origin: center; }
+
+/*
+ * The baby's figure (packages/report/src/baby-figure.tsx). It is never quite still: it rises and settles,
+ * tilts its head, blinks, and waves a hand or wiggles its feet, and a tap makes it hop and laugh once.
+ * The page script moves it (client/report.ts, with Motion). Here is only what each part turns about, and
+ * which face shows while it laughs (data-giggle). Without the script, or with reduced motion, it is a still drawing.
+ */
+[data-baby-figure] :is([data-fig-bob], [data-fig-tilt], [data-fig-eye], [data-fig-wave], [data-fig-kick]) { transform-box: fill-box; }
+[data-fig-bob] { transform-origin: center bottom; }
+[data-fig-tilt] { transform-origin: center 90%; }
+[data-fig-eye] { transform-origin: center; }
+[data-fig-wave] { transform-origin: left bottom; }
+[data-fig-kick] { transform-origin: center top; }
+[data-baby-figure][data-giggle] [data-fig-face="calm"] { display: none; }
+[data-baby-figure][data-giggle] [data-fig-face="giggle"] { display: inline; }
+[data-fig-tickle] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 
 /* What is folded away (a memo, the nutrition of a day) opens by its own height (where the browser can; elsewhere it simply shows). */
 details[data-fold] { interpolate-size: allow-keywords; }

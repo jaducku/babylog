@@ -39,6 +39,14 @@
   --chart-1: #ff385c;
   --chart-2: #257de0;
   --chart-3: #00b894;
+  --figure-skin: #ffdac8;
+  --figure-shade: #f8bea5;
+  --figure-hair: #6b4a3a;
+  --figure-ink: #3a2a26;
+  --figure-blush: #ffb3bf;
+  --figure-mouth: #b3263f;
+  --figure-girl: #ffb9c6;
+  --figure-boy: #b3d2fa;
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
     "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
   color-scheme: light;
@@ -66,6 +74,11 @@
   --chart-1: #ff5a75;
   --chart-2: #338ced;
   --chart-3: #00a888;
+  --figure-skin: #f6d6c6;
+  --figure-shade: #e3b29c;
+  --figure-hair: #4a3328;
+  --figure-ink: #2e211e;
+  --figure-blush: #f4a9b4;
   color-scheme: dark;
 }
 
@@ -92,6 +105,11 @@
     --chart-1: #ff5a75;
     --chart-2: #338ced;
     --chart-3: #00a888;
+    --figure-skin: #f6d6c6;
+    --figure-shade: #e3b29c;
+    --figure-hair: #4a3328;
+    --figure-ink: #2e211e;
+    --figure-blush: #f4a9b4;
     color-scheme: dark;
   }
 }
@@ -124,6 +142,14 @@
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
+  --color-figure-skin: var(--figure-skin);
+  --color-figure-shade: var(--figure-shade);
+  --color-figure-hair: var(--figure-hair);
+  --color-figure-ink: var(--figure-ink);
+  --color-figure-blush: var(--figure-blush);
+  --color-figure-mouth: var(--figure-mouth);
+  --color-figure-girl: var(--figure-girl);
+  --color-figure-boy: var(--figure-boy);
 }
 
 @layer base {

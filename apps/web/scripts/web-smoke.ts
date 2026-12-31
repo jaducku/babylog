@@ -246,6 +246,42 @@ check(page.url() === `${BASE}/app?view=baby` && (await page.getAttribute("[data-
 check((await page.locator("[data-heartbeat]").count()) === 0, "the heartbeat is on the home only");
 check(/여아/.test((await page.textContent("[data-profile]")) ?? "") && (await page.textContent("[data-profile]"))!.includes("3.25kg"), "the baby page has the basic facts");
 check((await page.textContent("[data-to=weight]"))!.includes("4.25kg") && (await page.textContent("[data-to=temperature]"))!.includes("36.9℃"), "and the latest of each measurement");
+// the baby, drawn at its age, with the measurements around it
+{
+  // (The ring draws in from empty: read it once it has.)
+  await page.waitForFunction(() => Number(document.querySelector("[data-baby-figure] circle[data-draw]")?.getAttribute("stroke-dashoffset")) < 85);
+  await page.waitForTimeout(900);
+  const fig = await page.evaluate(() => {
+    const f = document.querySelector<HTMLElement>("[data-baby-figure]")!;
+    const arc = f.querySelector("circle[data-draw]");
+    return {
+      stage: f.dataset.stage,
+      age: f.querySelector("[data-fig-age]")?.textContent ?? "",
+      chips: [...f.querySelectorAll<HTMLElement>("[data-fig-chip]")].map((c) => c.dataset.figChip),
+      arc: arc ? 100 - Number(arc.getAttribute("stroke-dashoffset")) : 0,
+      girl: arc?.classList.contains("stroke-chart-1"),
+      tools: [...f.querySelectorAll<SVGElement>("[data-fig-tool]")].map((t) => t.dataset.figTool).sort().join(),
+      hidden: f.querySelector("svg")!.getAttribute("aria-hidden"),
+      width: f.getBoundingClientRect().width,
+      rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    };
+  });
+  check(fig.stage === "1" && /생후 61일째/.test(fig.age) && /돌까지 305일/.test(fig.age), `the baby is drawn at its age (two months: swaddled), and says how far the first birthday is (${fig.age})`);
+  check(fig.chips.join() === "height,head,temperature,weight" && fig.tools === "head,height,temperature,weight", "with the four measurements around it, each by the tool that takes it");
+  check(fig.arc > 15 && fig.arc < 18 && fig.girl === true && fig.hidden === "true", `the ring is as full as the first year is over (${fig.arc.toFixed(1)}%), in a girl's colour, and the drawing is not read out`);
+  check(fig.width > 300 && fig.width <= 22.5 * fig.rem + 0.5, `the figure is no wider than a phone's page (${Math.round(fig.width)}px)`);
+  // It is never quite still: the page script moves it (Motion), not the stylesheet.
+  const pose = () => page.evaluate(() => ["bob", "tilt"].map((n) => getComputedStyle(document.querySelector(`[data-fig-${n}]`)!).transform));
+  const before = await pose();
+  await page.waitForFunction((was) => ["bob", "tilt"].every((n, i) => getComputedStyle(document.querySelector(`[data-fig-${n}]`)!).transform !== was[i]), before);
+  check(true, "the baby moves: it rises and settles, and tilts its head");
+  check(await page.evaluate(() => [...document.querySelectorAll("[data-baby-figure] [data-fig-bob], [data-baby-figure] [data-fig-bob] *")].every((e) => getComputedStyle(e).animationName === "none")), "by the page script, with no keyframes in the stylesheet");
+  await page.click("[data-fig-tickle]");
+  await page.waitForSelector("[data-baby-figure][data-giggle]");
+  check(await page.evaluate(() => getComputedStyle(document.querySelector("[data-fig-face=giggle]")!).display !== "none" && getComputedStyle(document.querySelector("[data-fig-face=calm]")!).display === "none"), "a tap on the baby makes it laugh");
+  await page.waitForSelector("[data-baby-figure]:not([data-giggle])");
+  check(await page.evaluate(() => getComputedStyle(document.querySelector("[data-fig-face=giggle]")!).display === "none"), "once");
+}
 await turn(page, "[data-to=weight]", "weight");
 check((await page.locator("[data-line=weight] circle").count()) >= 2, "report draws the weight line");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-line] circle")].every((e) => getComputedStyle(e).opacity === "1"));
@@ -864,7 +900,8 @@ for (const path of ["/tools", "/calls", "/calls?outcome=user_error", "/users", "
 // a tablet or a PC: the app is drawn larger, by one factor, and the home fills the screen (DESIGN.md: 반응형)
 for (const [w, h, root, cols, what] of [
   [390, 844, 16, 1, "a phone"],
-  [844, 390, 16, 1, "a phone on its side"],
+  [844, 390, 16, 2, "a phone on its side"],
+  [667, 375, 16, 1, "a small phone on its side"],
   [820, 1180, 20, 1, "a tablet"],
   [1180, 820, 20, 2, "a tablet on its side"],
   [1280, 720, 20, 2, "a small PC"],
@@ -897,7 +934,9 @@ for (const [w, h, root, cols, what] of [
   const roomy = cols === 2 && h >= 800;
   check(seen.line === roomy && (!roomy || seen.marks > 3), `on ${what} the home ${roomy ? "has today's feedings down the line of the day, beside the two cards" : "is the summary alone"}`);
 }
-for (const [w, h] of [[820, 1180], [1180, 820]] as const) {
+for (const [w, h] of [[820, 1180], [1180, 820], [844, 390], [740, 360]] as const) {
+  // Two columns: a wide screen, or a phone on its side (site.css: `side:`).
+  const side = w >= 1024 || (w > h && w >= 720 && h < 640);
   await page.setViewportSize({ width: w, height: h });
   for (const path of pages.filter((p) => p.startsWith(`${BASE}/app`))) {
     await page.goto(path);
@@ -906,7 +945,17 @@ for (const [w, h] of [[820, 1180], [1180, 820]] as const) {
   await page.goto(`${BASE}/app?view=records`);
   const [cal, day] = await page.evaluate(() => ["#calendar", "[data-cal-day]"].map((q) => Math.round(document.querySelector(q)!.getBoundingClientRect().left)));
   const [calTop, dayTop, weekTop] = await page.evaluate(() => ["#calendar", "[data-cal-day]", "[data-week-card]"].map((q) => Math.round(document.querySelector(q)!.getBoundingClientRect().top)));
-  check(w < 1024 ? cal === day && calTop! < dayTop! && dayTop! < weekTop! : cal! < day! && calTop === dayTop, `at ${w}px the calendar leads: ${w < 1024 ? "the day under it, the week last" : "the day beside it"}`);
+  check(!side ? cal === day && calTop! < dayTop! && dayTop! < weekTop! : cal! < day! && calTop === dayTop, `at ${w}×${h} the calendar leads: ${!side ? "the day under it, the week last" : "the day beside it"}`);
+  // Every tab stands in two columns there, as on a tablet: the baby beside its facts, a measurement beside the baby.
+  for (const [view, a, b] of [["baby", "[data-baby-figure]", "[data-baby-facts]"], ["weight", "[data-baby-figure]", "[data-measure=weight]"], ["doses", "[data-doses-today]", "[data-doses-vaccines]"], ["more", "[data-report] [data-slot=card]", "[data-report] [data-slot=card] ~ [data-slot=card]"]] as const) {
+    await page.goto(`${BASE}/app?view=${view}`);
+    const [l, r] = await page.evaluate(([a, b]) => [a, b].map((q) => { const e = document.querySelector(q!); const box = e?.getBoundingClientRect(); return box && box.width > 0 ? Math.round(box.left) : null; }), [a, b]);
+    check(side ? l != null && r != null && l < r : view === "weight" ? l == null : l === r || r! < l! + 100, `at ${w}×${h} ${view} ${side ? "stands in two columns" : "is one column"}`);
+  }
+  if (side) {
+    await page.goto(`${BASE}/app?view=temperature`);
+    check(await page.evaluate(() => document.querySelector("[data-fig-chip=temperature]")?.getAttribute("aria-current") === "page" && document.querySelector("[data-fig-tool=height]")?.getAttribute("opacity") === "0.3" && !document.querySelector("[data-fig-tool=temperature]")?.hasAttribute("opacity")), `at ${w}×${h} the figure beside a measurement has that one's chip and tool standing out`);
+  }
 }
 // Wide and high enough, the two halves part: the calendar with the week under it fits the height and does not scroll, the day scrolls on its own.
 for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 800, "the lowest such screen"], [1920, 1080, "a PC"]] as const) {
@@ -980,9 +1029,9 @@ for (const [name, path] of screens) {
   for (const scheme of ["light", "dark"] as const) {
     // Without motion: a full-page shot would catch the report before its marks have played in.
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-    // The app is drawn larger on a tablet (upright "t", on its side "l"): those in light only.
+    // The app is drawn larger on a tablet (upright "t", on its side "l"), and a phone on its side ("s") has two columns: those in light only.
     const app = path.startsWith(`${BASE}/app`) && scheme === "light";
-    for (const [w, h, tag] of [[390, 844, "m"], [1280, 900, "d"], ...(app ? ([[820, 1180, "t"], [1180, 820, "l"]] as const) : [])] as const) {
+    for (const [w, h, tag] of [[390, 844, "m"], [1280, 900, "d"], ...(app ? ([[820, 1180, "t"], [1180, 820, "l"], [844, 390, "s"]] as const) : [])] as const) {
       await page.setViewportSize({ width: w, height: h });
       await page.goto(path);
       await page.screenshot({ path: `${process.env.SHOTS}/web-${tag}-${scheme}-${name}.png`, fullPage: true });
