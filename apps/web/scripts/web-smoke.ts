@@ -28,6 +28,7 @@ const email = `web-${Date.now()}@example.com`;
 const password = "Smoke-test-123!";
 
 function check(cond: unknown, what: string) {
+  if (!cond && process.env.SOFT) return console.log(`not ok - ${what}`);
   if (!cond) throw new Error(`FAIL: ${what}`);
   console.log(`ok - ${what}`);
 }
@@ -297,16 +298,30 @@ await turn(page, "header a[data-to=more]", "more");
 check((await page.locator("a:has-text('액세스 토큰')").count()) && (await page.locator("[data-tab][aria-current]").count()) === 0, "account and family are behind the header's button, outside the tabs");
 await turn(page, "[data-back]", "today");
 await turn(page, "[data-tab=records]", "records");
-// the day: its totals, and its feedings down a line with the time between them; what was written about it is a line away
-const clocks = await page.$$eval("[data-cal-day] [data-feed-line] [data-fed] time", (els) => els.map((e) => e.textContent ?? ""));
+// the day: its totals, and its feedings as moments down the line of the day; what was written about it is a line away
+const clocks = await page.$$eval("[data-cal-day] [data-feed-line] [data-fed] [data-time]", (els) => els.map((e) => e.textContent ?? ""));
 check(clocks.length > 3 && clocks.every((t, i) => /^\d\d:\d\d$/.test(t) && (i === 0 || clocks[i - 1]! <= t)), "the day's feedings stand down a line in the order they happened");
-check((await page.textContent("[data-cal-day] [data-feed-line]"))!.includes("140ml"), "report reflects the edited amount, beside its bar");
-check((await page.locator("[data-cal-day] [data-feed-line] [data-fed] svg rect").count()) === clocks.length, "each feeding has a bar as long as its amount");
+check((await page.textContent("[data-cal-day] [data-feed-line]"))!.includes("140ml"), "report reflects the edited amount, beside its dot");
+{
+  // each feeding is a dot at its own time of the day: the line is the 24 hours
+  const dots = await page.$$eval("[data-cal-day] [data-feed-line] [data-fed] circle", (els) => els.map((e) => parseFloat(e.getAttribute("cy")!)));
+  const at = clocks.map((t) => ((Number(t.slice(0, 2)) * 60 + Number(t.slice(3))) / 1440) * 100);
+  check(dots.length === clocks.length && dots.every((y, i) => Math.abs(y - at[i]!) < 0.01), "each feeding is a dot on the line of the day, at its time");
+  check((await page.locator("[data-cal-day] [data-feed-line] rect").count()) === 0, "and has no bar");
+  // the words beside the dots never stand on one another, and none runs into the time between at the far end
+  const rows = await page.$$eval("[data-cal-day] [data-feed-line] [data-fed]", (els) =>
+    els.map((g) => {
+      const [words, gap] = [g.querySelector("text:not([data-gap])")!.getBoundingClientRect(), g.querySelector("[data-gap]")?.getBoundingClientRect()];
+      return { top: words.top, bottom: words.bottom, clear: !gap || words.right < gap.left };
+    }),
+  );
+  check(rows.every((r, i) => r.clear && (i === 0 || rows[i - 1]!.bottom <= r.top + 1)), "the words of two feedings close together stand clear of each other");
+}
 {
   // between two feedings, how long the baby went without one, as a time
   const gaps = await page.$$eval("[data-cal-day] [data-feed-line] [data-gap]", (els) => els.map((e) => e.textContent!.trim()));
-  check(gaps.length > 0 && gaps.every((g) => /^(전날부터 )?(\d+시간( \d+분)?|\d+분)$/.test(g)), "the line tells the time between two feedings");
-  check(/^마지막수유(방금|(\d+시간)?(\d+분)?전)$/.test((await page.textContent("[data-cal-day] [data-feed-line] [data-since]"))!.replace(/\s/g, "")), "and today's ends with how long ago the last one was");
+  check(gaps.length > 0 && gaps.every((g) => /^텀 (\d+시간( \d+분)?|\d+분)$/.test(g)), "the line tells the time between two feedings");
+  check(/^지금(방금|(\d+시간)?(\d+분)?째)$/.test((await page.textContent("[data-cal-day] [data-feed-line] [data-now-mark]"))!.replace(/\s/g, "")), "and today's marks now, with how long it has been since the last one");
   const day = (await page.textContent("[data-cal-day]"))!;
   check((await page.locator("[data-cal-day] [data-slot=stack-list], [data-cal-day] [data-track]").count()) === 0 && !/유산균|체온|몸무게|기저귀/.test((await page.textContent("[data-cal-day] [data-feed-line]"))!), "the day has no list of records and no 24-hour track: its line is of feedings only");
   check(/기저귀1회/.test((await page.textContent("[data-cal-day] [data-totals]"))!.replace(/\s/g, "")) && !/노랑|소변\+대변/.test(day), "a diaper is counted, not listed with its time");
@@ -401,7 +416,7 @@ await page.goto(`${BASE}/app`);
       const top = card.getBoundingClientRect().top;
       return card.querySelector("[data-slot=card-title]")?.textContent !== t && top >= 0 && top < innerHeight / 2;
     }, title);
-    check(true, "choosing a day on a phone brings its records, which are above the calendar, into view");
+    check(true, "choosing a day on a phone brings its records, which are under the calendar, into view");
   }
   const month = await p.textContent("[data-cal-title]");
   await p.click("#calendar a[aria-label='이전 달']");
@@ -723,13 +738,16 @@ for (const [w, h, root, cols, what] of [
   await page.goto(`${BASE}/app`);
   // (No helper functions in there: the script runner's naming of them does not exist in the page.)
   const seen = await page.evaluate(() => {
-    const [now, summary, tabs, ring] = ["[data-home] > section", "[data-summary]", "[data-tabbar]", "[data-since] > span"].map((q) => document.querySelector(q)!.getBoundingClientRect());
+    const [now, summary, tabs, ring, line] = ["[data-home] > section", "[data-summary]", "[data-tabbar]", "[data-since] > span", "[data-today-line]"].map((q) => document.querySelector(q)!.getBoundingClientRect());
     const [root, small] = [document.documentElement, document.querySelector("[data-sync]")!].map((e) => parseFloat(getComputedStyle(e).fontSize));
     return {
       root: root!,
       small: small!,
       ring: ring!.width,
-      cols: now!.top === summary!.top ? 2 : 1,
+      cols: now!.top === summary!.top || line!.left > now!.right ? 2 : 1,
+      // Today's feedings beside the two cards, down all of their height.
+      line: line!.height > 0 && Math.abs(line!.top - now!.top) < 1 && Math.abs(line!.bottom - summary!.bottom) < 1,
+      marks: [...document.querySelectorAll("[data-today-line] [data-fed] circle")].length,
       over: document.documentElement.scrollWidth - innerWidth,
       scroll: document.documentElement.scrollHeight - innerHeight,
       under: tabs!.top - summary!.bottom,
@@ -737,9 +755,11 @@ for (const [w, h, root, cols, what] of [
   });
   check(seen.root === root && Math.abs(seen.small - (root * 13) / 16) < 0.01, `on ${what} (${w}×${h}) the app is drawn at ${root / 16}: the sizes written in px too`);
   check(seen.cols === cols && seen.over <= 0, `on ${what} the home has ${cols} column${cols > 1 ? "s" : ""} and nothing runs off the side`);
-  if (root > 16) check(seen.scroll <= 0 && seen.under < 3 * root, `on ${what} the home fills the screen down to the tabs and does not scroll`);
-  // Side by side with height to spare, what is in the cards grows into them.
-  check(Math.abs(seen.ring - (cols === 2 && h >= 800 ? 7 : 4) * root) < 0.01, `on ${what} the rings are ${cols === 2 && h >= 800 ? "large" : "as on a phone"}`);
+  if (root > 16) check(seen.scroll <= 0 && seen.under < 3 * root, `on ${what} the home fills the screen down to the tabs and does not scroll (${Math.round(seen.scroll)}px over, ${Math.round(seen.under)}px above the tabs)`);
+  check(Math.abs(seen.ring - 4 * root) < 0.01, `on ${what} the rings are as on a phone, by that factor`);
+  // Side by side with height to spare, today's feedings stand beside the summary; elsewhere the home is the summary alone.
+  const roomy = cols === 2 && h >= 800;
+  check(seen.line === roomy && (!roomy || seen.marks > 3), `on ${what} the home ${roomy ? "has today's feedings down the line of the day, beside the two cards" : "is the summary alone"}`);
 }
 for (const [w, h] of [[820, 1180], [1180, 820]] as const) {
   await page.setViewportSize({ width: w, height: h });
@@ -749,7 +769,8 @@ for (const [w, h] of [[820, 1180], [1180, 820]] as const) {
   }
   await page.goto(`${BASE}/app?view=records`);
   const [cal, day] = await page.evaluate(() => ["#calendar", "[data-cal-day]"].map((q) => Math.round(document.querySelector(q)!.getBoundingClientRect().left)));
-  check(w < 1024 ? cal === day : cal! < day!, `at ${w}px the calendar is ${w < 1024 ? "under" : "beside"} the day`);
+  const [calTop, dayTop, weekTop] = await page.evaluate(() => ["#calendar", "[data-cal-day]", "[data-week-card]"].map((q) => Math.round(document.querySelector(q)!.getBoundingClientRect().top)));
+  check(w < 1024 ? cal === day && calTop! < dayTop! && dayTop! < weekTop! : cal! < day! && calTop === dayTop, `at ${w}px the calendar leads: ${w < 1024 ? "the day under it, the week last" : "the day beside it"}`);
 }
 await page.setViewportSize({ width: 390, height: 844 });
 

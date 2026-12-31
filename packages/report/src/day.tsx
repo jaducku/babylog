@@ -14,7 +14,7 @@ export function dayLabel(date: string, todayStr: string): string {
 
 /**
  * A day of feedings and diapers in figures: the totals (how often a diaper was changed is what matters of the
- * diapers, not when), the intake, and the feedings down their line with the time between them.
+ * diapers, not when), the intake, and the feedings as moments down the line of the day.
  */
 export function DayFigures({
   records,
@@ -37,7 +37,7 @@ export function DayFigures({
     <div className="grid grid-cols-1 gap-3">
       <DayTotals sum={sum} />
       {nutrition && <NutritionPanel fold n={nutrition} soFar={isToday} average={averageKcal} />}
-      <FeedLine records={records} gaps={gaps} isToday={isToday} className="py-1" />
+      <FeedLine records={records} gaps={gaps} isToday={isToday} />
     </div>
   );
 }
