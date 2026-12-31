@@ -21,19 +21,19 @@
 
   /*
    * The home is a summary and nothing is under it: its cards share the height left between the baby's row and
-   * the tabs (15.5rem: the header, the page's margins, that row and the tabs), up to a height they still fill well.
+   * the tabs (16rem: the header, the page's margins, that row and the dock of the tabs), up to a height they still fill well.
    */
   [data-home] {
-    --home-room: calc(100dvh - 15.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    --home-room: calc(100dvh - 16rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     min-height: min(var(--home-room), 44rem);
     grid-auto-rows: 1fr;
   }
   /* More than one baby: the row that chooses one stands above. */
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 19.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 20.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 /* Side by side, each card has all of that height. */
 @media (min-width: 64rem) and (min-height: 40rem) {
-  [data-home] { min-height: min(var(--home-room), 30.5rem); }
+  [data-home] { min-height: min(var(--home-room), 30rem); }
 }
 /*
  * `roomy:` — side by side and at least 800px high: the home has 24rem or more of height there (the factor
@@ -44,16 +44,16 @@
 @media (min-width: 64rem) and (min-height: 50rem) {
   /*
    * Three cards have to fit a tablet on its side (41rem high, less a status bar): the page's margins around
-   * the home give way first (1rem each: 13rem with the header, the baby's row and the tabs), then the
+   * the home give way first (1rem each: 13.5rem with the header, the baby's row and the tabs), then the
    * margins inside the two cards of the first column (`roomy:` in the home's classes).
    */
   html[data-area="app"] main:has([data-home]) { padding-block: 1rem; }
   [data-page]:has([data-home]) { gap: 1rem; }
   [data-home] {
-    --home-room: calc(100dvh - 13rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    min-height: min(var(--home-room), 30.5rem);
+    --home-room: calc(100dvh - 13.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height: min(var(--home-room), 30rem);
   }
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 16.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 17.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 
 /* ---------------------------------------------------------------- report calendar (see client/report.ts) */
@@ -124,7 +124,7 @@
 /* ---------------------------------------------------------------- pages (client/report.ts) */
 
 /*
- * The app's frame: the header at the top and the tab bar at the bottom, and the page moves between them.
+ * The app's frame: the header at the top and the dock of the tabs at the bottom, and the page moves between them.
  * Both are fixed to the screen (a sticky header is dragged along when a phone's page bounces at its ends),
  * and the page itself does not bounce.
  */
@@ -166,10 +166,11 @@ body:has([data-tabbar]) > header {
 [data-sync][data-state="out"] > [data-sync-if="out"] { display: inline; }
 [data-sync]:is([data-state="off"], [data-state="out"]) > [data-sync-hint] { display: none; }
 [data-sync]:is([data-state="off"], [data-state="out"]) { color: var(--foreground); font-weight: 500; }
-[data-tabbar] { padding-bottom: env(safe-area-inset-bottom); }
+/* The dock of the tabs floats 0.5rem above the bottom of the screen, or above the phone's own bar there. */
+[data-tabbar] { bottom: max(0.5rem, env(safe-area-inset-bottom)); }
 body:has([data-tabbar]) {
   padding-top: calc(3.5rem + 1px + env(safe-area-inset-top));
-  padding-bottom: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+  padding-bottom: calc(3.5rem + 2px + max(0.5rem, env(safe-area-inset-bottom)));
 }
 body:has([data-tabbar]) [data-pull] { top: calc(3.5rem + env(safe-area-inset-top)); }
 body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }

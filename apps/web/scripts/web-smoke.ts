@@ -345,7 +345,15 @@ await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-repo
 check((await page.locator("[data-week-card] figure[data-week]").count()) === 2 && (await page.locator("[data-week-card] [data-grow]").count()) >= 2, "the tab charts the feedings and diapers of the last 7 days");
 check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "pages change without a page load");
 check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-label"))?.includes("오늘"), "calendar selects today");
-check(await page.evaluate(() => ((r) => r.bottom === innerHeight && r.left === 0 && r.width === document.documentElement.clientWidth)(document.querySelector("[data-tabbar]")!.getBoundingClientRect())), "the tabs stand at the bottom of a wide screen too");
+check(
+  await page.evaluate(() => {
+    const r = document.querySelector("[data-tabbar]")!.getBoundingClientRect();
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const wide = document.documentElement.clientWidth;
+    return Math.abs(innerHeight - r.bottom - rem / 2) < 1 && Math.abs(r.width - 28 * rem) < 1 && Math.abs(r.left + r.right - wide) < 1;
+  }),
+  "on a wide screen the tabs are a dock in the middle of the bottom, clear of the edge and no wider than on a phone",
+);
 {
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForTimeout(400);
@@ -400,7 +408,9 @@ await page.goto(`${BASE}/app`);
     const end = await frame();
     check(top[1] === 0 && top[3] === 0, "the page starts right under the header");
     check(away && back, "on a phone the header leaves as the page is scrolled down and is back as soon as it is scrolled up");
-    check(mid[0] === 400 && end[0] > 400 && [top, mid, end].every((f) => f[2] === 0), "the tabs stay where they are while the page scrolls");
+    check(mid[0] === 400 && end[0] > 400 && [top, mid, end].every((f) => f[2] === 8), "the tabs stay where they are while the page scrolls");
+    const under = await p.evaluate(() => document.querySelector("[data-tabbar]")!.getBoundingClientRect().top - document.querySelector("main")!.getBoundingClientRect().bottom);
+    check(under >= 0, "and the end of the page clears them");
     await p.click("[data-tab=baby]");
     await p.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "baby");
     check(await bar(true), "and another page starts with the header");
@@ -436,8 +446,8 @@ await page.goto(`${BASE}/app`);
   await p.reload();
   await p.waitForSelector("html.pull-on");
   await turn(p, "[data-tab=records]", "records");
-  const bar = await p.evaluate(() => document.querySelector("[data-tabbar]")!.getBoundingClientRect().bottom === innerHeight);
-  check(bar, "on a phone the tabs stand at the bottom of the screen");
+  const bar = await p.evaluate(() => ((r) => [r.left, innerWidth - r.right, innerHeight - r.bottom, parseFloat(getComputedStyle(document.querySelector("[data-tabbar]")!).borderRadius)].join())(document.querySelector("[data-tabbar]")!.getBoundingClientRect()));
+  check(bar === "8,8,8,16", `on a phone the tabs are a dock: rounded, 8px clear of the bottom and the sides of the screen (${bar})`);
   check((await p.locator("section[aria-label='영양']").count()) === 1, "the device works out nutrition too");
   const otherDay = p.locator("#calendar a[data-cal-link=day]:not([aria-current])").first();
   if (await otherDay.count()) {
