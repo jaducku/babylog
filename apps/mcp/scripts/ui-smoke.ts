@@ -104,7 +104,7 @@ async function unfold(app: Frame) {
   await app.waitForSelector(".day button.row");
 }
 /** How many records the now card says today has. */
-const count = (n: number) => `[data-to=records]:has-text('${n}건')`;
+const count = (n: number) => `[data-to=records] [data-count='${n}']`;
 const closed = (app: Frame) => app.waitForSelector("[data-sheet]", { state: "detached" });
 /** Every control can be hit with a thumb. */
 async function tappable(app: Frame, what: string) {
@@ -145,6 +145,13 @@ try {
   await app.waitForTimeout(600);
   check(await app.locator(count(1)).count(), "formula feeding saved with default 120ml, the screen says so, and a second tap does not save twice");
   check(/방금|1분 전/.test((await app.textContent("section[aria-label='지금']"))!), "the top panel counts from the new feeding");
+  {
+    const rows = await app.$$eval("section[aria-label='지금'] [data-since]", (els) =>
+      els.map((e) => ({ h: Math.round(e.getBoundingClientRect().height), size: getComputedStyle(e.querySelector("[data-elapsed]")!).fontSize, today: e.querySelector("[data-today]")!.textContent ?? "" })),
+    );
+    check(rows.length === 2 && rows[0]!.h === rows[1]!.h && rows[0]!.size === rows[1]!.size && rows[0]!.today.includes("120ml"), "now is two rows alike, as on the web's home: since the last feeding and the last diaper, each with what today has come to");
+    check((await app.innerText("[data-to=records]")).includes("수유 1회 · 기저귀 0회"), "and the line to today's records counts its feedings and diapers");
+  }
 
   // breast, left, 15 min
   await app.click("button[aria-label='수유 기록']");
@@ -457,6 +464,7 @@ try {
     await app.click("[data-section=family] button:has-text('가족 초대')");
     await app.waitForSelector(".invite code");
     check(/(\/join\/)?[A-Z0-9]{8}$/.test((await app.textContent(".invite code"))!.trim()), "show_baby_log(view=family) opens the family card, where an invite to send is made");
+    check((await app.locator("[data-section=family] .members li:has-text('관리자')").count()) === 1, "and the members are listed with their part, as on the web");
     await tappable(app, "family");
     await shot(page, "7-family");
     await page.close();
@@ -628,7 +636,7 @@ try {
 
   // a conversation opened again hands over the result of the old call: the screen reads what it is now
   const old = await open("light", "&old=1");
-  await old.app.waitForFunction(() => /[1-9]\d*건/.test(document.querySelector("[data-to=records]")?.textContent ?? ""));
+  await old.app.waitForFunction(() => Number(document.querySelector<HTMLElement>("[data-to=records] [data-count]")?.dataset.count) > 0);
   check(true, "an old result is read again as the screen opens");
   await old.page.close();
   // a day card kept from before there was a diary has none in its result: it is drawn all the same, then read again

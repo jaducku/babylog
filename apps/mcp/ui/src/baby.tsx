@@ -161,7 +161,7 @@ export function MeasurePage({ data, run, type }: { data: Ready; run: Run; type: 
           }}
         />
       </Sheet>
-      {points.length > 0 && <p className="text-muted-foreground text-[13px] break-keep">고치거나 지우려면 그날의 하루 기록에서 기록을 누르세요.</p>}
+      {points.length > 0 && <p className="text-muted-foreground text-[13px] break-keep">고치거나 지우려면 그날 하루 기록의 기록 목록에서 기록을 누르세요.</p>}
       </div>
     </Unit>
   );

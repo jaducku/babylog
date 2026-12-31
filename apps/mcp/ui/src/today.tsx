@@ -13,7 +13,7 @@ import { Recorder } from "./recorder";
 import { Unit } from "./sheet";
 import type { PageProps } from "./types";
 
-/** Now: how long since the last feeding and diaper, today's totals, and the buttons for a new record. */
+/** Now: how long since the last feeding and diaper with what today has come to, and the buttons for a new record. */
 export function TodayPage({ data, run, load, open }: PageProps) {
   // Elapsed times move on.
   const [, tick] = useState(0);
@@ -44,7 +44,18 @@ export function TodayPage({ data, run, load, open }: PageProps) {
           />
         )}
         {warnings.length > 0 && <NavRow page="formula" go={() => open("formula")} icon={<AlertCircle className="text-destructive" />} title={warnings[0]!.text.replace(/\d{4}-\d{2}-\d{2}/g, (d) => shortDate(d, today))} summary={more(warnings.length)} />}
-        <NavRow page="records" go={() => open("records")} icon={<ClipboardList />} title="오늘 기록" summary={data.date === today ? `${data.records.length}건` : undefined} />
+        {/* How often, which the rows above leave out: the same two counts as the web's home. */}
+        <NavRow
+          page="records"
+          go={() => open("records")}
+          icon={<ClipboardList />}
+          title="오늘 기록"
+          summary={
+            <span data-count={data.date === today ? data.records.length : undefined}>
+              수유 {data.today_summary.feedings}회 · 기저귀 {data.today_summary.diapers}회
+            </span>
+          }
+        />
       </div>
     </Unit>
   );
