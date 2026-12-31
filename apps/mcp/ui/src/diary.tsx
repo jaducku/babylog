@@ -73,7 +73,7 @@ export function DiaryPage({ data, run, load }: PageProps) {
       ) : (
         <p className="text-muted-foreground py-6 text-center text-[13px]">{date === today ? "오늘 쓴 일기가 없어요" : "이 날 쓴 일기가 없어요"}</p>
       )}
-      {items.some((i) => i.record) && <p className="text-muted-foreground border-t px-4 py-3 text-[13px] break-keep">기록에 적은 메모는 하루 기록에서 그 기록을 눌러 고쳐요.</p>}
+      {items.some((i) => i.record) && <p className="text-muted-foreground border-t px-4 py-3 text-[13px] break-keep">기록에 적은 메모는 하루 기록의 기록 목록에서 그 기록을 눌러 고쳐요.</p>}
       <div className="border-t px-4 py-4">
         <TapButton size="xl" className="w-full" aria-haspopup="dialog" onClick={() => setDraft("new")}>
           <NotebookPen />

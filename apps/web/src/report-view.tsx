@@ -360,7 +360,7 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const none = <span className="text-muted-foreground font-normal">없음</span>;
   return (
     <div data-home className="roomy:grid-rows-[auto_1fr] roomy:gap-4 grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2">
-      <NowPanel brief last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
+      <NowPanel last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
       <Card data-today-line className="roomy:flex roomy:col-start-2 roomy:row-span-2 roomy:row-start-1 hidden gap-0">
         <CardHeader>
           <CardTitle>오늘 수유</CardTitle>
