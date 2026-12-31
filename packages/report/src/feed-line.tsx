@@ -37,9 +37,9 @@ function Bar({ r, mostMl, mostMin }: { r: RecordRow; mostMl: number; mostMin: nu
   return (
     <svg aria-hidden="true" className="block h-6 w-full">
       {breast ? (
-        <rect x="1" y="9" height="6" width={share(width)} rx="3" strokeWidth="2" className="fill-card stroke-chart-1" />
+        <rect x="1" y="37.5%" height="25%" width={share(width)} rx="8" strokeWidth="2" className="fill-card stroke-chart-1" />
       ) : (
-        <rect x="0" y="8" height="8" width={share(width)} rx="4" className="fill-chart-1" />
+        <rect x="0" y="33.3%" height="33.3%" width={share(width)} rx="8" className="fill-chart-1" />
       )}
     </svg>
   );
