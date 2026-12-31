@@ -104,6 +104,8 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
   const plan = baby?.birth_date ? vaccines.vaccinePlan(baby.birth_date, today, shots) : null;
   const days = repo.summarize(month);
   const records = month.filter((r) => r.local_date === day);
+  // How long after the feeding before it each feeding of the day was: the first one counts from the day before.
+  const gaps = repo.feedingGaps(month);
   const summary = days.find((s) => s.date === day) ?? repo.emptySummary(day);
   const facts = { foods, supplements: supplementFoods, weights: measured, birthDate: baby?.birth_date ?? null };
   // Beside an unfinished today: what the full days before it came to.
@@ -122,6 +124,7 @@ async function dashboard(user: User, babyRef?: string, date?: string) {
     days,
     summary,
     records,
+    gaps: Object.fromEntries(records.flatMap((r) => (gaps.has(r.id) ? [[r.id, gaps.get(r.id)!]] : []))),
     // what was written about the chosen day; the memos of its records are in the records
     diary: written,
     nutrition: dayNutrition(day, { records, ...facts }),

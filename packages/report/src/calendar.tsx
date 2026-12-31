@@ -2,7 +2,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Droplets, Milk, Pill, Tablets, 
 import type { ReactNode } from "react";
 import { Button } from "@babylog/ui/components/button";
 import { cn } from "@babylog/ui/utils";
-import { COLOR, DIAPER, FEED, SIDE, TEXTURE, dayMeasure, measureText, medicineTimes, supplementTimes, won } from "@babylog/core/format";
+import { COLOR, DIAPER, FEED, SIDE, TEXTURE, dayMeasure, measureText, medicineTimes, span, supplementTimes, won } from "@babylog/core/format";
 import { emptySummary, HIGH_TEMP_C, isMeasure, isMedicine, MEASURE_TYPES, MEASURES, recordName, shiftDate, TYPE_NAME, type DaySummary, type RecordRow } from "@babylog/core/records";
 import { StackList, type StackItem } from "@babylog/web-kit/lists";
 import { isHigh, MEASURE_ICON, MeasureValue } from "./measures.js";
@@ -315,8 +315,11 @@ export function TypeIcon({ r, className }: { r: RecordRow; className?: string })
   );
 }
 
-/** A record as a phone row: time · icon · label + figure, then one line of details and author. Its memo is read in the diary (diary.tsx). */
-export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
+/**
+ * A record as a phone row: time · icon · label + figure, then one line of details and author. Its memo is read in the diary (diary.tsx).
+ * A feeding says beside its name how long after the feeding before it it was (`gap`, minutes: feedingGaps).
+ */
+export function recordItem(r: RecordRow, showAuthor: boolean, gap?: number): StackItem {
   const p = recordParts(r);
   const author = showAuthor && r.created_by_name;
   const high = highTemp(r);
@@ -328,7 +331,16 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
         <TypeIcon r={r} className="self-start" />
       </>
     ),
-    title: <span className="text-foreground">{p.label}</span>,
+    title: (
+      <>
+        <span className="text-foreground">{p.label}</span>
+        {gap != null && (
+          <span data-gap className="text-muted-foreground ml-2 text-[13px] font-normal tabular-nums">
+            텀 {span(gap)}
+          </span>
+        )}
+      </>
+    ),
     aside: high != null ? <MeasureValue type="temperature" value={high} className="text-base" /> : p.figure ? <span className="text-base font-semibold">{p.figure}</span> : undefined,
     // One line under the title: what the record held, then who wrote it down.
     lines: [
@@ -348,7 +360,18 @@ export function recordItem(r: RecordRow, showAuthor: boolean): StackItem {
 }
 
 /** The day's records, earliest first, as one list at every width. */
-export function DayRecords({ records, showAuthor, empty = "이 날의 기록이 없습니다." }: { records: RecordRow[]; showAuthor: boolean; empty?: string }) {
+export function DayRecords({
+  records,
+  showAuthor,
+  gaps,
+  empty = "이 날의 기록이 없습니다.",
+}: {
+  records: RecordRow[];
+  showAuthor: boolean;
+  /** Minutes since the feeding before, by the id of a feeding (feedingGaps). */
+  gaps?: Map<string, number>;
+  empty?: string;
+}) {
   if (records.length === 0) return <p className="text-muted-foreground px-2 py-8 text-center text-[13px]">{empty}</p>;
-  return <StackList until="never" items={records.map((r) => recordItem(r, showAuthor))} />;
+  return <StackList until="never" items={records.map((r) => recordItem(r, showAuthor, gaps?.get(r.id)))} />;
 }

@@ -300,6 +300,12 @@ const clocks = await page.$$eval("[data-cal-day] [data-slot=stack-list] > li", (
 check(clocks.length > 3 && clocks.every((t, i) => i === 0 || clocks[i - 1]! <= t), "the day's records are in the order they happened");
 check((await page.textContent("[data-cal-day]"))!.includes("140ml"), "report reflects the edited amount");
 check(!/유산균|체온|몸무게/.test((await page.textContent("[data-cal-day] [data-slot=stack-list]"))!), "the day of this tab lists feedings and diapers only");
+{
+  // a feeding says how long after the feeding before it it was, as a time
+  const gaps = await page.$$eval("[data-cal-day] [data-slot=stack-list] > li [data-gap]", (els) => els.map((e) => e.textContent!.trim()));
+  check(gaps.length > 0 && gaps.every((g) => /^텀 (\d+시간( \d+분)?|\d+분)$/.test(g)), "a feeding tells the time since the feeding before it");
+  check((await page.locator("[data-cal-day] [data-slot=stack-list] > li:has-text('기저귀') [data-gap]").count()) === 0, "a diaper does not");
+}
 check(!(await text(page)).includes("양 많음") && /2건/.test((await page.textContent("[data-cal-day] [data-to=diary]")) ?? ""), "a record's memo is not on its line: the day counts it with what was written about it");
 await turn(page, "[data-cal-day] [data-to=diary]", "diary");
 check(page.url().endsWith("#day-" + (await page.getAttribute("[data-report]", "data-today"))) && (await page.locator("[data-diary-day]").first().innerText()).includes("양 많음"), "and leads to that day of the diary");

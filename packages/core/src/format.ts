@@ -133,6 +133,13 @@ export function longDate(date: string): string {
   return `${y}년 ${m}월 ${d}일`;
 }
 
+/** A length of time from its minutes: "2시간 40분", "3시간", "40분". */
+export function span(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`;
+}
+
 export function ago(iso: string | Date, now = new Date()): string {
   const min = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
   if (min < 1) return "방금";

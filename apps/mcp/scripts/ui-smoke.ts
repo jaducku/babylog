@@ -279,6 +279,12 @@ try {
   await app.click("[data-earlier]");
   await app.waitForSelector(row("100ml"));
   check((await app.locator(".day button.row").count()) > 5 && (await hugs(page, app)), "and the earlier ones on request, in a frame that grows with them");
+  {
+    const gaps = await app.$$eval(".day button.row [data-gap]", (els) => els.map((e) => e.textContent!.trim()));
+    check(gaps.length > 0 && gaps.every((g) => /^텀 (\d+시간( \d+분)?|\d+분)$/.test(g)), "a feeding tells the time since the feeding before it");
+    check((await app.locator(".day button.row:has-text('기저귀') [data-gap]").count()) === 0, "a diaper does not");
+    await shot(page, "5-day-all");
+  }
   check(await app.locator("button[aria-label='다음 날']").isEnabled(), "the next day can be gone to from an earlier one");
 
   // the month unfolds from the date; a day picked there shows its records and takes new ones

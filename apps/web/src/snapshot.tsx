@@ -71,7 +71,8 @@ export function SnapshotReport({ snapshot, query, version }: { snapshot: Snapsho
       todayStr={today}
       nowMin={minutes}
       records={records.filter((r) => r.local_date >= q.from)}
-      monthRecords={records.filter((r) => r.local_date >= `${q.month}-01` && r.local_date <= monthEnd)}
+      // With the day before the month: the first feeding of the month is told how long after the last one it was.
+      monthRecords={records.filter((r) => r.local_date >= shiftDate(`${q.month}-01`, -1) && r.local_date <= monthEnd)}
       measured={records.filter((r) => isMeasure(r.type))}
       given={records.filter((r) => r.type === "supplement" && r.local_date > shiftDate(today, -DOSE_DAYS))}
       diary={diary}

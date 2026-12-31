@@ -45,6 +45,8 @@ export type Dashboard =
       /** The chosen day. */
       summary: DaySummary;
       records: RecordRow[];
+      /** Minutes since the feeding before, by the id of a feeding of the chosen day. */
+      gaps?: Record<string, number>;
       /** What was written in the diary about the chosen day. The memos of its records are read with it. */
       diary: DiaryEntry[];
       nutrition: DayNutrition | null;

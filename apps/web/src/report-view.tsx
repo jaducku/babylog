@@ -7,7 +7,7 @@ import { cn } from "@babylog/ui/utils";
 import { diaryDay, diaryDays, type DiaryEntry } from "@babylog/core/diary-day";
 import { babyAge, measureText, shortDate } from "@babylog/core/format";
 import { dayNutrition, type Food, type SupplementFood } from "@babylog/core/nutrition";
-import { isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
+import { feedingGaps, isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayRecords, daysInMonth, emptyDay, isMonth, MonthCalendar } from "@babylog/report/calendar";
 import { DayFigures, dayLabel } from "@babylog/report/day";
@@ -287,7 +287,7 @@ function DayCard({
           )
         )}
         <CardContent className="px-2 md:px-4">
-          <DayRecords records={own} showAuthor={members.length > 1} empty="이 날의 수유·기저귀 기록이 없습니다." />
+          <DayRecords records={own} showAuthor={members.length > 1} gaps={feedingGaps(from)} empty="이 날의 수유·기저귀 기록이 없습니다." />
         </CardContent>
         {written > 0 && (
           <div className="border-t">
@@ -445,7 +445,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
   const weekSums = new Map(summarize(records.filter(isFed)).map((d) => [d.date, d]));
   const week = Array.from({ length: q.days }, (_, i) => shiftDate(q.from, i));
   const { month, selected } = q;
-  const byDate = new Map(summarize(monthRecords.filter(isFed)).map((d) => [d.date, d]));
+  const byDate = new Map(summarize(monthRecords.filter((r) => isFed(r) && r.local_date.startsWith(month))).map((d) => [d.date, d]));
   const thisMonth = todayStr.slice(0, 7);
   // Without the page script a chosen day opens at its records (above the calendar on a phone), another month at the calendar.
   const at = (o: Record<string, string | undefined>, anchor: "day" | "calendar") => `${link({ view: "records", baby: babyQ, ...o })}#${anchor}`;
