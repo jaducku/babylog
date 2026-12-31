@@ -22,6 +22,7 @@ class ToolError extends Error {}
 const READS: Record<string, string[] | true> = {
   get_dashboard: true,
   get_records: true,
+  manage_community: ["feed", "read"],
   manage_diary: ["list"],
   manage_formula: ["list", "catalog"],
   manage_supplements: ["list"],

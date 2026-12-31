@@ -59,9 +59,10 @@ export const TABS = [
       cut: ["m8.5 8.5 7 7"],
     },
   },
+  // The family's own diary, and the community beside it, where a day or an entry is shared with other families.
   {
     id: "diary",
-    label: "일기",
+    label: "일기·수다",
     icon: NotebookPen,
     solid: {
       fill: ["M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"],
@@ -74,11 +75,12 @@ export type Tab = (typeof TABS)[number]["id"];
 export const isTab = (v: unknown): v is Tab => TABS.some((t) => t.id === v);
 
 /** Every page, in the order they slide past: a tab, then the pages opened from it. `more` (family, account) is opened from the header. */
-export type PageId = Tab | "trend" | MeasureType | "given" | "vaccines" | "formula" | "family" | "more";
+/** `community` is a card of the MCP App only: on the web it is pages of the server (apps/web/src/community.tsx), not of the report. */
+export type PageId = Tab | "trend" | MeasureType | "given" | "vaccines" | "formula" | "family" | "more" | "community";
 export const PAGES: readonly PageId[] = ["today", "baby", ...MEASURE_TYPES, "records", "trend", "doses", "given", "vaccines", "diary", "more", "formula", "family"];
 /** The tab a page belongs to; none for the pages opened from elsewhere. */
 export const tabOf = (page: PageId): Tab | null =>
-  isTab(page) ? page : isMeasure(page) ? "baby" : page === "trend" ? "records" : page === "given" || page === "vaccines" ? "doses" : null;
+  isTab(page) ? page : isMeasure(page) ? "baby" : page === "trend" ? "records" : page === "given" || page === "vaccines" ? "doses" : page === "community" ? "diary" : null;
 export const tabLabel = (tab: Tab) => TABS.find((t) => t.id === tab)!.label;
 
 /** The icon of a tab: a line drawing, filled in for the tab that is open. */

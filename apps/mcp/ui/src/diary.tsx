@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, NotebookPen, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessagesSquare, NotebookPen, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { DIARY_MAX, diaryDay } from "@babylog/core/diary-day";
 import { shiftDate } from "@babylog/core/records";
 import { diaryDate, DiaryList } from "@babylog/report/diary";
+import { NavRow } from "@babylog/report/nav";
 import { Button } from "@babylog/ui/components/button";
 import { Input } from "@babylog/ui/components/input";
 import { Textarea } from "@babylog/ui/components/textarea";
@@ -18,7 +19,7 @@ import type { DiaryEntry, PageProps } from "./types";
  * The diary of one day: what was written about it, and the memos kept with its records, in order of time.
  * It is written and corrected here; a memo is corrected with its record, on the day's card. The arrows go a day back and forth.
  */
-export function DiaryPage({ data, run, load }: PageProps) {
+export function DiaryPage({ data, run, load, open }: PageProps) {
   const { today, date } = data;
   const { notify } = useUi();
   const baby = data.baby!;
@@ -79,6 +80,10 @@ export function DiaryPage({ data, run, load }: PageProps) {
           <NotebookPen />
           일기 쓰기
         </TapButton>
+      </div>
+      {/* The diary is the family's own; what is shared with other families is the community's. */}
+      <div className="border-t">
+        <NavRow page="community" icon={<MessagesSquare />} title="커뮤니티" summary="다른 가족과 나누는 글" go={() => open("community")} />
       </div>
       <Sheet open={draft != null} onClose={() => setDraft(null)} title={editing ? "일기 고치기" : `${diaryDate(date)} 일기`}>
         {draft != null && (

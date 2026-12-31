@@ -21,7 +21,7 @@ import { Ago, NowPanel } from "@babylog/report/now";
 import { ProfileTable } from "@babylog/report/profile";
 import { VaccineCard, VaccineTodo } from "@babylog/report/vaccines";
 import { LinkTabs } from "@babylog/web-kit/lists";
-import { AppTabs } from "./app-tabs.js";
+import { AppTabs, DiarySwitch } from "./app-tabs.js";
 
 /**
  * The report as a pure view: portal.tsx reads the query and loads the
@@ -682,6 +682,7 @@ function Diary({ q, todayStr, diary, noted, members, babyQ }: ReportProps & { ba
   const thisMonth = todayStr.slice(0, 7);
   return (
     <div data-diary-page className="grid grid-cols-1 gap-4 md:gap-6">
+      <DiarySwitch active="diary" diary={link({ view: "diary", baby: babyQ })} />
       <Card className="gap-4 pb-4">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
