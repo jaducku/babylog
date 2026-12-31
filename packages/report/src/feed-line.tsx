@@ -11,6 +11,9 @@ import type { RecordRow } from "@babylog/core/records";
  * All of it is one SVG (the site's CSP allows no inline styles, so nothing else can stand at a share of a
  * height): places down the line are in %, places across it in em of the line's own text, so it grows with
  * the page (DESIGN.md: 넓은 화면의 웹 앱). A filled dot is from a bottle, a hollow one from the breast.
+ *
+ * The web draws it on the server and keeps "now" moving with its page script (data-now-mark); the MCP App
+ * draws it again as time passes.
  */
 
 /** Short names beside the time: what the amount is of. */
@@ -79,7 +82,7 @@ export function FeedLine({
   const nowRow = rows[fed.length] ?? 100;
   const soFar = nowMin != null ? Math.round(nowMin - minutes(last.local_time)) : 0;
   return (
-    <div className={cn("py-3", fill && "flex min-h-72 flex-1 flex-col", className)}>
+    <div className={cn("@container py-3", fill && "flex min-h-72 flex-1 flex-col", className)}>
       <svg data-feed-line role="group" aria-label="수유 타임라인" className={cn("block w-full overflow-visible text-[15px]", fill && height === "h-96" ? "min-h-0 flex-1" : height)}>
         {/* The day so far, and what is left of it. */}
         <line data-line="past" x1={X.line} x2={X.line} y1="0%" y2={share(nowAt)} strokeWidth="2" className="stroke-muted-foreground/40" />
@@ -104,7 +107,8 @@ export function FeedLine({
               <circle cx={X.line} cy={dot} r="0.4em" strokeWidth="2" className={cn("stroke-chart-1", breast ? "fill-card" : "fill-chart-1")} />
               <text x={X.text} y={row} dy="0.35em" className="fill-foreground font-semibold tabular-nums">
                 <tspan data-time>{r.local_time}</tspan>
-                <tspan dx="0.5em" className="fill-muted-foreground text-[13px] font-normal">
+                {/* Where the line is narrow a breast with its side goes unnamed: the hollow dot and the minutes say it. */}
+                <tspan dx="0.5em" className={cn("fill-muted-foreground text-[13px] font-normal", breast && r.side && "@max-xs:hidden")}>
                   {KIND[r.feed_kind ?? ""] ?? "수유"}
                 </tspan>
                 {(figure || (breast && r.side)) && (
@@ -115,7 +119,11 @@ export function FeedLine({
               </text>
               {gap != null && (
                 <text data-gap x="100%" y={row} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
-                  <tspan className="text-[13px]">텀 {span(gap)}</tspan>
+                  <tspan className="text-[13px]">
+                    {/* Narrower still, the time alone: it stands where the gap always stands. */}
+                    <tspan className="@max-2xs:hidden">텀 </tspan>
+                    {span(gap)}
+                  </tspan>
                 </text>
               )}
             </g>
