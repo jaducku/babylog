@@ -17,7 +17,10 @@ import { Sheet, Unit } from "./sheet";
 import { BabyTabs } from "./today";
 import type { Baby, PageProps, Ready, Run } from "./types";
 
-/** The baby: the basic facts and the latest of each measurement, each of which opens its own screen. */
+/**
+ * The baby: the latest of each measurement, each of which opens its own screen, the vaccinations, then the basic facts.
+ * What is measured comes first: it is what changes. The facts that do not are read and corrected under it.
+ */
 export function BabyPage({ data, run, load, open }: PageProps) {
   const baby = data.baby!;
   const counts = data.vaccine_counts;
@@ -25,22 +28,7 @@ export function BabyPage({ data, run, load, open }: PageProps) {
   return (
     <Unit id="baby" title="아기" aside={baby.name}>
       <BabyTabs data={data} load={load} className="border-b px-4 py-2" />
-      <section data-section="profile" className="px-4 py-2">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold">기본정보</h2>
-          <Button variant="ghost" className="text-muted-foreground -mr-3 h-11 px-3" aria-expanded={editing} onClick={() => setEditing(!editing)}>
-            <Pencil />
-            {editing ? "닫기" : "고치기"}
-          </Button>
-        </div>
-        <Collapse show={editing}>
-          <ProfileForm key={baby.id} baby={baby} today={data.today} run={run} onDone={() => setEditing(false)} />
-        </Collapse>
-        <Collapse show={!editing}>
-          <ProfileTable baby={baby} todayStr={data.today} />
-        </Collapse>
-      </section>
-      <section data-section="measures" className="grid grid-cols-1 gap-2 border-t pt-4">
+      <section data-section="measures" className="grid grid-cols-1 gap-2 pt-4">
         <h2 className="px-4 font-semibold">측정</h2>
         <MeasureTable measures={data.measures} todayStr={data.today} to={(type) => () => open(type)} />
       </section>
@@ -67,6 +55,21 @@ export function BabyPage({ data, run, load, open }: PageProps) {
           }
         />
       </div>
+      <section data-section="profile" className="border-t px-4 py-2">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">기본정보</h2>
+          <Button variant="ghost" className="text-muted-foreground -mr-3 h-11 px-3" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+            <Pencil />
+            {editing ? "닫기" : "고치기"}
+          </Button>
+        </div>
+        <Collapse show={editing}>
+          <ProfileForm key={baby.id} baby={baby} today={data.today} run={run} onDone={() => setEditing(false)} />
+        </Collapse>
+        <Collapse show={!editing}>
+          <ProfileTable baby={baby} todayStr={data.today} />
+        </Collapse>
+      </section>
     </Unit>
   );
 }

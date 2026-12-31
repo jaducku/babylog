@@ -1,6 +1,6 @@
 import { CircleDashed, Ruler, Tablets, Thermometer, Weight, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { gramsDelta, measureDelta, measureText } from "@babylog/core/format";
+import { gramsDelta, measureDelta, measureText, shortDate } from "@babylog/core/format";
 import { HIGH_TEMP_C, MEASURE_TYPES, MEASURES, TYPE_NAME, type Measurement, type Measurements, type MeasureType, type RecordRow } from "@babylog/core/records";
 import { cn } from "@babylog/ui/utils";
 import { NavRow, type Go } from "./nav.js";
@@ -35,10 +35,14 @@ export function MeasureValue({ type, value, className }: { type: MeasureType; va
 /** A moment of the family's day, as a number to place it by (the local time read as UTC). */
 type Timed = Pick<Measurement, "local_date" | "local_time">;
 const DAY = 86_400_000;
-const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
 const time = (r: Timed) => Date.parse(`${r.local_date}T${r.local_time}:00Z`);
 const pct = (v: number) => `${Math.round(v * 10000) / 100}%`;
-const when = (r: Timed, todayStr: string) => `${r.local_date === todayStr ? "오늘" : short(r.local_date)} ${r.local_time}`;
+const when = (r: Timed, todayStr: string) => `${r.local_date === todayStr ? "오늘" : shortDate(r.local_date, todayStr)} ${r.local_time}`;
+/** A row's moment: the day and the time, or for a day long ago (written with its year) the day alone. */
+const stamp = (r: Timed, todayStr: string) => {
+  const day = shortDate(r.local_date, todayStr);
+  return day.length > 5 ? day : `${day} ${r.local_time}`;
+};
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
 /** "5일 만에 +140g" / "같은 날 +0.4℃" */
@@ -233,7 +237,7 @@ export function MeasureBody({
           )}
         </dl>
       )}
-      {line.length > 1 && <MeasureLine type={type} points={line} doses={given} />}
+      {line.length > 1 && <MeasureLine type={type} points={line} doses={given} todayStr={todayStr} />}
       {/* One measurement alone is already the figure above. */}
       {listed.length > 1 && (
         <div className="grid grid-cols-1 gap-2">
@@ -244,7 +248,7 @@ export function MeasureBody({
                 return (
                   <li key={dose.id} data-dose className="text-muted-foreground flex min-h-11 items-center gap-3 px-3 py-2 tabular-nums">
                     <span className="w-24 shrink-0">
-                      {short(dose.local_date)} {dose.local_time}
+                      {stamp(dose, todayStr)}
                     </span>
                     <Tablets aria-hidden="true" className="size-4 shrink-0" />
                     <span className="min-w-0 break-keep">
@@ -258,7 +262,7 @@ export function MeasureBody({
               return (
                 <li key={r.id} className="flex min-h-11 items-center gap-3 px-3 py-2 tabular-nums">
                   <span className="text-muted-foreground w-24 shrink-0">
-                    {short(r.local_date)} {r.local_time}
+                    {stamp(r, todayStr)}
                   </span>
                   <MeasureValue type={type} value={r.value} />
                   <span className="text-muted-foreground ml-auto text-right text-[13px] break-keep">{before && change(type, before, r)}</span>
@@ -272,7 +276,7 @@ export function MeasureBody({
   );
 }
 
-function MeasureLine({ type, points, doses }: { type: MeasureType; points: Measurement[]; doses: RecordRow[] }) {
+function MeasureLine({ type, points, doses, todayStr }: { type: MeasureType; points: Measurement[]; doses: RecordRow[]; todayStr: string }) {
   const fever = type === "temperature";
   const values = points.map((p) => p.value);
   const { yMin, yMax } = scale(type, values);
@@ -290,7 +294,8 @@ function MeasureLine({ type, points, doses }: { type: MeasureType; points: Measu
   const name = TYPE_NAME[type];
   // A temperature's days are told apart by a line at each midnight.
   const nights = fever ? Array.from({ length: Math.floor(t1 / DAY) - Math.floor(t0 / DAY) }, (_, i) => (Math.floor(t0 / DAY) + i + 1) * DAY) : [];
-  const edge = (r: Timed & { id: string }) => (r.id === "birth" ? `출생 ${short(r.local_date)}` : fever ? `${short(r.local_date)} ${r.local_time}` : short(r.local_date));
+  const day = (r: Timed) => shortDate(r.local_date, todayStr);
+  const edge = (r: Timed & { id: string }) => (r.id === "birth" ? `출생 ${day(r)}` : fever ? `${day(r)} ${r.local_time}` : day(r));
   return (
     <div data-rise data-line={type} className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
       <svg aria-hidden="true" className="h-32 w-8 overflow-visible text-[13px] tabular-nums sm:h-40">

@@ -279,6 +279,12 @@ try {
   await app.click("[data-earlier]");
   await app.waitForSelector(row("100ml"));
   check((await app.locator(".day button.row").count()) > 5 && (await hugs(page, app)), "and the earlier ones on request, in a frame that grows with them");
+  {
+    const gaps = await app.$$eval(".day button.row [data-gap]", (els) => els.map((e) => e.textContent!.trim()));
+    check(gaps.length > 0 && gaps.every((g) => /^텀 (\d+시간( \d+분)?|\d+분)$/.test(g)), "a feeding tells the time since the feeding before it");
+    check((await app.locator(".day button.row:has-text('기저귀') [data-gap]").count()) === 0, "a diaper does not");
+    await shot(page, "5-day-all");
+  }
   check(await app.locator("button[aria-label='다음 날']").isEnabled(), "the next day can be gone to from an earlier one");
 
   // the month unfolds from the date; a day picked there shows its records and takes new ones
@@ -301,7 +307,7 @@ try {
   await into(app, "trend");
   await app.waitForSelector("[data-section=period] svg[aria-label='일별 수유']");
   await app.click("[data-section=period] svg[aria-label='일별 수유']", { position: { x: 80, y: 60 } });
-  check(/\d+회 · \d+ml/.test((await app.textContent("[data-section=period] [aria-live=polite]")) ?? ""), "tapping a day of the trend reads its values");
+  check(/\d+ml · \d+회/.test((await app.textContent("[data-section=period] [aria-live=polite]")) ?? ""), "tapping a day of the trend reads its values, the amount its bars are of first");
   await app.click("[data-section=period] [role=radio]:has-text('14일')");
   await app.waitForFunction(() => document.querySelector("[data-section=period]")?.textContent?.includes("하루 평균") && document.querySelector("[data-section=period] [data-state=on]")?.textContent === "14일");
   check(true, "the trend covers a longer period");
@@ -455,7 +461,8 @@ try {
     await app.fill(".add-cans input[type=date]", inDays(20));
     await app.click(".add-cans button:has-text('추가')");
     await app.waitForSelector(".product:has-text('새 통 2개')");
-    check(await app.locator(".formula-alerts:has-text('미개봉')").count(), "can expiring within 30 days is flagged");
+    check(await app.locator(".cans li:has-text('D-10') .text-destructive").count(), "can expiring within 30 days is flagged on its own line");
+    check((await app.locator(".formula-alerts").count()) === 0, "and not a second time above the products");
     await app.click("button[aria-label='사용 중인 통 가격 고치기']");
     await app.fill(".can-price input", "25000");
     await app.click(".can-price button:has-text('저장')");
@@ -489,8 +496,8 @@ try {
     await app.click("[data-sheet] button:has-text('저장')");
     await closed(app);
     await into(app, "records");
-    await app.waitForSelector(row("앱솔루트 명작 2단계 · 538원"));
-    check(true, "formula feeding saved with its product and cost");
+    await app.waitForSelector(row("앱솔루트 명작 2단계"));
+    check((await app.locator(row("538원")).count()) === 0 && (await app.locator(":text('분유 비용 538원')").count()) > 0, "formula feeding saved with its product; its cost is in the day's total, not on its line");
     await page.close();
   }
 
@@ -519,7 +526,10 @@ try {
       const t = await tool("show_baby_log", { view: "trend", type: "feeding", days: 7 });
       await t.app.waitForSelector("h1:has-text('수유 추이')");
       await t.app.waitForSelector("svg[aria-label='일별 수유']");
-      check((await t.app.locator("svg[aria-label='일별 기저귀']").count()) === 0 && /136kcal/.test((await t.app.textContent(".period")) ?? ""), "view=trend opens the trend of that type, with average energy");
+      const period = (await t.app.textContent(".period")) ?? "";
+      check((await t.app.locator("svg[aria-label='일별 기저귀']").count()) === 0 && period.includes("기록한 날의 하루 평균(오늘 제외)"), "view=trend opens the trend of that type");
+      // Today's energy (136kcal so far) is of a day that is not over: it is not taken for an average.
+      check(!period.includes("136kcal"), "an average leaves out today, which is not over");
       await tappable(t.app, "trend");
       check(await hugs(t.page, t.app), "the trend card is as tall as what is in it");
       await shot(t.page, "12-trend-feeding");

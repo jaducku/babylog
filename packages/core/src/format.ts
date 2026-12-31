@@ -106,6 +106,40 @@ export function won(n: number): string {
   return `${Math.round(n).toLocaleString("ko-KR")}원`;
 }
 
+/**
+ * A date in a line: "12/31". A bare month and day is read as the nearest such day, so a date more than
+ * half a year from today carries its year: "2027/8/10". Dates are written two ways only: this, and the
+ * long one of a heading (dayLabel in @babylog/report, longDate).
+ */
+export function shortDate(date: string, todayStr: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const near = Math.abs(Date.parse(date) - Date.parse(todayStr)) <= 183 * 86_400_000;
+  return `${near ? "" : `${y}/`}${m}/${d}`;
+}
+
+/** A moment as the database words it ("2026-12-31 07:25", or a date alone) → "12/31 07:25". */
+export function shortStamp(stamp: string, todayStr: string): string {
+  return `${shortDate(stamp.slice(0, 10), todayStr)}${stamp.slice(10)}`;
+}
+
+/** Today's date ("YYYY-MM-DD") in a time zone. */
+export function todayIn(timezone: string, now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** "2026-11-02" → "2026년 11월 2일": a date on its own, where the year matters (a birthday). */
+export function longDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${y}년 ${m}월 ${d}일`;
+}
+
+/** A length of time from its minutes: "2시간 40분", "3시간", "40분". */
+export function span(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`;
+}
+
 export function ago(iso: string | Date, now = new Date()): string {
   const min = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
   if (min < 1) return "방금";

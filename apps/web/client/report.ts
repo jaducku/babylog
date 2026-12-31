@@ -17,10 +17,12 @@
  * - Pages: a tapped tab or line (a[data-nav]) is fetched and the report swapped, sliding in from the
  *   side it lies on while the mark of the chosen tab glides to it; going back returns to where the
  *   page was scrolled to.
+ * - Records: the page is drawn at once from the records on the device (the service worker, sw/sw.tsx), also
+ *   with no connection. When the app comes into view (opened, come back to, the connection returns) and those
+ *   records were read more than a minute ago, they are read again once and the report is swapped in place.
+ *   Not on a timer. When that cannot be done, the records stay and the line under the baby's name says so.
  * - Pull to refresh: pulling down from the top of the page (touch) asks for the
- *   same address with the sync flag and swaps the report in place. This is the
- *   only thing that fetches new records: with the service worker (sw/sw.tsx)
- *   every other request here is answered on the device.
+ *   same address with the sync flag and swaps the report in place, at any time.
  * - A new day: the report is drawn again from the records on the device.
  */
 import { animate, inView, stagger } from "motion";
@@ -47,6 +49,7 @@ const ringOffset = (c: SVGCircleElement) => {
 };
 
 function tick() {
+  showSync();
   for (const t of $$<HTMLTimeElement>("time[data-ago]")) {
     const text = ago(t.dateTime);
     if (t.textContent !== text) t.textContent = text;
@@ -218,7 +221,7 @@ async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement 
     // Mark the chosen day at once, before its records arrive.
     const date = opts.link.dataset.calDate;
     for (const a of $$("[data-cal-link=day][aria-current]", root)) a.removeAttribute("aria-current");
-    (date ? root.querySelector(`[data-cal-date="${date}"]`) : opts.link)?.setAttribute("aria-current", "date");
+    (date ? root.querySelector(`[data-cal-grid] [data-cal-date="${date}"]`) : opts.link)?.setAttribute("aria-current", "date");
   }
   const busy = setTimeout(() => root.setAttribute("aria-busy", "true"), 120);
   try {
@@ -257,7 +260,10 @@ async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement 
     clearTimeout(busy);
     if ((e as Error)?.name !== "AbortError") location.assign(url);
   } finally {
-    if (ctrl === own) ctrl = undefined;
+    if (ctrl === own) {
+      ctrl = undefined;
+      if (unread) void revalidate();
+    }
   }
 }
 
@@ -330,7 +336,10 @@ async function turn(url: string, opts: { push?: boolean; y?: number } = {}) {
   } catch (e) {
     if ((e as Error)?.name !== "AbortError") location.assign(url);
   } finally {
-    if (ctrl === own) ctrl = undefined;
+    if (ctrl === own) {
+      ctrl = undefined;
+      if (unread) void revalidate();
+    }
   }
 }
 
@@ -382,10 +391,25 @@ function syncHref(): string {
 }
 
 /**
- * Load the current address again and swap the report: with new records from the server (`sync`), or
- * from those on the device. False when it could not be loaded; null when a calendar move took over.
+ * How the records on the device stand with the server, when not simply read from it: "off" when the last reading
+ * could not reach it, "out" when the login had ended. Shown in the line under the baby's name (SyncLine), which a
+ * swap of the report draws anew.
  */
-async function refresh(sync = true): Promise<boolean | null> {
+let syncState: "off" | "out" | undefined;
+
+function showSync(state: "off" | "out" | "busy" | undefined = syncState) {
+  for (const line of $$("[data-sync]")) {
+    if (state) line.dataset.state = state;
+    else delete line.dataset.state;
+  }
+}
+
+/**
+ * Load the current address again and swap the report: with new records from the server (`sync`), or
+ * from those on the device. False when it could not be loaded; null when a calendar move or another page took over.
+ * `quiet`: nobody asked (the app came into view), so a login that has ended does not take the page away.
+ */
+async function refresh(sync = true, quiet = false): Promise<boolean | null> {
   const own = (ctrl = new AbortController());
   const timeout = setTimeout(() => own.abort(), REFRESH_TIMEOUT);
   const url = sync ? syncHref() : location.href;
@@ -395,20 +419,52 @@ async function refresh(sync = true): Promise<boolean | null> {
     const next = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html").querySelector(REPORT) : null;
     if (ctrl !== own) return null;
     if (!next || outdated) {
+      const out = res.type === "opaqueredirect";
+      if (sync) syncState = out ? "out" : "off";
       // Signed out, no longer the report, or a newer build: let the browser go where the server sends it.
-      if (res.ok || res.type === "opaqueredirect") location.replace(url);
+      if (res.ok || (out && !quiet)) location.replace(url);
       return false;
     }
+    if (sync) syncState = undefined;
     document.querySelector(REPORT)?.replaceWith(next);
     tick();
     beat(next);
     return true;
   } catch {
-    return ctrl === own ? false : null;
+    if (ctrl !== own) return null;
+    if (sync) syncState = "off";
+    return false;
   } finally {
     clearTimeout(timeout);
     if (ctrl === own) ctrl = undefined;
+    showSync();
+    // The report was being drawn again for a new day when the app came into view: read the records now.
+    if (!sync && unread) void revalidate();
   }
+}
+
+/** Records read longer ago than this are read again when the app comes into view. */
+const STALE = 60_000;
+/** A reading that a tapped page or day cut short: it is taken up again when that has arrived. */
+let unread = false;
+
+/**
+ * The app has come into view: opened, come back to from another app, or the connection has returned. What is on the
+ * screen is the records on the device, which another member of the family may have added to since. Read them again,
+ * once, when they are more than a minute old. Never on a timer: a page left open does not ask the server anything.
+ */
+async function revalidate() {
+  unread = false;
+  const report = document.querySelector<HTMLElement>(REPORT);
+  if (!report?.dataset.synced || document.visibilityState !== "visible" || outdated) return;
+  if (Date.now() - new Date(report.dataset.synced).getTime() < STALE) return;
+  if (ctrl) return void (unread = true);
+  if (!navigator.onLine) {
+    syncState = "off";
+    return showSync();
+  }
+  showSync("busy");
+  unread = (await refresh(true, true)) === null;
 }
 
 /** Past midnight "today" on the page is yesterday: draw it again, from the records on the device. */
@@ -533,8 +589,26 @@ const wake = () => {
   newDay();
 };
 tick();
+// Every half minute the figures on the page move on (elapsed times, the rings, a new day). No request is made.
 setInterval(wake, 30_000);
-document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
+// Coming into view is when the records are read again: once, and only when they are more than a minute old.
+const seen = () => {
+  // First the reading: when it starts, a new day is drawn with it.
+  void revalidate();
+  wake();
+};
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && seen());
+addEventListener("pageshow", (e) => e.persisted && seen());
+addEventListener("online", () => void revalidate());
+addEventListener("offline", () => {
+  // Said at once only when what is on the screen is not fresh; a later reading that fails says it otherwise.
+  const at = document.querySelector<HTMLElement>(REPORT)?.dataset.synced;
+  if (at && Date.now() - new Date(at).getTime() >= STALE) {
+    syncState = "off";
+    showSync();
+  }
+});
 intro();
+void revalidate();
 const pill = document.querySelector<HTMLElement>("[data-pull]");
 if (pill) pullToRefresh(pill);

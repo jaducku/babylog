@@ -1,7 +1,6 @@
-import { AlertTriangle, ChevronLeft, Minus, PackageOpen, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { ChevronLeft, Minus, PackageOpen, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useState } from "react";
-import { Alert, AlertDescription } from "@babylog/ui/components/alert";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
 import { Input } from "@babylog/ui/components/input";
@@ -164,25 +163,13 @@ function DueBadge({ can }: { can: FormulaCan }) {
 
 /** The formula products with their cans, and registering one. */
 export function FormulaSection({ v, act, search }: { v: FormulaView; act: Act; search: Search }) {
-  const warnings = v.alerts.filter((a) => a.kind !== "out_of_stock");
+  // What needs seeing to is told once, on the can it is about (DueBadge): no list of the same above.
   return (
     <>
-      {warnings.length > 0 && (
-        <Alert className="formula-alerts">
-          <AlertTriangle />
-          <AlertDescription>
-            <ul className="grid gap-1">
-              {warnings.map((a, i) => (
-                <li key={i}>{a.text}</li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      )}
       <AnimatePresence initial={false}>
         {v.products.map((p, i) => (
           <m.div key={p.id} {...listItem(i)} exit={{ opacity: 0, transition: { duration: 0.15 } }} className={cn(i > 0 && "border-t pt-3")}>
-            <Product p={p} act={act} />
+            <Product p={p} act={act} today={v.today} />
           </m.div>
         ))}
       </AnimatePresence>
@@ -197,7 +184,7 @@ export function FormulaSection({ v, act, search }: { v: FormulaView; act: Act; s
   );
 }
 
-function Product({ p, act }: { p: FormulaProduct; act: Act }) {
+function Product({ p, act, today }: { p: FormulaProduct; act: Act; today: string }) {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [pricing, setPricing] = useState<string | null>(null);
@@ -240,8 +227,8 @@ function Product({ p, act }: { p: FormulaProduct; act: Act }) {
               >
                 <div className="font-medium">사용 중</div>
                 <div className="text-muted-foreground text-[13px] break-keep">
-                  {o.opened_on && `${shortDate(o.opened_on)} 개봉`}
-                  {o.use_by && ` · ${shortDate(o.use_by)}까지`}
+                  {o.opened_on && `${shortDate(o.opened_on, today)} 개봉`}
+                  {o.use_by && ` · ${shortDate(o.use_by, today)}까지`}
                   <span className="can-price-text"> · {priceOf(o)}</span>
                 </div>
               </button>
@@ -278,7 +265,7 @@ function Product({ p, act }: { p: FormulaProduct; act: Act }) {
                   aria-expanded={pricing === c.id}
                 >
                   <span className="text-muted-foreground text-[13px]">유통기한 </span>
-                  {c.expires_on ? shortDate(c.expires_on) : "미입력"}
+                  {c.expires_on ? shortDate(c.expires_on, today) : "미입력"}
                   <span className="can-price-text text-muted-foreground block text-[13px]">{priceOf(c)}</span>
                 </button>
                 <DueBadge can={c} />

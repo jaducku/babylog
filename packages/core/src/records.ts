@@ -185,6 +185,25 @@ export function latest(records: RecordRow[], type: RecordType): RecordRow | null
   return null;
 }
 
+/**
+ * How long after the feeding before it each feeding began (minutes), by the feeding's id: from start to start,
+ * also across midnight. The first of the records has none, and neither has a feeding a day or more after the
+ * one before it (days that were not recorded lie between) or in the same minute as it.
+ */
+export function feedingGaps(records: RecordRow[]): Map<string, number> {
+  const gaps = new Map<string, number>();
+  const before = new Map<string, number>();
+  const fed = records.filter((r) => r.type === "feeding").sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  for (const r of fed) {
+    const at = new Date(r.at).getTime();
+    const last = before.get(r.baby_id);
+    const min = last == null ? 0 : Math.round((at - last) / 60_000);
+    if (min >= 1 && min < 24 * 60) gaps.set(r.id, min);
+    before.set(r.baby_id, at);
+  }
+  return gaps;
+}
+
 /** The usual gap between records of one type (median, minutes), or null when there are too few to say. */
 export function usualGap(records: RecordRow[], type: RecordRow["type"]): number | null {
   const times = records

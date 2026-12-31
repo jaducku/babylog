@@ -17,11 +17,12 @@ import {
   normalizeInvite,
   UserError,
 } from "@babylog/core/repo";
+import { shortStamp, todayIn } from "@babylog/core/format";
 import { send } from "@babylog/web-kit/layout";
 import { version } from "./build.js";
 import { config } from "./config.js";
 import { BackRow } from "@babylog/report/nav";
-import { AppTabs } from "./app-tabs.js";
+import { AppBar, AppTabs } from "./app-tabs.js";
 import { Page } from "./page.js";
 import { syncUrl } from "./snapshot.js";
 
@@ -73,9 +74,13 @@ family.get("/app/family", async (req, res) => {
   send(
     res,
     <Page title="가족" session={req.session} area="app" tabs>
+      <AppBar>
+        <div className="min-w-0 flex-1">
+          <BackRow label="설정" go="/app?view=more" />
+        </div>
+      </AppBar>
       <AppTabs active={null} />
       <div className="mx-auto grid max-w-md grid-cols-1 gap-6">
-        <BackRow label="설정" go="/app?view=more" />
         <h1 className="text-base font-semibold">{ctx.familyName}</h1>
         <Card>
           <CardHeader>
@@ -91,7 +96,7 @@ family.get("/app/family", async (req, res) => {
               <div key={i.code} data-invite className="bg-muted/50 grid grid-cols-1 gap-3 rounded-lg border p-3">
                 <div className="grid grid-cols-1 gap-1">
                   <code className="font-mono text-[13px] break-all">{inviteUrl(i.code)}</code>
-                  <span className="text-muted-foreground text-[13px] tabular-nums">{i.expires_at}까지</span>
+                  <span className="text-muted-foreground text-[13px] tabular-nums">{shortStamp(i.expires_at, todayIn(ctx.timezone))}까지</span>
                 </div>
                 <div className="flex gap-2">
                   <Button

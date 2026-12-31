@@ -1,13 +1,13 @@
 import { m } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { dayLabel } from "@babylog/report/day";
+import { shortDate } from "@babylog/core/format";
 import { emptySummary, shiftDate } from "@babylog/core/records";
 import { cn } from "@babylog/ui/utils";
 import { Segmented } from "./controls";
 import { SPRING } from "./motion";
 import type { DayNutrition, DaySummary, RecordsView } from "./types";
 
-const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
 const num = (n: number, decimals = 0) => n.toLocaleString("ko-KR", { maximumFractionDigits: decimals });
 const RANGES = { "7": "7일", "14": "14일", "30": "30일" } as const;
 
@@ -19,9 +19,16 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
     return byDate.get(date) ?? emptySummary(date);
   });
   const to = shiftDate(v.from, v.days - 1);
-  const avg = (f: (d: DaySummary) => number, decimals = 0) => num(days.reduce((a, d) => a + f(d), 0) / v.days, decimals);
+  // An average is of the days that were recorded, and not of today, which is not over: an empty day or an
+  // unfinished one would pull it down. The same as the week's chart of the web report (WeekChart).
+  const full = (of: (d: DaySummary) => number) => days.filter((d) => d.date !== v.today && of(d) > 0);
+  const mean = (over: DaySummary[], f: (d: DaySummary) => number, decimals = 0) => num(over.reduce((a, d) => a + f(d), 0) / over.length, decimals);
   const has = (f: (d: DaySummary) => number) => days.some((d) => f(d) > 0);
   const ml = (d: DaySummary) => d.formula_ml + d.pumped_ml;
+  const fed = full((d) => d.feedings);
+  const changed = full((d) => d.diapers);
+  // Feedings are told by amount when the days the average is of have any, else by how often: the bars and the figure alike.
+  const byAmount = (fed.length ? fed : days).some((d) => ml(d) > 0);
   const namesOf = (given: "supplements" | "medicines") => [...new Set(days.flatMap((d) => Object.keys(d[given] ?? {})))].sort((a, b) => a.localeCompare(b, "ko"));
   const given = ([["supplements", "영양제"], ["medicines", "약"]] as const).map(([key, title]) => ({ key, title, names: namesOf(key) }));
   const shows = (t: RecordsView["type"]) => !v.type || v.type === t;
@@ -31,14 +38,15 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
       <div className="grid gap-2">
         <Segmented label="기간" value={to === v.today && String(v.days) in RANGES ? (String(v.days) as keyof typeof RANGES) : null} options={RANGES} onChange={(d) => d && onDays(Number(d))} />
         <p className="text-muted-foreground text-[13px] tabular-nums">
-          {short(v.from)} ~ {short(to)} · 하루 평균
+          {shortDate(v.from, v.today)} ~ {shortDate(to, v.today)} · 기록한 날의 하루 평균{to === v.today && "(오늘 제외)"}
         </p>
       </div>
       {shows("feeding") && (
         <Block
           title="수유"
-          value={`${avg((d) => d.feedings, 1)}회`}
-          facts={[has(ml) && `${avg(ml)}ml`, has((d) => d.breast_min) && `직수 ${avg((d) => d.breast_min)}분`, ...nutritionFacts(v.nutrition)]}
+          // The figure is what the bars are of: the amount when there is any, else how often.
+          value={fed.length ? (byAmount ? `${mean(fed, ml)}ml` : `${mean(fed, (d) => d.feedings, 1)}회`) : null}
+          facts={fed.length ? [byAmount && `${mean(fed, (d) => d.feedings, 1)}회`, fed.some((d) => d.breast_min > 0) && `직수 ${mean(fed, (d) => d.breast_min)}분`, ...nutritionFacts(v.nutrition, v.today)] : []}
         >
           {has((d) => d.feedings) && (
             <Bars
@@ -46,15 +54,14 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
               today={v.today}
               label="일별 수유"
               fill="fill-chart-1"
-              // Amounts when there are any, else how often.
-              value={has(ml) ? ml : (d) => d.feedings}
-              read={(d) => [`${d.feedings}회`, ml(d) && `${num(ml(d))}ml`, d.breast_min && `직수 ${d.breast_min}분`]}
+              value={byAmount ? ml : (d) => d.feedings}
+              read={(d) => (byAmount ? [ml(d) && `${num(ml(d))}ml`, `${d.feedings}회`, d.breast_min && `직수 ${d.breast_min}분`] : [`${d.feedings}회`, ml(d) && `${num(ml(d))}ml`, d.breast_min && `직수 ${d.breast_min}분`])}
             />
           )}
         </Block>
       )}
       {shows("diaper") && (
-        <Block title="기저귀" value={`${avg((d) => d.diapers, 1)}회`} facts={[`소변 ${avg((d) => d.wet, 1)}`, `대변 ${avg((d) => d.dirty, 1)}`]}>
+        <Block title="기저귀" value={changed.length ? `${mean(changed, (d) => d.diapers, 1)}회` : null} facts={changed.length ? [`소변 ${mean(changed, (d) => d.wet, 1)}`, `대변 ${mean(changed, (d) => d.dirty, 1)}`] : []}>
           {has((d) => d.diapers) && (
             <Bars days={days} today={v.today} label="일별 기저귀" fill="fill-chart-2" value={(d) => d.diapers} read={(d) => [`${d.diapers}회`, `소변 ${d.wet}`, `대변 ${d.dirty}`]} />
           )}
@@ -88,9 +95,9 @@ export function PeriodSection({ v, onDays }: { v: RecordsView; onDays: (days: nu
   );
 }
 
-/** Daily average of energy and macronutrients, over the days that have formula with label values. */
-function nutritionFacts(list: DayNutrition[]): string[] {
-  const fed = list.filter((x) => x.kcal != null);
+/** Daily average of energy and macronutrients, over the days before today that have formula with label values. */
+function nutritionFacts(list: DayNutrition[], today: string): string[] {
+  const fed = list.filter((x) => x.kcal != null && x.date !== today);
   if (fed.length === 0) return [];
   const mean = (f: (x: DayNutrition) => number) => num(fed.reduce((a, x) => a + f(x), 0) / fed.length);
   return [
@@ -99,12 +106,13 @@ function nutritionFacts(list: DayNutrition[]): string[] {
   ];
 }
 
-function Block({ title, value, facts, children }: { title: string; value: string; facts: (string | false)[]; children: ReactNode }) {
+/** `value`: the daily average, or null when no full day was recorded to take one of. */
+function Block({ title, value, facts, children }: { title: string; value: string | null; facts: (string | false)[]; children: ReactNode }) {
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-baseline gap-x-2">
         <h3 className="text-[15px] font-semibold">{title}</h3>
-        <span className="text-base font-semibold tabular-nums">{value}</span>
+        {value ? <span className="text-base font-semibold tabular-nums">{value}</span> : <span className="text-muted-foreground text-[13px]">지난 기록 없음</span>}
         <span className="text-muted-foreground text-[13px] tabular-nums">{facts.filter(Boolean).join(" · ")}</span>
       </div>
       {children}
@@ -177,7 +185,7 @@ function Bars({
                   )}
                   {(days.length - 1 - i) % every === 0 && (
                     <text x={cx} y={H + 15} textAnchor="middle" className="fill-muted-foreground text-[13px] tabular-nums">
-                      {days.length <= 7 ? short(d.date) : Number(d.date.slice(8))}
+                      {days.length <= 7 ? shortDate(d.date, today) : Number(d.date.slice(8))}
                     </text>
                   )}
                   <rect x={slot * i} width={slot} height={H + axis} fill="transparent" onPointerEnter={() => setPicked(i)} onClick={() => setPicked(i)} />

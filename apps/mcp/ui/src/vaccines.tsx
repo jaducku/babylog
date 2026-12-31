@@ -8,15 +8,13 @@ import { Input } from "@babylog/ui/components/input";
 import { Label } from "@babylog/ui/components/label";
 import { cn } from "@babylog/ui/utils";
 import { call } from "./app";
+import { shortDate } from "./labels";
 import { Collapse, listItem } from "./motion";
 import type { PlanItem, Run, VaccinationRow, VaccinesView } from "./types";
 
 /** Run manage_vaccines with these arguments (the baby is added); false when it failed. */
 export type VaccineAct = (args: Record<string, unknown>) => Promise<boolean>;
 
-/** "12월 1일" this year, "2027년 4월 12일" otherwise. */
-const day = (d: string, today: string) =>
-  `${d.slice(0, 4) === today.slice(0, 4) ? "" : `${d.slice(0, 4)}년 `}${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
 /** Date (and clinic) for a shot: records it, or fixes / removes one already recorded. */
 function ShotForm({
   today,
@@ -128,7 +126,7 @@ function OtherShots({ v, act }: { v: VaccinesView; act: VaccineAct }) {
         <p className="text-muted-foreground text-[13px]">
           {flu
             ? `인플루엔자 ${flu.season}절기: ${
-                flu.status === "later" ? `${day(flu.from!, v.today)}(생후 6개월)부터` : flu.status === "done" ? "완료" : `${flu.given.length}/${flu.needed}회`
+                flu.status === "later" ? `${shortDate(flu.from!, v.today)}(생후 6개월)부터` : flu.status === "done" ? "완료" : `${flu.given.length}/${flu.needed}회`
               }`
             : "국가접종 일정 밖의 접종을 기록해요."}
         </p>
@@ -147,7 +145,7 @@ function OtherShots({ v, act }: { v: VaccinesView; act: VaccineAct }) {
                   {vaccinationLabel(r)}
                   {r.product && <span className="text-muted-foreground text-[13px]"> · {r.product}</span>}
                 </span>
-                <span className="text-muted-foreground text-[13px] tabular-nums">{day(r.given_on, v.today)}</span>
+                <span className="text-muted-foreground text-[13px] tabular-nums">{shortDate(r.given_on, v.today)}</span>
               </button>
               <Collapse show={open === r.id}>
                 <ShotForm

@@ -73,16 +73,24 @@
 /* ---------------------------------------------------------------- pages (client/report.ts) */
 
 /*
- * The app's frame: the header at the top and the tab bar at the bottom stand still, and the page moves between them.
+ * The app's frame: the bar at the top (AppBar) and the tab bar at the bottom stand still, and the page moves between them.
  * Both are fixed to the screen (a sticky header is dragged along when a phone's page bounces at its ends),
  * and the page itself does not bounce.
  */
 html:has([data-tabbar]) { overscroll-behavior-y: none; }
-body:has([data-tabbar]) > header {
-  position: fixed;
-  inset: 0 0 auto;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-}
+[data-appbar] { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+
+/*
+ * The line under the baby's name in the bar (SyncLine): when the records were read; while they are read again;
+ * that they could not be, which stands out (client/report.ts sets data-state).
+ */
+[data-sync] > [data-sync-if] { display: none; }
+[data-sync][data-state="busy"] > * { display: none; }
+[data-sync][data-state="busy"] > [data-sync-if="busy"],
+[data-sync][data-state="off"] > [data-sync-if="off"],
+[data-sync][data-state="out"] > [data-sync-if="out"] { display: inline; }
+[data-sync]:is([data-state="off"], [data-state="out"]) > [data-sync-hint] { display: none; }
+[data-sync]:is([data-state="off"], [data-state="out"]) { color: var(--foreground); font-weight: 500; }
 [data-tabbar] { padding-bottom: env(safe-area-inset-bottom); }
 body:has([data-tabbar]) {
   padding-top: calc(3.5rem + 1px + env(safe-area-inset-top));
@@ -100,7 +108,7 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
   animation-duration: 340ms;
   animation-timing-function: cubic-bezier(0.3, 1.3, 0.5, 1);
 }
-[data-page-nav] body > header { view-transition-name: site-header; }
+[data-page-nav] [data-appbar] { view-transition-name: site-header; }
 [data-page-nav] :is([data-cal-grid], [data-cal-title], [data-cal-day]) { view-transition-name: none; }
 [data-page-nav]::view-transition-old(root),
 [data-page-nav]::view-transition-new(root) { animation: none; }
