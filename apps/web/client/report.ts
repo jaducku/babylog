@@ -15,8 +15,10 @@
  *   swapped, inside a view transition where the browser has one; the day's track
  *   and rows then come in.
  * - Pages: a tapped tab or line (a[data-nav]) is fetched and the report swapped, sliding in from the
- *   side it lies on while the mark of the chosen tab glides to it; going back returns to where the
- *   page was scrolled to.
+ *   side it lies on while the icon of the tab chosen lands with a small bounce; going back returns to
+ *   where the page was scrolled to.
+ * - The header: on a phone it slides away while the page is scrolled down and is back as soon as it is
+ *   scrolled up (site.css decides where: a tablet or a PC keeps it).
  * - Records: the page is drawn at once from the records on the device (the service worker, sw/sw.tsx), also
  *   with no connection. When the app comes into view (opened, come back to, the connection returns) and those
  *   records were read more than a minute ago, they are read again once and the report is swapped in place.
@@ -285,6 +287,40 @@ function arrive(root: HTMLElement) {
   rise($$("[data-cal-body] [data-slot=stack-list] > li, [data-cal-body] tbody > tr", day).slice(0, 14), 0.05);
 }
 
+// ---------------------------------------------------------------- the header
+
+/** The header's height: the page has to be scrolled further than this before the header leaves. */
+const BAR = 56;
+/** How far the scroll has to turn before the header follows: a resting thumb does not move it. */
+const BAR_SLACK = 8;
+/** Where the page was when the header last moved, or the furthest it has gone that way since. */
+let barY = Math.max(0, scrollY);
+
+/** The header is back: a new page starts with it, wherever it is scrolled to. */
+function showBar() {
+  delete document.documentElement.dataset.bar;
+  barY = Math.max(0, scrollY);
+}
+
+addEventListener(
+  "scroll",
+  () => {
+    const y = Math.max(0, scrollY);
+    const html = document.documentElement;
+    const away = html.dataset.bar === "away";
+    if (y <= BAR) return showBar();
+    if (Math.abs(y - barY) < BAR_SLACK) {
+      // Still going the way that moved the header: a turn is measured from the furthest point.
+      if (away ? y > barY : y < barY) barY = y;
+      return;
+    }
+    if (y > barY) html.dataset.bar = "away";
+    else delete html.dataset.bar;
+    barY = y;
+  },
+  { passive: true },
+);
+
 // ---------------------------------------------------------------- pages
 
 type Transitions = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
@@ -319,6 +355,7 @@ async function turn(url: string, opts: { push?: boolean; y?: number } = {}) {
       const from = tab(now)?.dataset.tab;
       now.replaceWith(next);
       scrollTo(0, opts.y ?? 0);
+      showBar();
       // A link to a place in the page (a day of the diary) opens there, as a plain page load would.
       const mark = opts.y == null ? new URL(url, location.href).hash.slice(1) : "";
       if (mark) document.getElementById(mark)?.scrollIntoView();
