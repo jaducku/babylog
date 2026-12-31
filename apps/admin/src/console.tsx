@@ -16,6 +16,7 @@ import { LinkTabs, LogoutButton, PageHeader, send, Shell, StackList, StatCard, S
  * Operator console. Every query runs through asOperator(), i.e. as the
  * `babylog_operator` database role, which can read tool-call metadata and
  * aggregate views only: no records, babies, families, names or emails.
+ * The one thing of the members' it reads is what they reported in the community (community.tsx).
  */
 export const admin = Router();
 
@@ -54,6 +55,7 @@ export function view(req: Request, res: Response, title: string, active: string,
     { href: "/users", label: "활동" },
     { href: "/accounts", label: "계정" },
     { href: "/programs", label: "프로그램" },
+    { href: "/community", label: "커뮤니티" },
   ].map((i) => ({ ...i, active: i.href === active }));
   if (config.logsUrl) items.push({ href: config.logsUrl, label: "서버 로그", active: false, external: true } as never);
   send(

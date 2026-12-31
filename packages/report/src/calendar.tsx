@@ -184,7 +184,8 @@ function DayCell({ date, todayStr, selected, sum, go }: { date: string; todayStr
       </span>
     </>
   );
-  const cls = "flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg py-1";
+  // 56px high. `roomy:` is the web app's variant for a calendar that stands beside the day it chose and has to fit the screen (48px there).
+  const cls = "roomy:min-h-12 roomy:gap-0 flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg";
   if (future) {
     return (
       <span className={cn(cls, "text-muted-foreground/50")} aria-label={label}>

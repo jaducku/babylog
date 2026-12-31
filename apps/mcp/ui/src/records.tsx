@@ -2,6 +2,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Flame, ListChecks, NotebookPen,
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { diaryDay } from "@babylog/core/diary-day";
+import { minuteOfDay } from "@babylog/core/format";
 import { shiftDate } from "@babylog/core/records";
 import { DayTotals, MonthCalendar, recordItem } from "@babylog/report/calendar";
 import { dayLabel } from "@babylog/report/day";
@@ -104,12 +105,11 @@ export function RecordsPage({ data, run, load, open }: PageProps) {
           </Collapse>
         </div>
       )}
-      {records.some((r) => r.type === "feeding") && (
-        <div className="border-t px-4">
-          <FeedLine records={records} gaps={new Map(Object.entries(data.gaps ?? {}))} isToday={date === today} />
-        </div>
-      )}
-      {records.length > 0 ? (
+      {/* A day without a feeding keeps the line of the day, empty, and says so. */}
+      <div className={cn("px-4", (records.length > 0 || data.nutrition) && "border-t")}>
+        <FeedLine records={records} gaps={new Map(Object.entries(data.gaps ?? {}))} isToday={date === today} nowMin={minuteOfDay(data.family.timezone)} />
+      </div>
+      {records.length > 0 && (
         <div className="border-t">
           <button type="button" data-list aria-expanded={listed} className="hover:bg-muted/40 flex min-h-12 w-full items-center gap-2 px-4 text-left text-[15px] font-medium outline-none" onClick={() => setListed(!listed)}>
             <ListChecks aria-hidden="true" className="size-4" />
@@ -121,8 +121,6 @@ export function RecordsPage({ data, run, load, open }: PageProps) {
             <DayRecords key={date} data={data} run={run} />
           </Collapse>
         </div>
-      ) : (
-        <p className="text-muted-foreground border-t py-6 text-center text-[13px]">기록이 없어요</p>
       )}
       <div className="border-t">
         <button type="button" data-add aria-expanded={adding} className="hover:bg-muted/40 flex min-h-12 w-full items-center gap-2 px-4 text-left text-[15px] font-medium outline-none" onClick={() => setAdding(!adding)}>

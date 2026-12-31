@@ -2,6 +2,7 @@ import { AlertCircle, ExternalLink } from "lucide-react";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import type { CommunityView } from "@babylog/core/community-post";
 import { isMeasure } from "@babylog/core/records";
 import type { PageId } from "@babylog/report/nav";
 import { Alert, AlertDescription } from "@babylog/ui/components/alert";
@@ -10,6 +11,7 @@ import { Card } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
 import { app, applyContext, call, syncModelContext } from "./app";
 import { BabyPage, MeasurePage } from "./baby";
+import { CommunityPage } from "./community";
 import { DiaryPage } from "./diary";
 import { FamilySection, Setup } from "./family";
 import { FormulaSection } from "./formula";
@@ -44,10 +46,10 @@ const STALE_MS = 60_000;
 /** What show_baby_log calls its screens, where the pages have another name. */
 const SCREENS: Record<string, PageId> = { now: "today", day: "records" };
 /** What show_baby_log hands over: the dashboard, the screen asked for, and what that screen draws beyond the dashboard. */
-type Shown = Dashboard & { screen?: string; period?: RecordsView; schedule?: VaccinesView };
+type Shown = Dashboard & { screen?: string; period?: RecordsView; schedule?: VaccinesView; community?: CommunityView };
 
 /**
- * One small screen for each request: now, a day, the trends, a measurement, the baby, the diary, the vaccinations,
+ * One small screen for each request: now, a day, the trends, a measurement, the baby, the diary, the community, the vaccinations,
  * the formula, the family. The tool call says which; a line in a screen may open a related one, with a way back. There are no tabs.
  */
 function Root() {
@@ -58,6 +60,7 @@ function Root() {
   const [formula, setFormula] = useState<FormulaView | null>(null);
   const [vaccines, setVaccines] = useState<VaccinesView | null>(null);
   const [period, setPeriod] = useState<RecordsView | null>(null);
+  const [community, setCommunity] = useState<CommunityView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const ready = data?.family ? data : null;
@@ -111,6 +114,7 @@ function Root() {
       if (!d.family) return;
       if (page === "vaccines") await loadVaccines(d.baby?.id);
       if (page === "trend" && period) await fetchPeriod(period.days, period.type, period.baby?.id);
+      if (page === "community") await loadCommunity();
     });
   };
   useEffect(() => {
@@ -140,6 +144,10 @@ function Root() {
       if (vaccines?.baby.id !== baby) setVaccines(null);
       void during(() => loadVaccines(baby));
     }
+    if (next === "community") {
+      setCommunity(null);
+      void during(loadCommunity);
+    }
   }
   /** Back to the screen this one was opened from. Now is about today, whatever day was looked at since. */
   function goBack() {
@@ -160,6 +168,7 @@ function Root() {
       setData(d);
       setPeriod(d.period ?? null);
       setVaccines(d.schedule ?? null);
+      setCommunity(d.community ?? null);
       setTrail([first]);
       // A conversation opened again shows the result of the old call: read what it is now.
       readAt.current = Date.parse(d.now);
@@ -169,6 +178,7 @@ function Root() {
           if (!now.family) return;
           if (first === "vaccines") await loadVaccines(now.baby?.id);
           if (first === "trend" && d.period) await fetchPeriod(d.period.days, d.period.type, d.period.baby?.id);
+          if (first === "community") await loadCommunity();
         });
       return;
     }
@@ -229,6 +239,16 @@ function Root() {
   async function loadVaccines(baby?: string) {
     setVaccines((await call("manage_vaccines", baby ? { baby } : {})) as unknown as VaccinesView);
   }
+
+  async function loadCommunity() {
+    setCommunity((await call("manage_community", { action: "feed" })) as unknown as CommunityView);
+  }
+  /** A change in the community: its list is read again, the records are as they were. */
+  const communityAct = (fn: () => Promise<unknown>) =>
+    change(fn, async () => {
+      await loadCommunity();
+      return ready;
+    });
 
   const formulaAct = (args: Record<string, unknown>) =>
     change(
@@ -318,6 +338,8 @@ function Root() {
                         </Button>
                       )}
                     </Unit>
+                  ) : page === "community" && ready ? (
+                    <CommunityPage data={ready} view={community} act={communityAct} read={during} />
                   ) : !props ? (
                     <Loading />
                   ) : page === "family" ? (

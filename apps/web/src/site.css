@@ -56,6 +56,61 @@
   [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 17.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 
+/* ---------------------------------------------------------------- a phone (DESIGN.md: 휴대폰의 웹 앱) */
+
+/*
+ * A phone has no height to spare: the page's own margins are 1rem there (the cards stand 1rem apart: `gap-4 md:gap-6`),
+ * and the home fills what is left between the baby's row and the tabs (12.75rem: the header, those margins, that row
+ * and the dock), so nothing is cut under the dock and no room is left empty above it.
+ */
+@media not ((min-width: 48rem) and (min-height: 40rem)) {
+  body:has([data-tabbar]) > main { padding-block: 1rem; }
+  [data-home] {
+    --home-room: calc(100dvh - 12.75rem - 3px - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom)));
+    min-height: min(var(--home-room), 44rem);
+    grid-auto-rows: 1fr;
+  }
+  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 16.5rem - 3px - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom))); }
+}
+/*
+ * `snug:` — a phone under 712px of height (a small phone, or a browser with its own bars): the home's two cards
+ * give up some of their margins (in their classes), so they still fit down to 616px.
+ */
+@custom-variant snug (@media (max-height: 44.4375rem) and (not ((min-width: 48rem) and (min-height: 40rem))));
+
+/*
+ * Feedings and diapers, where the screen is wide and high enough (the same `roomy:`): the calendar and the day it
+ * chose part. The page itself no longer scrolls: the calendar stays in the first half, and the day's card (with the
+ * week after it) scrolls in the second, on its own, down to the bottom of the screen and under the tabs as a page does.
+ */
+@media (min-width: 64rem) and (min-height: 50rem) {
+  html[data-area="app"] main:has([data-cal-root]) { padding-block: 1rem; }
+  [data-page]:has([data-cal-root]) { gap: 1rem; }
+  [data-cal-root] {
+    --cal-room: calc(100dvh - 13.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    /* What lies under a half: the page's margin and the dock of the tabs. */
+    --cal-under: calc(4.5rem + 2px + max(0.5rem, env(safe-area-inset-bottom)));
+    height: var(--cal-room);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 1rem;
+  }
+  [data-page]:has(> nav) [data-cal-root] { --cal-room: calc(100dvh - 17.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  /* A half scrolls by itself (the calendar's only when a month of six weeks does not fit). 0.25rem around it: the cards keep their shadows. */
+  [data-cal-pane] {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-height: 0;
+    margin: -0.25rem -0.25rem calc(-1 * var(--cal-under));
+    padding: 0.25rem 0.25rem var(--cal-under);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  [data-cal-pane] > * { flex: none; order: 0; }
+}
+
 /* ---------------------------------------------------------------- report calendar (see client/report.ts) */
 
 /* Loading: a sliding bar on top of the day card and its body dimmed, shown only if the fetch takes a moment. */

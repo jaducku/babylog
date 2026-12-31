@@ -1,13 +1,13 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@babylog/ui/utils";
 
 /** Pieces of a page that need nothing from the server, so they also render in a service worker. */
 
 /** Links styled as shadcn Tabs (a server-rendered page has no client-side tabs). */
-export function LinkTabs({ items, className }: { items: { href: string; label: string; active: boolean }[]; className?: string }) {
+export function LinkTabs({ items, className, ...props }: { items: { href: string; label: string; active: boolean }[]; className?: string } & Omit<ComponentProps<"nav">, "children">) {
   return (
-    <nav className={cn("bg-muted text-muted-foreground inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg p-1", className)}>
+    <nav {...props} className={cn("bg-muted text-muted-foreground inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg p-1", className)}>
       {items.map((t) => (
         <a
           key={t.href}
