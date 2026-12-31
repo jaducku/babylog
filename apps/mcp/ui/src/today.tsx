@@ -7,7 +7,7 @@ import { Input } from "@babylog/ui/components/input";
 import { Tabs, TabsList, TabsTrigger } from "@babylog/ui/components/tabs";
 import { cn } from "@babylog/ui/utils";
 import { call } from "./app";
-import { babyAge } from "./labels";
+import { babyAge, shortDate } from "./labels";
 import { Collapse } from "./motion";
 import { Recorder } from "./recorder";
 import { Unit } from "./sheet";
@@ -43,7 +43,7 @@ export function TodayPage({ data, run, load, open }: PageProps) {
             summary={more(due.length)}
           />
         )}
-        {warnings.length > 0 && <NavRow page="formula" go={() => open("formula")} icon={<AlertCircle className="text-destructive" />} title={warnings[0]!.text} summary={more(warnings.length)} />}
+        {warnings.length > 0 && <NavRow page="formula" go={() => open("formula")} icon={<AlertCircle className="text-destructive" />} title={warnings[0]!.text.replace(/\d{4}-\d{2}-\d{2}/g, (d) => shortDate(d, today))} summary={more(warnings.length)} />}
         <NavRow page="records" go={() => open("records")} icon={<ClipboardList />} title="오늘 기록" summary={data.date === today ? `${data.records.length}건` : undefined} />
       </div>
     </Unit>

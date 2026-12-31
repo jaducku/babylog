@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@baby
 import { Input } from "@babylog/ui/components/input";
 import { call } from "./app";
 import { Field } from "./controls";
-import { babyAge } from "./labels";
+import { babyAge, shortStamp } from "./labels";
 import { Collapse } from "./motion";
 import markUrl from "./mark.png";
 import type { Ready, Run } from "./types";
@@ -75,7 +75,7 @@ interface Invite {
   url: string | null;
 }
 
-function InviteBox({ invite }: { invite: Invite }) {
+function InviteBox({ invite, today }: { invite: Invite; today: string }) {
   const text = invite.url ?? invite.code;
   const ref = useRef<HTMLElement>(null);
   const [copied, setCopied] = useState(false);
@@ -102,7 +102,7 @@ function InviteBox({ invite }: { invite: Invite }) {
       </div>
       <p className="text-muted-foreground text-[13px] leading-relaxed break-keep">
         {invite.url ? `이 링크를 가족에게 보내세요. Claude에서 참여할 때는 코드 ${invite.code}를 말하면 됩니다. ` : "가족이 베이비로그에서 이 코드로 참여하면 됩니다. "}
-        한 사람만, {invite.expires_at}까지.
+        한 사람만, {shortStamp(invite.expires_at, today)}까지.
       </p>
     </div>
   );
@@ -124,7 +124,7 @@ export function FamilySection({ data, run }: { data: Ready; run: Run }) {
         ))}
       </div>
       {invite ? (
-        <InviteBox invite={invite} />
+        <InviteBox invite={invite} today={data.today} />
       ) : (
         <Button variant="outline" className="h-11" onClick={() => run(async () => setInvite((await call("manage_family", { action: "invite" })) as unknown as Invite))}>
           <UserPlus />

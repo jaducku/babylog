@@ -1,4 +1,4 @@
-export { ago, babyAge, measureDelta, measureText, recordDetail, won } from "@babylog/core/format";
+export { ago, babyAge, measureDelta, measureText, recordDetail, shortDate, shortStamp, won } from "@babylog/core/format";
 export { shiftDate, TYPE_NAME } from "@babylog/core/records";
 
 /** Short names for the choices of a form. */
@@ -24,10 +24,4 @@ export function nowHM(tz: string): string {
 
 export function dday(n: number): string {
   return n === 0 ? "D-day" : n > 0 ? `D-${n}` : `D+${-n}`;
-}
-
-/** "2027-05-01" → "27.5.1" */
-export function shortDate(d: string): string {
-  const [y, m, day] = d.split("-");
-  return `${y!.slice(2)}.${Number(m)}.${Number(day)}`;
 }

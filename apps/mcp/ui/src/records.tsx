@@ -184,7 +184,7 @@ export function DayRecords({ data, run }: { data: Ready; run: Run }) {
                   onClick={() => setOpen(r.id)}
                   aria-haspopup="dialog"
                 >
-                  <StackRow item={recordItem(r, shared)} />
+                  <StackRow item={recordItem(r, shared, data.gaps?.[r.id])} />
                   <ChevronRight className="text-muted-foreground size-4 shrink-0" />
                 </button>
               </m.li>

@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Syringe } from "lucide-react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
+import { shortDate } from "@babylog/core/format";
 import { vaccinationLabel, type PlanItem, type VaccinePlan } from "@babylog/core/vaccine-plan";
 
 /**
@@ -9,10 +10,6 @@ import { vaccinationLabel, type PlanItem, type VaccinePlan } from "@babylog/core
  * Recording happens in Claude (manage_vaccines); the MCP App builds its forms on VaccineLine.
  */
 
-const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
-const full = (date: string) => `${date.slice(0, 4)}. ${Number(date.slice(5, 7))}. ${Number(date.slice(8))}.`;
-/** With the year when it is not this one: the schedule runs to the age of 12. */
-const dated = (date: string, todayStr: string) => (date.slice(0, 4) === todayStr.slice(0, 4) ? short(date) : full(date));
 const daysTo = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 export function VaccineStatus({ item, todayStr }: { item: PlanItem; todayStr: string }) {
@@ -20,7 +17,7 @@ export function VaccineStatus({ item, todayStr }: { item: PlanItem; todayStr: st
     return (
       <span className="text-muted-foreground inline-flex items-center gap-1 text-[13px] tabular-nums">
         <Check aria-hidden="true" className="size-3" />
-        {dated(item.given.given_on, todayStr)}
+        {shortDate(item.given.given_on, todayStr)}
       </span>
     );
   if (item.status === "overdue")
@@ -36,7 +33,7 @@ export function VaccineStatus({ item, todayStr }: { item: PlanItem; todayStr: st
         {item.from ? `${daysTo(todayStr, item.from)}일 뒤` : "곧"}
       </Badge>
     );
-  return <span className="text-muted-foreground shrink-0 text-[13px] tabular-nums">{item.from ? dated(item.from, todayStr) : "앞 차수 뒤"}</span>;
+  return <span className="text-muted-foreground shrink-0 text-[13px] tabular-nums">{item.from ? shortDate(item.from, todayStr) : "앞 차수 뒤"}</span>;
 }
 
 /** A dose: its name, when it is due, and its state. */
@@ -53,7 +50,7 @@ export function VaccineLine({ item, todayStr }: { item: PlanItem; todayStr: stri
           {!item.given && item.from && item.until && item.status !== "later" && (
             <span className="tabular-nums">
               {" "}
-              · {short(item.from)}~{short(item.until)}
+              · {shortDate(item.from, todayStr)}~{shortDate(item.until, todayStr)}
             </span>
           )}
         </span>
@@ -170,7 +167,7 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
               <p className="text-muted-foreground text-[13px]">
                 인플루엔자 {flu.season}절기:{" "}
                 {flu.status === "later" && flu.from
-                  ? `${full(flu.from)}(생후 6개월)부터`
+                  ? `${shortDate(flu.from, todayStr)}(생후 6개월)부터`
                   : flu.status === "done"
                     ? "완료"
                     : `${flu.given.length}/${flu.needed}회${flu.needed === 2 ? " (첫 절기는 4주 간격 2회)" : ""}`}
@@ -184,7 +181,7 @@ export function VaccineCard({ plan, todayStr }: { plan: VaccinePlan; todayStr: s
                       {vaccinationLabel(r)}
                       {r.product && <span className="text-muted-foreground text-[13px]"> · {r.product}</span>}
                     </span>
-                    <span className="text-muted-foreground text-[13px] tabular-nums">{full(r.given_on)}</span>
+                    <span className="text-muted-foreground text-[13px] tabular-nums">{shortDate(r.given_on, todayStr)}</span>
                   </li>
                 ))}
               </ul>
