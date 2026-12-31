@@ -316,18 +316,19 @@ function Heartbeat({ sex }: { sex: Baby["sex"] }) {
 /**
  * A subject of the summary: what there is to know of it today, how its week went, and the way to its tab.
  * The four are the same size and the same three lines, whatever they hold: one for each tab beside the home.
+ * On a wide screen with height to spare (`roomy:`, site.css) the icon and the small picture grow into the tile.
  */
 function Tile({ page, to, icon, tone, title, figure, viz, children }: { page: PageId; to: (page: PageId) => string; icon: ReactNode; tone: string; title: string; figure: ReactNode; viz?: ReactNode; children: ReactNode }) {
   return (
-    <a href={to(page)} data-nav data-to={page} data-rise className="bg-card hover:bg-muted focus-visible:bg-muted grid min-w-0 content-start gap-2 p-4 outline-none">
+    <a href={to(page)} data-nav data-to={page} data-rise className="bg-card hover:bg-muted focus-visible:bg-muted roomy:gap-3 roomy:p-6 grid min-w-0 content-center gap-2 p-4 outline-none">
       <span className="flex min-w-0 items-center gap-2">
-        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
+        <span className={cn("roomy:size-11 roomy:[&_svg]:size-5 flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
         <span data-title className="min-w-0 truncate text-[15px] font-medium">{title}</span>
       </span>
-      <span className="flex h-6 min-w-0 items-center justify-between gap-2">
+      <span className="roomy:h-12 flex h-6 min-w-0 items-center justify-between gap-2">
         {/* The figure is never cut: on a narrow phone the small picture gives way. */}
         <span data-figure className="shrink-0 font-semibold whitespace-nowrap tabular-nums">{figure}</span>
-        {viz && <span className="flex min-w-0 flex-1 justify-end [&>svg]:max-w-full">{viz}</span>}
+        {viz && <span className="roomy:[&>svg]:h-12 roomy:[&>svg]:w-32 flex min-w-0 flex-1 justify-end [&>svg]:max-w-full">{viz}</span>}
       </span>
       <span className="text-muted-foreground truncate text-[13px] tabular-nums">{children}</span>
     </a>
@@ -353,7 +354,7 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const lastWritten = diaryDays(props.diary, props.noted)[0]?.items.at(-1);
   const none = <span className="text-muted-foreground font-normal">없음</span>;
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
+    <div data-home className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2">
       <NowPanel brief last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
       {/* Two by two. The lines between the four are the grid's own ground showing through. */}
       <Card data-summary className="gap-0 overflow-hidden p-0">
@@ -447,9 +448,9 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
     { icon: <span className={cn(dot, "bg-chart-2")} />, text: "기저귀" },
   ];
   return (
-    <div data-cal-root className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
+    <div data-cal-root className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       {/* On a phone the day comes first: the tab opens on today's records, and the calendar under them picks another day. */}
-      <div className="order-2 grid grid-cols-1 gap-6 md:order-1">
+      <div className="order-2 grid grid-cols-1 gap-6 lg:order-1">
       <Card className="gap-4 pb-4" id="calendar">
         <CardHeader>
           <CardTitle>달력</CardTitle>
@@ -494,7 +495,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
         toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
         sum={byDate.get(selected) ?? emptyDay(selected)}
         title={dayLabel(selected, todayStr)}
-        className="order-1 md:order-2"
+        className="order-1 lg:order-2"
         busy={<div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />}
       />
     </div>
@@ -509,7 +510,7 @@ function Doses({ q, given, todayStr, members, vaccines, to }: ReportProps & { to
   const today = given.filter((r) => r.local_date === todayStr);
   const inWeek = given.filter((r) => r.local_date >= q.from).length;
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       <Card data-doses-today className="gap-2 overflow-hidden pb-0">
         <CardHeader className="grid-cols-[1fr_auto] items-baseline">
           <CardTitle className="flex items-center gap-2">
@@ -556,7 +557,7 @@ function Given({ q, given, todayStr, members }: ReportProps) {
   const before = [...new Set(given.filter((r) => r.local_date < todayStr).map((r) => r.local_date))].sort().reverse();
   const shared = members.length > 1;
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       <Card data-doses-week className="gap-4">
         <CardHeader>
           <CardTitle>최근 7일</CardTitle>
@@ -638,7 +639,7 @@ function Given({ q, given, todayStr, members }: ReportProps) {
  */
 function BabyFacts({ q, todayStr, measured, to }: ReportProps & { to: (page: PageId) => string }) {
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       <Card data-baby-measures className="gap-2 overflow-hidden pb-0">
         <CardHeader>
           <CardTitle>측정</CardTitle>
@@ -688,7 +689,7 @@ function Diary({ q, todayStr, diary, noted, members, babyQ }: ReportProps & { ba
       {days.length === 0 ? (
         <p className="text-muted-foreground py-8 text-center text-[13px]">이 달에 쓴 일기와 메모가 없어요.</p>
       ) : (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start min-[75rem]:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start xl:grid-cols-3">
           {days.map((d) => (
             <Card key={d.date} id={dayId(d.date)} data-diary-day={d.date} className="scroll-mt-20 gap-2 pb-2">
               <CardHeader className="grid-cols-[1fr_auto] items-baseline">
@@ -730,7 +731,7 @@ function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { t
 function More({ family, members, email }: ReportProps) {
   return (
     <>
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
