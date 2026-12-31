@@ -63,19 +63,6 @@ function tick() {
   for (const c of $$<SVGCircleElement>("circle[data-ring]")) {
     if (!c.dataset.drawing) c.setAttribute("stroke-dashoffset", String(ringOffset(c)));
   }
-  // The line was drawn at the server's "now" (minutes into the family's day); carry it forward
-  // from when it arrived: at page load, or with a later swap.
-  for (const l of $$<SVGLineElement>("line[data-now]")) {
-    l.dataset.since ??= String(Date.now());
-    const min = Number(l.dataset.now) + (Date.now() - Number(l.dataset.since)) / 60_000;
-    if (min >= 1440) {
-      l.remove();
-      continue;
-    }
-    const x = `${(min / 1440) * 100}%`;
-    l.setAttribute("x1", x);
-    l.setAttribute("x2", x);
-  }
   // The day's line of feedings: "now" moves down it, and its words stay clear of the last feeding's.
   for (const g of $$<SVGGElement>("g[data-now-mark]")) {
     g.dataset.drawn ??= String(Date.now());

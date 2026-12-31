@@ -316,6 +316,17 @@ check((await page.textContent("[data-cal-day] [data-feed-line]"))!.includes("140
     }),
   );
   check(rows.every((r, i) => r.clear && (i === 0 || rows[i - 1]!.bottom <= r.top + 1)), "the words of two feedings close together stand clear of each other");
+  // on the narrowest phones the line leaves words out rather than letting them run into each other
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: size.height });
+  const narrow = await page.$$eval("[data-cal-day] [data-feed-line] [data-fed]", (els) =>
+    els.map((g) => {
+      const [words, gap] = [g.querySelector("text:not([data-gap])")!.getBoundingClientRect(), g.querySelector("[data-gap]")?.getBoundingClientRect()];
+      return !gap || words.right < gap.left;
+    }),
+  );
+  check(narrow.every(Boolean), "at 320px the words still stand clear of the time between");
+  await page.setViewportSize(size);
 }
 {
   // between two feedings, how long the baby went without one, as a time
