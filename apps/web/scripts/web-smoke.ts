@@ -262,6 +262,8 @@ check((await page.textContent("[data-to=weight]"))!.includes("4.25kg") && (await
       girl: arc?.classList.contains("stroke-chart-1"),
       tools: [...f.querySelectorAll<SVGElement>("[data-fig-tool]")].map((t) => t.dataset.figTool).sort().join(),
       hidden: f.querySelector("svg")!.getAttribute("aria-hidden"),
+      // What lifts it off the page: the disc's shadow, the cards' shadows, and the shadow the baby casts on the scale.
+      raised: [f.querySelector("[data-fig-disc]"), ...f.querySelectorAll("[data-fig-chip]")].every((e) => e != null && getComputedStyle(e).boxShadow !== "none") && f.querySelector("[data-fig-shadow]") != null,
       width: f.getBoundingClientRect().width,
       rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
     };
@@ -269,6 +271,7 @@ check((await page.textContent("[data-to=weight]"))!.includes("4.25kg") && (await
   check(fig.stage === "1" && /생후 61일째/.test(fig.age) && /돌까지 305일/.test(fig.age), `the baby is drawn at its age (two months: swaddled), and says how far the first birthday is (${fig.age})`);
   check(fig.chips.join() === "height,head,temperature,weight" && fig.tools === "head,height,temperature,weight", "with the four measurements around it, each by the tool that takes it");
   check(fig.arc > 15 && fig.arc < 18 && fig.girl === true && fig.hidden === "true", `the ring is as full as the first year is over (${fig.arc.toFixed(1)}%), in a girl's colour, and the drawing is not read out`);
+  check(fig.raised, "the figure is raised over the page: its disc and the cards around it cast shadows, and the baby casts one on the scale");
   check(fig.width > 300 && fig.width <= 22.5 * fig.rem + 0.5, `the figure is no wider than a phone's page (${Math.round(fig.width)}px)`);
   // It is never quite still: the page script moves it (Motion), not the stylesheet.
   const pose = () => page.evaluate(() => ["bob", "tilt"].map((n) => getComputedStyle(document.querySelector(`[data-fig-${n}]`)!).transform));
