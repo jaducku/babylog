@@ -5,7 +5,7 @@ import { Button } from "@babylog/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@babylog/ui/components/card";
 import { cn } from "@babylog/ui/utils";
 import { diaryDay, diaryDays, type DiaryEntry } from "@babylog/core/diary-day";
-import { babyAge, measureText, shortDate } from "@babylog/core/format";
+import { babyAge, longDate, measureText, SEX, shortDate } from "@babylog/core/format";
 import { dayNutrition, type Food, type SupplementFood } from "@babylog/core/nutrition";
 import { feedingGaps, isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
@@ -15,10 +15,10 @@ import { FeedLine } from "@babylog/report/feed-line";
 import { DiaryList, MonthSwitch } from "@babylog/report/diary";
 import { NutritionPanel } from "@babylog/report/nutrition";
 import { MiniBars, MiniDots, WeekChart } from "@babylog/report/glance";
-import { birthOf, isHigh, MEASURE_ICON, MeasureBody, MeasureTable, Spark } from "@babylog/report/measures";
+import { BabyFigure } from "@babylog/report/baby-figure";
+import { birthOf, isHigh, MEASURE_ICON, MeasureBody, Spark } from "@babylog/report/measures";
 import { BackRow, isTab, NavRow, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
 import { Ago, NowPanel } from "@babylog/report/now";
-import { ProfileTable } from "@babylog/report/profile";
 import { VaccineCard, VaccineTodo } from "@babylog/report/vaccines";
 import { LinkTabs } from "@babylog/web-kit/lists";
 import { AppTabs, DiarySwitch } from "./app-tabs.js";
@@ -178,7 +178,7 @@ export function ReportView(props: ReportProps) {
           ) : view === "vaccines" ? (
             <VaccineCard plan={props.vaccines} todayStr={todayStr} />
           ) : isMeasure(view) ? (
-            <MeasureCard {...props} type={view} />
+            <MeasurePage {...props} type={view} to={to} />
           ) : (
             <More {...props} />
           )}
@@ -350,7 +350,7 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const lastWritten = diaryDays(props.diary, props.noted)[0]?.items.at(-1);
   const none = <span className="text-muted-foreground font-normal">없음</span>;
   return (
-    <div data-home className="roomy:grid-rows-[auto_1fr] roomy:gap-4 grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2">
+    <div data-home className="roomy:grid-rows-[auto_1fr] roomy:gap-4 grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2">
       <NowPanel last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
       <Card data-today-line className="roomy:flex roomy:col-start-2 roomy:row-span-2 roomy:row-start-1 hidden gap-0">
         <CardHeader>
@@ -452,7 +452,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
     { icon: <span className={cn(dot, "bg-chart-2")} />, text: "기저귀" },
   ];
   return (
-    <div data-cal-root className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start">
+    <div data-cal-root className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:grid-rows-[auto_1fr] side:items-start">
       {/*
         In one column the calendar leads, the day it chose is under it, and the week comes last. Side by side the
         week stands under the calendar. Where the screen is also high enough (`roomy:`, site.css) the two halves
@@ -461,7 +461,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
         the week's two charts carry the colours of its dots).
       */}
       <div data-cal-pane="calendar" className="contents">
-        <Card className="roomy:py-2 order-1 gap-2 pb-2 lg:col-start-1 lg:row-start-1" id="calendar">
+        <Card className="roomy:py-2 order-1 gap-2 pb-2 side:col-start-1 side:row-start-1" id="calendar">
           <CardHeader className="roomy:sr-only grid-cols-[1fr_auto] items-center">
             <CardTitle>달력</CardTitle>
             <CardDescription aria-hidden="true" className="flex items-center gap-3">
@@ -484,7 +484,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
             />
           </CardContent>
         </Card>
-        <Card data-week-card className="roomy:gap-0 roomy:py-2 order-3 gap-4 lg:col-start-1 lg:row-start-2">
+        <Card data-week-card className="roomy:gap-0 roomy:py-2 order-3 gap-4 side:col-start-1 side:row-start-2">
           <CardHeader className="roomy:sr-only">
             <CardTitle>최근 7일</CardTitle>
           </CardHeader>
@@ -503,7 +503,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
           toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
           sum={byDate.get(selected) ?? emptyDay(selected)}
           title={dayLabel(selected, todayStr)}
-          className="order-2 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+          className="order-2 side:col-start-2 side:row-span-2 side:row-start-1"
           busy={<div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />}
         />
       </div>
@@ -519,7 +519,7 @@ function Doses({ q, given, todayStr, members, vaccines, to }: ReportProps & { to
   const today = given.filter((r) => r.local_date === todayStr);
   const inWeek = given.filter((r) => r.local_date >= q.from).length;
   return (
-    <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:items-start">
+    <div className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
       <Card data-doses-today className="gap-2 overflow-hidden pb-0">
         <CardHeader className="grid-cols-[1fr_auto] items-baseline">
           <CardTitle className="flex items-center gap-2">
@@ -566,7 +566,7 @@ function Given({ q, given, todayStr, members }: ReportProps) {
   const before = [...new Set(given.filter((r) => r.local_date < todayStr).map((r) => r.local_date))].sort().reverse();
   const shared = members.length > 1;
   return (
-    <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:items-start">
+    <div className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
       <Card data-doses-week className="gap-4">
         <CardHeader>
           <CardTitle>최근 7일</CardTitle>
@@ -643,28 +643,55 @@ function Given({ q, given, todayStr, members }: ReportProps) {
 }
 
 /**
- * The baby: the latest of each measurement, each with a page of its own, then the basic facts.
- * What is measured comes first: it is what changes, and what the tab is opened for.
+ * The baby: drawn at its age, with the latest of each measurement around it (each opens its page),
+ * and the basic facts. Where the cards stand side by side, how the weight has gone is beside the figure.
  */
-function BabyFacts({ q, todayStr, measured, to }: ReportProps & { to: (page: PageId) => string }) {
+function BabyFacts(props: ReportProps & { to: (page: PageId) => string }) {
+  const { q, todayStr, measured, to } = props;
+  const measures = measurements(measured);
   return (
-    <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:items-start">
-      <Card data-baby-measures className="gap-2 overflow-hidden pb-0">
-        <CardHeader>
-          <CardTitle>측정</CardTitle>
-        </CardHeader>
-        <MeasureTable measures={measurements(measured)} todayStr={todayStr} to={to} />
-      </Card>
-      <Card data-baby-facts className="gap-2 pb-2">
-        <CardHeader>
-          <CardTitle>기본정보</CardTitle>
-          <CardDescription>고칠 때는 Claude에서 “출생 몸무게 3.2kg으로 넣어줘”처럼 말하세요.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ProfileTable baby={q.baby} todayStr={todayStr} />
-        </CardContent>
-      </Card>
+    <div className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
+      <BabyFigure baby={q.baby} todayStr={todayStr} measures={measures} to={to} className={FIGURE} />
+      <div className="grid grid-cols-1 gap-4 md:gap-6">
+        <BasicFacts baby={q.baby} />
+        {measures.weight.length > 0 && (
+          <div className="side:block hidden">
+            <MeasureCard {...props} type="weight" listed={3} />
+          </div>
+        )}
+      </div>
     </div>
+  );
+}
+
+/** The figure's box: as wide as a phone's page, and no wider. Where the screen has the height for all of it, it stays while what is beside it is read. */
+const FIGURE = "aspect-[358/426] w-full max-w-90 roomy:sticky roomy:top-18";
+
+/** What does not change about the baby. The name and the age are above, by the figure. */
+function BasicFacts({ baby }: { baby: Baby }) {
+  const rows: [string, ReactNode][] = [
+    ["생일", baby.birth_date && longDate(baby.birth_date)],
+    ["성별", baby.sex && SEX[baby.sex]],
+    ["출생 몸무게", baby.birth_weight_g != null && measureText("weight", baby.birth_weight_g)],
+    ["출생 키", baby.birth_height_mm != null && measureText("height", baby.birth_height_mm)],
+  ];
+  return (
+    <Card data-baby-facts className="gap-2">
+      <CardHeader>
+        <CardTitle>기본정보</CardTitle>
+        <CardDescription>고칠 때는 Claude에서 “출생 몸무게 3.2kg으로 넣어줘”처럼 말하세요.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <dl data-profile className="grid grid-cols-2 gap-3">
+          {rows.map(([label, value]) => (
+            <div key={label} className="grid content-start gap-1">
+              <dt className="text-muted-foreground text-[13px]">{label}</dt>
+              <dd className="text-[15px] font-semibold break-keep tabular-nums">{value || <span className="text-muted-foreground font-normal">없음</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -699,7 +726,7 @@ function Diary({ q, todayStr, diary, noted, members, babyQ }: ReportProps & { ba
       {days.length === 0 ? (
         <p className="text-muted-foreground py-8 text-center text-[13px]">이 달에 쓴 일기와 메모가 없어요.</p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2 lg:items-start xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start xl:grid-cols-3">
           {days.map((d) => (
             <Card key={d.date} id={dayId(d.date)} data-diary-day={d.date} className="scroll-mt-20 gap-2 pb-2">
               <CardHeader className="grid-cols-[1fr_auto] items-baseline">
@@ -719,7 +746,18 @@ function Diary({ q, todayStr, diary, noted, members, babyQ }: ReportProps & { ba
 
 const SAY = { weight: "몸무게 6.2kg", temperature: "체온 36.8도", height: "키 62.5cm", head: "머리둘레 41cm" } as const;
 
-function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { type: keyof typeof SAY }) {
+/** A measurement's page. Where the cards stand side by side, the figure is beside it, with this measurement's tool standing out. */
+function MeasurePage(props: ReportProps & { type: keyof typeof SAY; to: (page: PageId) => string }) {
+  const { q, todayStr, measured, to, type } = props;
+  return (
+    <div className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
+      <BabyFigure baby={q.baby} todayStr={todayStr} measures={measurements(measured)} to={to} active={type} className={cn(FIGURE, "side:block hidden")} />
+      <MeasureCard {...props} />
+    </div>
+  );
+}
+
+function MeasureCard({ type, measured, todayStr, q, records, listed = MEASURES_LISTED }: ReportProps & { type: keyof typeof SAY; listed?: number }) {
   const points = measurements(measured)[type];
   const Icon = MEASURE_ICON[type];
   return (
@@ -731,7 +769,7 @@ function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { t
         <CardDescription>Claude에서 “{SAY[type]}”처럼 남깁니다.</CardDescription>
       </CardHeader>
       <CardContent>
-        {points.length > 0 ? <MeasureBody type={type} points={points} todayStr={todayStr} birth={birthOf(type, q.baby)} doses={records.filter(isMedicine)} listed={MEASURES_LISTED} /> : <p className="text-muted-foreground text-[15px]">아직 기록이 없어요.</p>}
+        {points.length > 0 ? <MeasureBody type={type} points={points} todayStr={todayStr} birth={birthOf(type, q.baby)} doses={records.filter(isMedicine)} listed={listed} /> : <p className="text-muted-foreground text-[15px]">아직 기록이 없어요.</p>}
       </CardContent>
     </Card>
   );
@@ -741,7 +779,7 @@ function MeasureCard({ type, measured, todayStr, q, records }: ReportProps & { t
 function More({ family, members, email }: ReportProps) {
   return (
     <>
-        <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
