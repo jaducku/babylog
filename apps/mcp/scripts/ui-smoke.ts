@@ -97,6 +97,12 @@ async function back(app: Frame, page: string) {
   await arrive(app, page);
 }
 const row = (text: string) => `button.row:has-text('${text}')`;
+/** The day's records stay folded under the line that counts them: unfolds them, where they are not yet. */
+async function unfold(app: Frame) {
+  await app.waitForSelector("[data-list]");
+  if ((await app.getAttribute("[data-list]", "aria-expanded")) !== "true") await app.click("[data-list]");
+  await app.waitForSelector(".day button.row");
+}
 /** How many records the now card says today has. */
 const count = (n: number) => `[data-to=records]:has-text('${n}건')`;
 const closed = (app: Frame) => app.waitForSelector("[data-sheet]", { state: "detached" });
@@ -187,6 +193,16 @@ try {
 
   // the day's records are a card of their own, opened from the line that counts them
   await into(app, "records");
+  await app.waitForSelector("[data-list]");
+  check((await app.locator(".day button.row").count()) === 0 && (await app.innerText("[data-list]")).includes("3건"), "the day's records are folded under a line that counts them");
+  {
+    // the feedings stand down the line of the day, as on the web
+    const fed = await app.$$eval(".day [data-feed-line] [data-fed]", (els) => els.map((e) => ({ text: e.querySelector("text")!.textContent ?? "", cy: parseFloat(e.querySelector("circle")!.getAttribute("cy")!) })));
+    const at = (t: string) => ((Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))) / 1440) * 100;
+    check(fed.length > 0 && fed.some((f) => f.text.includes("120ml")) && fed.every((f) => Math.abs(f.cy - at(/\d\d:\d\d/.exec(f.text)![0])) < 0.01), "the day's feedings are dots down the line of the day, each at its time, with its amount");
+    check(/^지금(방금|(\d+시간)?(\d+분)?째)$/.test((await app.textContent(".day [data-feed-line] [data-now-mark]"))!.replace(/\s/g, "")) && (await app.locator(".day [data-track]").count()) === 0, "today's line marks now, and there is no other timeline");
+  }
+  await unfold(app);
   await app.waitForSelector(row("노랑"));
   const times = await app.$$eval(".day button.row", (els) => els.map((e) => /\d\d:\d\d/.exec(e.textContent ?? "")?.[0] ?? ""));
   check(times.length === 3 && times.every((t, i) => i === 0 || times[i - 1]! <= t) && (await app.locator(".day button.row").last().innerText()).includes("노랑"), "the day's records are in the order they happened");
@@ -239,6 +255,7 @@ try {
   check(true, "back leads to the day, which counts what was written");
 
   // edit in the record's own row, then delete
+  await unfold(app);
   await app.click(row("120ml"));
   await app.click("[data-sheet] .stepper button[aria-label='늘리기']");
   await shot(page, "4-edit");
@@ -269,16 +286,31 @@ try {
   await mcp.callTool({ name: "manage_supplements", arguments: { action: "add", name: "해열제", kind: "medicine", unit: "ml", serving: 2.5 } });
   await mcp.callTool({ name: "manage_supplements", arguments: { action: "log", supplement: "해열제", at: `${inDays(-1)}T18:20` } });
 
-  // the day before, by the arrow: a long day shows its latest records, the earlier ones on request
+  // the day before, by the arrow: its feedings down the line, its records on request
   await app.click("button[aria-label='전날']");
   await app.waitForSelector(`[data-day-title]:has-text('${label(-1)}')`);
   await app.waitForSelector(row("38.3℃"));
-  check((await app.locator(".day button.row").count()) === 5 && (await app.locator("[data-earlier]").count()) === 1, "a long day shows its latest five records");
+  await app.click("[data-list]");
+  await app.waitForSelector(".day button.row", { state: "detached" });
+  {
+    const line = ".day [data-feed-line]";
+    const gaps = await app.$$eval(`${line} [data-gap]`, (els) => els.map((e) => e.textContent!.trim()));
+    check((await app.locator(`${line} [data-fed]`).count()) === 3 && (await app.locator(`${line} [data-now-mark]`).count()) === 0 && (await hugs(page, app)), "an earlier day has its feedings down the line and no now, in a frame as tall as the card");
+    check(gaps.length > 0 && gaps.every((g) => /^텀 (\d+시간( \d+분)?|\d+분)$/.test(g)), "the line tells the time since the feeding before");
+    // Words on the line do not run into each other or into the gap at the far end.
+    const clear = await app.$$eval(`${line} [data-fed]`, (els) =>
+      els.every((e) => {
+        const [words, gap] = [e.querySelector("text")!.getBoundingClientRect(), e.querySelector("[data-gap]")?.getBoundingClientRect()];
+        return !gap || words.right + 4 <= gap.left;
+      }),
+    );
+    check(clear, "the words of a feeding stand clear of its gap");
+  }
   await tappable(app, "day");
   await shot(page, "5-day");
-  await app.click("[data-earlier]");
+  await unfold(app);
   await app.waitForSelector(row("100ml"));
-  check((await app.locator(".day button.row").count()) > 5 && (await hugs(page, app)), "and the earlier ones on request, in a frame that grows with them");
+  check((await app.locator(".day button.row").count()) > 5 && (await hugs(page, app)), "the day's records unfold on request, all of them, in a frame that grows with them");
   {
     const gaps = await app.$$eval(".day button.row [data-gap]", (els) => els.map((e) => e.textContent!.trim()));
     check(gaps.length > 0 && gaps.every((g) => /^텀 (\d+시간( \d+분)?|\d+분)$/.test(g)), "a feeding tells the time since the feeding before it");
@@ -340,6 +372,7 @@ try {
   await app.click("[data-sheet] button:has-text('저장')");
   await app.waitForSelector(count(4));
   await into(app, "records");
+  await unfold(app);
   check((await app.innerText(row("38.2℃"))).includes("38℃ 이상"), "a temperature is logged, and a high one says so in words");
   await shot(page, "19-today");
 
@@ -496,6 +529,7 @@ try {
     await app.click("[data-sheet] button:has-text('저장')");
     await closed(app);
     await into(app, "records");
+    await unfold(app);
     await app.waitForSelector(row("앱솔루트 명작 2단계"));
     check((await app.locator(row("538원")).count()) === 0 && (await app.locator(":text('분유 비용 538원')").count()) > 0, "formula feeding saved with its product; its cost is in the day's total, not on its line");
     await page.close();
@@ -550,6 +584,7 @@ try {
     (async () => {
       const t = await tool("show_baby_log", { date: inDays(-3) });
       await t.app.waitForSelector(`[data-page=records] [data-day-title]:has-text('${label(-3)}')`);
+      await unfold(t.app);
       await t.app.waitForSelector(row("36.8℃"));
       check((await t.app.locator("[data-back]").count()) === 0, "show_baby_log for a day opens the day card on it");
       await t.page.close();
@@ -564,6 +599,7 @@ try {
       // a conversation from before the tools were sorted hands over the result of a tool that had a screen of its own
       const t = await tool("get_records", { date: inDays(-2), days: 1 });
       await t.app.waitForSelector(`.day [data-day-title]:has-text('${label(-2)}')`);
+      await unfold(t.app);
       await t.app.waitForSelector(row("150ml"));
       check(true, "an older result of get_records still opens its day");
       await t.page.close();
@@ -613,6 +649,7 @@ try {
   check(true, "a second dose is asked about first");
   await sup.app.click("[data-sheet] button[aria-label='닫기']");
   await into(sup.app, "records");
+  await unfold(sup.app);
   await sup.app.click(row("비타민D"));
   await sup.app.click("[data-sheet] button[aria-label='줄이기']");
   await sup.app.click("[data-sheet] button:has-text('저장')");
@@ -620,7 +657,6 @@ try {
   check(true, "a supplement's dose can be fixed");
   await sup.app.click("button[aria-label='전날']");
   await sup.app.waitForSelector(`[data-day-title]:has-text('${label(-1)}')`);
-  await sup.app.click("[data-earlier]");
   await sup.app.click("[data-add]");
   await sup.app.click(".day .supplements button:has-text('비타민D')");
   await sup.app.waitForSelector("[data-sheet] input[aria-label='먹인 양']");

@@ -1,18 +1,18 @@
-import { ChevronDown, ChevronLeft, ChevronRight, Flame, NotebookPen, Plus, TrendingUp } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Flame, ListChecks, NotebookPen, Plus, TrendingUp } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { diaryDay } from "@babylog/core/diary-day";
 import { shiftDate } from "@babylog/core/records";
 import { DayTotals, MonthCalendar, recordItem } from "@babylog/report/calendar";
 import { dayLabel } from "@babylog/report/day";
+import { FeedLine } from "@babylog/report/feed-line";
 import { NavRow } from "@babylog/report/nav";
 import { NutritionPanel } from "@babylog/report/nutrition";
-import { DayTrack } from "@babylog/report/rhythm";
 import { Button } from "@babylog/ui/components/button";
 import { StackRow } from "@babylog/web-kit/lists";
 import { cn } from "@babylog/ui/utils";
 import { call } from "./app";
-import { nowHM, TYPE_NAME } from "./labels";
+import { TYPE_NAME } from "./labels";
 import { Collapse, EASE_OUT } from "./motion";
 import { RecordForm } from "./record-form";
 import { Sheet, Unit } from "./sheet";
@@ -20,19 +20,24 @@ import { BabyTabs } from "./today";
 import { Recorder } from "./recorder";
 import type { PageProps, Ready, Run } from "./types";
 
-/** How many of a day's records show before the rest are asked for. */
-const LATEST = 5;
-
 /**
- * One day: its 24 hours, its totals, and its records, which are corrected here. The arrows go a day back and forth;
- * the date unfolds the month to pick from.
+ * One day: its totals, its feedings down the line of the day, and its records, which are corrected here and
+ * stay folded until asked for (the line already says when the baby was fed and how much). The arrows go a day
+ * back and forth; the date unfolds the month to pick from.
  */
 export function RecordsPage({ data, run, load, open }: PageProps) {
   const { today, date, records } = data;
   const [calendar, setCalendar] = useState(false);
   const [intake, setIntake] = useState(false);
+  const [listed, setListed] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [h, min] = nowHM(data.family.timezone).split(":").map(Number);
+  // Today's line is drawn up to now, which moves on.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (date !== today) return;
+    const t = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, [date, today]);
   const written = diaryDay(date, data.diary, records).length;
   const go = (d: string) => {
     setCalendar(false);
@@ -80,8 +85,7 @@ export function RecordsPage({ data, run, load, open }: PageProps) {
         </div>
       </Collapse>
       {records.length > 0 && (
-        <div className="grid grid-cols-1 gap-3 px-4 py-4">
-          <DayTrack records={records} nowMin={date === today ? h! * 60 + min! : undefined} />
+        <div className="px-4 py-4">
           <DayTotals sum={data.summary} />
         </div>
       )}
@@ -100,7 +104,26 @@ export function RecordsPage({ data, run, load, open }: PageProps) {
           </Collapse>
         </div>
       )}
-      <DayRecords key={date} data={data} run={run} />
+      {records.some((r) => r.type === "feeding") && (
+        <div className="border-t px-4">
+          <FeedLine records={records} gaps={new Map(Object.entries(data.gaps ?? {}))} isToday={date === today} />
+        </div>
+      )}
+      {records.length > 0 ? (
+        <div className="border-t">
+          <button type="button" data-list aria-expanded={listed} className="hover:bg-muted/40 flex min-h-12 w-full items-center gap-2 px-4 text-left text-[15px] font-medium outline-none" onClick={() => setListed(!listed)}>
+            <ListChecks aria-hidden="true" className="size-4" />
+            기록 목록
+            <span className="text-muted-foreground ml-auto text-[13px] tabular-nums">{records.length}건</span>
+            <ChevronDown aria-hidden="true" className={cn("text-muted-foreground size-4 shrink-0 transition-transform", listed && "rotate-180")} />
+          </button>
+          <Collapse show={listed}>
+            <DayRecords key={date} data={data} run={run} />
+          </Collapse>
+        </div>
+      ) : (
+        <p className="text-muted-foreground border-t py-6 text-center text-[13px]">기록이 없어요</p>
+      )}
       <div className="border-t">
         <button type="button" data-add aria-expanded={adding} className="hover:bg-muted/40 flex min-h-12 w-full items-center gap-2 px-4 text-left text-[15px] font-medium outline-none" onClick={() => setAdding(!adding)}>
           <Plus aria-hidden="true" className="size-4" />
@@ -128,16 +151,13 @@ function lastDay(month: string): string {
 }
 
 /**
- * The day's records, earliest first, as on the web. A tapped row opens its form in a sheet. A new record unfolds
- * with a short highlight, and a deleted one folds away.
+ * The day's records, earliest first. A tapped row opens its form in a sheet. A new record unfolds with a short
+ * highlight, and a deleted one folds away.
  */
 export function DayRecords({ data, run }: { data: Ready; run: Run }) {
   const { records } = data;
   const [open, setOpen] = useState<string | null>(null);
   const editing = records.find((r) => r.id === open);
-  // The latest few, still in the order they happened; the ones before them on request.
-  const [all, setAll] = useState(false);
-  const hidden = all ? 0 : Math.max(0, records.length - LATEST);
   const seen = useRef<Set<string> | null>(null);
   const first = seen.current === null;
   const known = seen.current ?? new Set<string>();
@@ -146,20 +166,11 @@ export function DayRecords({ data, run }: { data: Ready; run: Run }) {
   }, [records]);
   const shared = data.family.members.length > 1;
 
-  if (records.length === 0) return <p className="text-muted-foreground border-t py-6 text-center text-[13px]">기록이 없어요</p>;
   return (
     <>
       <ul className="divide-y border-t">
-        {hidden > 0 && (
-          <li>
-            <button type="button" data-earlier className="text-muted-foreground hover:bg-muted/50 flex min-h-11 w-full items-center justify-center gap-1 px-4 text-[13px] font-medium outline-none" onClick={() => setAll(true)}>
-              앞의 기록 {hidden}건 더 보기
-              <ChevronDown aria-hidden="true" className="size-4" />
-            </button>
-          </li>
-        )}
         <AnimatePresence initial={false}>
-          {records.slice(hidden).map((r) => {
+          {records.map((r) => {
             const fresh = !first && !known.has(r.id);
             return (
               <m.li
