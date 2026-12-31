@@ -148,11 +148,11 @@ export function gapText(min: number): string {
  * Past the usual gap it stays full: it describes the rhythm, it does not raise an alarm.
  * On the web's home the icon inside blinks slowly from ten minutes before the usual gap is up.
  */
-export function ElapsedRing({ at, usual, tone, size = "lg", children }: { at: string | Date | null; usual: number | null; tone: "feeding" | "diaper"; size?: "lg" | "sm"; children: ReactNode }) {
+export function ElapsedRing({ at, usual, tone, size = "lg", className, children }: { at: string | Date | null; usual: number | null; tone: "feeding" | "diaper"; size?: "lg" | "sm"; className?: string; children: ReactNode }) {
   const iso = at ? new Date(at).toISOString() : undefined;
   const frac = iso && usual ? Math.min(1, Math.max(0, (Date.now() - new Date(iso).getTime()) / 60_000 / usual)) : 0;
   return (
-    <span className={cn("relative inline-flex shrink-0 items-center justify-center", size === "lg" ? "size-16" : "size-12")}>
+    <span className={cn("relative inline-flex shrink-0 items-center justify-center", size === "lg" ? "size-16" : "size-12", className)}>
       <svg viewBox="0 0 72 72" aria-hidden="true" className="absolute inset-0 size-full">
         <circle cx="36" cy="36" r="31" fill="none" strokeWidth="6" className="stroke-muted" />
         {iso && usual && (

@@ -81,7 +81,7 @@ export function container(area: ShellProps["area"]) {
 export function Shell({ title, area = "site", home = "/", badge, actions, nav, footer, head, viewport = "width=device-width, initial-scale=1", version, children }: ShellProps) {
   const v = version ? `?v=${version}` : "";
   return (
-    <html lang="ko">
+    <html lang="ko" data-area={area}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content={viewport} />

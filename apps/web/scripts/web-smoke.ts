@@ -138,13 +138,15 @@ check(true, "the small figures are drawn in once the page script has run");
   check(box, "it sits between the name and the buttons");
   // Reduced motion turned on while the page is open: the heartbeat stops and is drawn whole, and starts again when turned off.
   // In the middle of a beat, the heart larger than at rest.
-  await page.waitForFunction(() => document.querySelector("[data-heartbeat] [data-beat]")!.getBoundingClientRect().width > 17.5, null, { polling: "raf" });
+  // (Sizes are told in rem: on a wide screen the app is drawn larger.)
+  const heart = () => page.evaluate(() => document.querySelector("[data-heartbeat] [data-beat]")!.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize));
+  await page.waitForFunction(() => document.querySelector("[data-heartbeat] [data-beat]")!.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize) > 1.09, null, { polling: "raf" });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-heartbeat]")?.dataset.heartbeat === "");
   const still = await at();
   await page.waitForTimeout(300);
   check(
-    (await at()) === still && Math.round(await page.evaluate(() => document.querySelector("[data-heartbeat] [data-beat]")!.getBoundingClientRect().width)) === 16 && (await page.evaluate(() => getComputedStyle(document.querySelector("[data-heartbeat] [data-sweep]")!).display === "none" && getComputedStyle(document.querySelector("[data-heartbeat] [data-trace]")!).opacity === "1")),
+    (await at()) === still && Math.abs((await heart()) - 1) < 0.01 && (await page.evaluate(() => getComputedStyle(document.querySelector("[data-heartbeat] [data-sweep]")!).display === "none" && getComputedStyle(document.querySelector("[data-heartbeat] [data-trace]")!).opacity === "1")),
     "with reduced motion turned on meanwhile the heartbeat stops, drawn whole and the heart at its own size",
   );
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -320,7 +322,7 @@ check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-l
 check(await page.evaluate(() => ((r) => r.bottom === innerHeight && r.left === 0 && r.width === document.documentElement.clientWidth)(document.querySelector("[data-tabbar]")!.getBoundingClientRect())), "the tabs stand at the bottom of a wide screen too");
 check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
 check(/비타민 D13µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
-check((await page.locator("#calendar a[aria-current=date]").evaluate((e) => e.getBoundingClientRect().height)) < 64, "a day of the calendar is a compact cell");
+check((await page.locator("#calendar a[aria-current=date]").evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize))) < 4, "a day of the calendar is a compact cell (under 4rem)");
 const dayTitle = () => page.textContent("[data-cal-day] [data-slot=card-title]");
 const todayTitle = await dayTitle();
 await page.click("#calendar a[aria-label='이전 달']");
@@ -707,6 +709,48 @@ for (const path of ["/tools", "/calls", "/calls?outcome=user_error", "/users", "
   }
   check(wide.length === 0, `${path} never scrolls a table sideways${wide.length ? `: ${wide.join(", ")}` : ""}`);
 }
+
+// a tablet or a PC: the app is drawn larger, by one factor, and the home fills the screen (DESIGN.md: 반응형)
+for (const [w, h, root, cols, what] of [
+  [390, 844, 16, 1, "a phone"],
+  [844, 390, 16, 1, "a phone on its side"],
+  [820, 1180, 20, 1, "a tablet"],
+  [1180, 820, 20, 2, "a tablet on its side"],
+  [1280, 720, 20, 2, "a small PC"],
+  [1920, 1080, 24, 2, "a PC"],
+] as const) {
+  await page.setViewportSize({ width: w, height: h });
+  await page.goto(`${BASE}/app`);
+  // (No helper functions in there: the script runner's naming of them does not exist in the page.)
+  const seen = await page.evaluate(() => {
+    const [now, summary, tabs, ring] = ["[data-home] > section", "[data-summary]", "[data-tabbar]", "[data-since] > span"].map((q) => document.querySelector(q)!.getBoundingClientRect());
+    const [root, small] = [document.documentElement, document.querySelector("[data-sync]")!].map((e) => parseFloat(getComputedStyle(e).fontSize));
+    return {
+      root: root!,
+      small: small!,
+      ring: ring!.width,
+      cols: now!.top === summary!.top ? 2 : 1,
+      over: document.documentElement.scrollWidth - innerWidth,
+      scroll: document.documentElement.scrollHeight - innerHeight,
+      under: tabs!.top - summary!.bottom,
+    };
+  });
+  check(seen.root === root && Math.abs(seen.small - (root * 13) / 16) < 0.01, `on ${what} (${w}×${h}) the app is drawn at ${root / 16}: the sizes written in px too`);
+  check(seen.cols === cols && seen.over <= 0, `on ${what} the home has ${cols} column${cols > 1 ? "s" : ""} and nothing runs off the side`);
+  if (root > 16) check(seen.scroll <= 0 && seen.under < 3 * root, `on ${what} the home fills the screen down to the tabs and does not scroll`);
+  // Side by side with height to spare, what is in the cards grows into them.
+  check(Math.abs(seen.ring - (cols === 2 && h >= 800 ? 7 : 4) * root) < 0.01, `on ${what} the rings are ${cols === 2 && h >= 800 ? "large" : "as on a phone"}`);
+}
+for (const [w, h] of [[820, 1180], [1180, 820]] as const) {
+  await page.setViewportSize({ width: w, height: h });
+  for (const path of pages.filter((p) => p.startsWith(`${BASE}/app`))) {
+    await page.goto(path);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} has no horizontal overflow at ${w}px`);
+  }
+  await page.goto(`${BASE}/app?view=records`);
+  const [cal, day] = await page.evaluate(() => ["#calendar", "[data-cal-day]"].map((q) => Math.round(document.querySelector(q)!.getBoundingClientRect().left)));
+  check(w < 1024 ? cal === day : cal! < day!, `at ${w}px the calendar is ${w < 1024 ? "under" : "beside"} the day`);
+}
 await page.setViewportSize({ width: 390, height: 844 });
 
 // dark mode toggle: chosen on the site, remembered in a cookie, rendered by the server
@@ -750,7 +794,9 @@ for (const [name, path] of screens) {
   for (const scheme of ["light", "dark"] as const) {
     // Without motion: a full-page shot would catch the report before its marks have played in.
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-    for (const [w, h, tag] of [[390, 844, "m"], [1280, 900, "d"]] as const) {
+    // The app is drawn larger on a tablet (upright "t", on its side "l"): those in light only.
+    const app = path.startsWith(`${BASE}/app`) && scheme === "light";
+    for (const [w, h, tag] of [[390, 844, "m"], [1280, 900, "d"], ...(app ? ([[820, 1180, "t"], [1180, 820, "l"]] as const) : [])] as const) {
       await page.setViewportSize({ width: w, height: h });
       await page.goto(path);
       await page.screenshot({ path: `${process.env.SHOTS}/web-${tag}-${scheme}-${name}.png`, fullPage: true });

@@ -5,6 +5,42 @@
 @source "../../../packages/ui/src";
 @import "@babylog/ui/theme.css";
 
+/* ---------------------------------------------------------------- wide screens (DESIGN.md: 반응형) */
+
+/*
+ * A tablet or a PC is looked at from further away than a phone: the app is drawn larger there, all of it by the
+ * same factor (everything is sized in rem). 1.25 from 768px; from 1280px it grows with the screen, so the page
+ * (64rem) keeps filling it, up to 1.5, and no further than the window's height bears (the header and the tabs
+ * take 2/5 of it at most). A window too low for that (a phone on its side) stays as it is.
+ */
+@media (min-width: 48rem) and (min-height: 40rem) {
+  html[data-area="app"] { font-size: clamp(125%, min(1.5625vw, 2.5vh), 150%); }
+  /* The two sizes written in px grow with the rest. */
+  html[data-area="app"] .text-\[13px\] { font-size: 0.8125rem; }
+  html[data-area="app"] .text-\[15px\] { font-size: 0.9375rem; }
+
+  /*
+   * The home is a summary and nothing is under it: its cards share the height left between the baby's row and
+   * the tabs (16rem: the header, the page's margins, that row and the tabs), up to a height they still fill well.
+   */
+  [data-home] {
+    --home-room: calc(100dvh - 16rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height: min(var(--home-room), 44rem);
+    grid-auto-rows: 1fr;
+  }
+  /* More than one baby: the row that chooses one stands above. */
+  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 20.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+}
+/* Side by side, each card has all of that height. */
+@media (min-width: 64rem) and (min-height: 40rem) {
+  [data-home] { min-height: min(var(--home-room), 30rem); }
+}
+/*
+ * `roomy:` — side by side and at least 800px high: the home's cards are 24rem high or more there (the factor
+ * above leaves that much), so what is in them grows: the rings, the icons, the small pictures of the week.
+ */
+@custom-variant roomy (@media (min-width: 64rem) and (min-height: 50rem));
+
 /* ---------------------------------------------------------------- report calendar (see client/report.ts) */
 
 /* Loading: a sliding bar on top of the day card and its body dimmed, shown only if the fetch takes a moment. */
