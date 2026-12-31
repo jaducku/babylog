@@ -11,6 +11,7 @@ import { feedingGaps, isMeasure, isMedicine, measurements, shiftDate, summarize,
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayRecords, daysInMonth, emptyDay, isMonth, MonthCalendar } from "@babylog/report/calendar";
 import { DayFigures, dayLabel } from "@babylog/report/day";
+import { FeedLine } from "@babylog/report/feed-line";
 import { DiaryList, MonthSwitch } from "@babylog/report/diary";
 import { NutritionPanel } from "@babylog/report/nutrition";
 import { MiniBars, MiniDots, WeekChart } from "@babylog/report/glance";
@@ -246,7 +247,7 @@ function DayCard({
   return (
     <Card data-cal-day id="day" className={cn("relative scroll-mt-20 gap-4 overflow-hidden", written > 0 ? "pb-0" : "pb-2", className)}>
       {busy}
-      {/* The day before and the day after are one tap away: on a phone the calendar lies under the day's records. */}
+      {/* The day before and the day after are one tap away, without going back up to the calendar. */}
       <CardHeader className="grid-cols-[1fr_auto] items-center">
         <CardTitle>{title}</CardTitle>
         <div data-day-step className="flex items-center gap-1">
@@ -320,27 +321,31 @@ function Heartbeat({ sex }: { sex: Baby["sex"] }) {
  */
 function Tile({ page, to, icon, tone, title, figure, viz, children }: { page: PageId; to: (page: PageId) => string; icon: ReactNode; tone: string; title: string; figure: ReactNode; viz?: ReactNode; children: ReactNode }) {
   return (
-    <a href={to(page)} data-nav data-to={page} data-rise className="bg-card hover:bg-muted focus-visible:bg-muted roomy:gap-3 roomy:p-6 grid min-w-0 content-center gap-2 p-4 outline-none">
+    <a href={to(page)} data-nav data-to={page} data-rise className="bg-card hover:bg-muted focus-visible:bg-muted roomy:gap-1 roomy:py-2 grid min-w-0 content-center gap-2 p-4 outline-none">
       <span className="flex min-w-0 items-center gap-2">
-        <span className={cn("roomy:size-11 roomy:[&_svg]:size-5 flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
+        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4", tone)}>{icon}</span>
         <span data-title className="min-w-0 truncate text-[15px] font-medium">{title}</span>
       </span>
-      <span className="roomy:h-12 flex h-6 min-w-0 items-center justify-between gap-2">
+      <span className="flex h-6 min-w-0 items-center justify-between gap-2">
         {/* The figure is never cut: on a narrow phone the small picture gives way. */}
         <span data-figure className="shrink-0 font-semibold whitespace-nowrap tabular-nums">{figure}</span>
-        {viz && <span className="roomy:[&>svg]:h-12 roomy:[&>svg]:w-32 flex min-w-0 flex-1 justify-end [&>svg]:max-w-full">{viz}</span>}
+        {viz && <span className="flex min-w-0 flex-1 justify-end [&>svg]:max-w-full">{viz}</span>}
       </span>
       <span className="text-muted-foreground truncate text-[13px] tabular-nums">{children}</span>
     </a>
   );
 }
 
-/** The summary: now, and a tile for each subject. The records themselves are on the tabs. */
+/**
+ * The summary: now, and a tile for each subject. The records themselves are on the tabs. Where the screen is
+ * wide and high enough (`roomy:`), today's feedings stand beside them down the line of the day.
+ */
 function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const { q, records, measured, given, todayStr, vaccines, to } = props;
   const week = Array.from({ length: q.days }, (_, i) => shiftDate(q.from, i));
   const byDate = new Map(summarize(records.filter(isFed)).map((d) => [d.date, d]));
   const sum = byDate.get(todayStr) ?? emptyDay(todayStr);
+  const fedToday = records.filter((r) => r.type === "feeding" && r.local_date === todayStr);
   const usual = { feeding: usualGap(records, "feeding"), diaper: usualGap(records, "diaper") };
   const latest = measurements(measured);
   const [weight, temp] = [latest.weight.at(-1), latest.temperature.at(-1)];
@@ -354,8 +359,20 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const lastWritten = diaryDays(props.diary, props.noted)[0]?.items.at(-1);
   const none = <span className="text-muted-foreground font-normal">없음</span>;
   return (
-    <div data-home className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2">
+    <div data-home className="roomy:grid-rows-[auto_1fr] roomy:gap-4 grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2">
       <NowPanel brief last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
+      <Card data-today-line className="roomy:flex roomy:col-start-2 roomy:row-span-2 roomy:row-start-1 hidden gap-0">
+        <CardHeader>
+          <CardTitle>오늘 수유</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-1 flex-col">
+          {fedToday.length > 0 ? (
+            <FeedLine fill records={fedToday} gaps={feedingGaps(records)} isToday />
+          ) : (
+            <p className="text-muted-foreground m-auto text-[15px]">오늘 수유 기록이 아직 없어요</p>
+          )}
+        </CardContent>
+      </Card>
       {/* Two by two. The lines between the four are the grid's own ground showing through. */}
       <Card data-summary className="gap-0 overflow-hidden p-0">
         <div className="bg-border grid h-full grid-cols-2 gap-px">
@@ -440,7 +457,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
   const { month, selected } = q;
   const byDate = new Map(summarize(monthRecords.filter((r) => isFed(r) && r.local_date.startsWith(month))).map((d) => [d.date, d]));
   const thisMonth = todayStr.slice(0, 7);
-  // Without the page script a chosen day opens at its records (above the calendar on a phone), another month at the calendar.
+  // Without the page script a chosen day opens at its records (under the calendar on a phone), another month at the calendar.
   const at = (o: Record<string, string | undefined>, anchor: "day" | "calendar") => `${link({ view: "records", baby: babyQ, ...o })}#${anchor}`;
   const dot = "size-1.5 rounded-full";
   const legend = [
@@ -449,9 +466,9 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
   ];
   return (
     <div data-cal-root className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-      {/* On a phone the day comes first: the tab opens on today's records, and the calendar under them picks another day. */}
-      <div className="order-2 grid grid-cols-1 gap-6 lg:order-1">
-      <Card className="gap-4 pb-4" id="calendar">
+      {/* In one column the calendar leads, the day it chose is under it, and the week comes last: the two cards of the first column stand apart there. */}
+      <div className="contents lg:flex lg:flex-col lg:gap-6">
+      <Card className="order-1 gap-4 pb-4" id="calendar">
         <CardHeader>
           <CardTitle>달력</CardTitle>
           <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -477,7 +494,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
           />
         </CardContent>
       </Card>
-      <Card data-week-card className="gap-4">
+      <Card data-week-card className="order-3 gap-4">
         <CardHeader>
           <CardTitle>최근 7일</CardTitle>
         </CardHeader>
@@ -495,7 +512,7 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
         toDay={(date) => at({ date: date === todayStr ? undefined : date }, "day")}
         sum={byDate.get(selected) ?? emptyDay(selected)}
         title={dayLabel(selected, todayStr)}
-        className="order-1 lg:order-2"
+        className="order-2"
         busy={<div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />}
       />
     </div>

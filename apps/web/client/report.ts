@@ -32,6 +32,12 @@ const $$ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = doc
 
 // ---------------------------------------------------------------- live values
 
+/** Same wording as span() in @babylog/core/format. */
+function span(min: number): string {
+  const [h, m] = [Math.floor(min / 60), min % 60];
+  return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`;
+}
+
 /** Same wording as ago() in @babylog/core/format. */
 function ago(iso: string): string {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -69,6 +75,25 @@ function tick() {
     const x = `${(min / 1440) * 100}%`;
     l.setAttribute("x1", x);
     l.setAttribute("x2", x);
+  }
+  // The day's line of feedings: "now" moves down it, and its words stay clear of the last feeding's.
+  for (const g of $$<SVGGElement>("g[data-now-mark]")) {
+    g.dataset.drawn ??= String(Date.now());
+    const y = (Math.min(1440, Number(g.dataset.now) + (Date.now() - Number(g.dataset.drawn)) / 60_000) / 1440) * 100;
+    const row = `${Math.min(100, Math.max(y, parseFloat(g.dataset.least!)))}%`;
+    const svg = g.ownerSVGElement!;
+    svg.querySelector("[data-line=past]")?.setAttribute("y2", `${y}%`);
+    svg.querySelector("[data-line=ahead]")?.setAttribute("y1", `${y}%`);
+    g.querySelector("[data-now-dot]")?.setAttribute("cy", `${y}%`);
+    g.querySelector("[data-now-lead]")?.setAttribute("y1", `${y}%`);
+    g.querySelector("[data-now-lead]")?.setAttribute("y2", row);
+    for (const t of g.querySelectorAll("[data-now-row]")) t.setAttribute("y", row);
+    const said = g.querySelector<SVGTSpanElement>("[data-so-far]");
+    if (said) {
+      const min = Math.max(0, Math.round((Date.now() - new Date(said.dataset.soFar!).getTime()) / 60_000));
+      const text = min < 1 ? "방금" : `${span(min)}째`;
+      if (said.textContent !== text) said.textContent = text;
+    }
   }
   blink();
 }
@@ -251,10 +276,9 @@ async function go(url: string, opts: { push?: boolean; link?: HTMLAnchorElement 
       const card = next.querySelector("[data-cal-day]");
       const top = card?.getBoundingClientRect().top ?? 0;
       const outside = !opts.link?.closest(ROOT);
-      // Bring the day's card into view when it is not on the screen: above the calendar that chose it (phones), below the fold,
-      // or when the day was chosen elsewhere on the page.
-      if (outside || top < 0) card?.scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth", block: "start" });
-      else if (top > innerHeight - 96) scrollBy({ top: top - innerHeight * 0.4, behavior: reduce.matches ? "auto" : "smooth" });
+      // Bring the day's card to the top when it is not what the screen shows: under the calendar that chose it (one column),
+      // scrolled past, or when the day was chosen elsewhere on the page.
+      if (outside || top < 0 || top > innerHeight / 2) card?.scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth", block: "start" });
     }
   } catch (e) {
     clearTimeout(busy);

@@ -1,116 +1,142 @@
-import { Fragment, type ReactNode } from "react";
 import { cn } from "@babylog/ui/utils";
 import { SIDE, recordDetail, span } from "@babylog/core/format";
 import type { RecordRow } from "@babylog/core/records";
-import { Ago } from "./now.js";
 
 /**
- * A day's feedings as a chart read from the top down: a line for the day, on it a bar for each feeding, as
- * long as how much there was, with the time before it and the amount after it; between two feedings, how
- * long the baby went without one. The space between two bars grows with that time, in steps.
+ * A day's feedings as moments on a line: the line is the day from midnight to midnight, read from the top
+ * down, and each feeding is a dot at its own time. The distance between two dots is the time the baby went
+ * without a feeding; beside the dot stand the time, what it was and how much, and at the far end that time
+ * in words.
  *
- * The bars are SVG (the site's CSP allows no inline styles): a filled one from a bottle, a hollow one from
- * the breast, as on the 24-hour track of the MCP App's day card (rhythm.tsx).
+ * All of it is one SVG (the site's CSP allows no inline styles, so nothing else can stand at a share of a
+ * height): places down the line are in %, places across it in em of the line's own text, so it grows with
+ * the page (DESIGN.md: 넓은 화면의 웹 앱). A filled dot is from a bottle, a hollow one from the breast.
  */
 
-/** Short names beside the time: what the amount after the bar is of. */
+/** Short names beside the time: what the amount is of. */
 const KIND: Record<string, string> = { formula: "분유", pumped: "유축", breast: "직수" };
 
-/** The columns of every line: time · kind · the bar · the amount. All of a fixed width but the bar, so the bars share a scale. */
-const COLUMNS = "grid grid-cols-[2.75rem_2rem_1fr_5.5rem] items-center gap-x-2";
+/** The hours written beside the line. */
+const HOURS = [0, 6, 12, 18, 24];
 
-/** The height of the stretch between two feedings, by the hours between them. */
-function stretch(min: number): string {
-  if (min < 120) return "h-6";
-  if (min < 180) return "h-8";
-  if (min < 240) return "h-10";
-  return "h-12";
-}
+/** Across the line, in em: the hours end, their ticks begin, the line itself, where a leader ends and the words begin. */
+const X = { hour: "1.9em", tick: "2.2em", line: "2.6em", lead: "3.2em", text: "3.4em" };
 
+const minutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+};
 const share = (v: number) => `${Math.round(v * 100) / 100}%`;
 
-function Bar({ r, mostMl, mostMin }: { r: RecordRow; mostMl: number; mostMin: number }) {
-  const breast = r.feed_kind === "breast";
-  const amount = breast ? r.duration_min : r.amount_ml;
-  // A feeding with no amount is a mark on the line.
-  const width = amount != null ? Math.max(6, Math.min(1, amount / (breast ? mostMin : mostMl)) * 100) : 6;
-  return (
-    <svg aria-hidden="true" className="block h-6 w-full">
-      {breast ? (
-        <rect x="1" y="37.5%" height="25%" width={share(width)} rx="8" strokeWidth="2" className="fill-card stroke-chart-1" />
-      ) : (
-        <rect x="0" y="33.3%" height="33.3%" width={share(width)} rx="8" className="fill-chart-1" />
-      )}
-    </svg>
-  );
+/**
+ * How much of the line a row of words is given, and how tall the line is for that: sixteen rows fit the
+ * line at its usual height, a day of more feedings gets a longer one.
+ */
+function room(rows: number): { step: number; height: string } {
+  if (rows <= 16) return { step: 100 / 16, height: "h-96" };
+  if (rows <= 24) return { step: 100 / 24, height: "h-[36rem]" };
+  return { step: 100 / Math.max(32, rows), height: "h-[48rem]" };
 }
 
-/** A stretch of the line between two bars, with what is said of it. */
-function Stretch({ kind, className, children }: { kind?: "gap" | "since"; className: string; children?: ReactNode }) {
-  return (
-    <li data-gap={kind === "gap" ? "" : undefined} data-since={kind === "since" ? "" : undefined} className={COLUMNS}>
-      <span className="col-span-2" />
-      <span className={cn("text-muted-foreground col-span-2 flex items-center border-l pl-2 text-[13px] tabular-nums", className)}>{children}</span>
-    </li>
-  );
+/** Where the words stand: each at its dot, or just clear of the row above; from the bottom up where the day ends crowded. */
+function spread(at: number[], step: number): number[] {
+  const y = [...at];
+  for (let i = 1; i < y.length; i++) y[i] = Math.max(y[i]!, y[i - 1]! + step);
+  const last = y.length - 1;
+  if (last >= 0 && y[last]! > 100) {
+    y[last] = 100;
+    for (let i = last - 1; i >= 0; i--) y[i] = Math.min(y[i]!, y[i + 1]! - step);
+  }
+  return y;
 }
 
 export function FeedLine({
   records,
   gaps,
   isToday,
+  fill = false,
   className,
 }: {
   /** The day's records, earliest first: its feedings are drawn. */
   records: RecordRow[];
   /** Minutes since the feeding before, by the id of a feeding (feedingGaps): the first of the day counts from the day before. */
   gaps: Map<string, number>;
-  /** Today's line goes on to now: how long ago the last feeding was. */
+  /** Today's line is drawn up to now, and says how long it has been since the last feeding. */
   isToday: boolean;
+  /** Takes the height its place has (a column of a flex box) rather than its own. */
+  fill?: boolean;
   className?: string;
 }) {
   const fed = records.filter((r) => r.type === "feeding");
   if (fed.length === 0) return null;
-  // Bars of one day are measured against the same amount: a full bottle, or the day's largest.
-  const mostMl = Math.max(200, ...fed.map((r) => r.amount_ml ?? 0));
-  const mostMin = Math.max(30, ...fed.map((r) => (r.feed_kind === "breast" ? (r.duration_min ?? 0) : 0)));
   const last = fed[fed.length - 1]!;
+  const at = fed.map((r) => (minutes(r.local_time) / 1440) * 100);
+  // Now, in the minutes of the family's day: as long after the last feeding as the clock says.
+  const nowMin = isToday ? Math.min(1440, minutes(last.local_time) + Math.max(0, (Date.now() - new Date(last.at).getTime()) / 60_000)) : null;
+  const { step, height } = room(fed.length + (isToday ? 1 : 0));
+  const rows = spread(nowMin != null ? [...at, (nowMin / 1440) * 100] : at, step);
+  const nowAt = nowMin != null ? (nowMin / 1440) * 100 : 100;
+  const nowRow = rows[fed.length] ?? 100;
+  const soFar = nowMin != null ? Math.round(nowMin - minutes(last.local_time)) : 0;
   return (
-    <ol data-feed-line aria-label="수유 타임라인" className={cn("grid grid-cols-1", className)}>
-      {fed.map((r, i) => {
-        const gap = gaps.get(r.id);
-        const breast = r.feed_kind === "breast";
-        const figure = breast ? (r.duration_min != null ? `${r.duration_min}분` : null) : r.amount_ml != null ? `${r.amount_ml}ml` : null;
-        return (
-          <Fragment key={r.id}>
-            {gap != null ? (
-              <Stretch kind="gap" className={stretch(gap)}>
-                {i === 0 && "전날부터 "}
-                {span(gap)}
-              </Stretch>
-            ) : (
-              i > 0 && <Stretch className="h-2" />
-            )}
-            <li data-fed title={`${r.local_time} ${recordDetail(r)}`} className={COLUMNS}>
-              <time className="text-[15px] font-semibold tabular-nums">{r.local_time}</time>
-              <span className="text-muted-foreground text-[13px]">{KIND[r.feed_kind ?? ""] ?? "수유"}</span>
-              <span className="border-l">
-                <Bar r={r} mostMl={mostMl} mostMin={mostMin} />
-              </span>
-              <span className="text-right text-base font-semibold tabular-nums">
-                {breast && r.side && <span className="text-muted-foreground mr-1 text-[13px] font-normal">{SIDE[r.side]}</span>}
-                {figure}
-              </span>
-            </li>
-          </Fragment>
-        );
-      })}
-      {isToday && (
-        <Stretch kind="since" className="h-8">
-          마지막 수유&nbsp;
-          <Ago at={last.at} />
-        </Stretch>
-      )}
-    </ol>
+    <div className={cn("py-3", fill && "flex min-h-72 flex-1 flex-col", className)}>
+      <svg data-feed-line role="group" aria-label="수유 타임라인" className={cn("block w-full overflow-visible text-[15px]", fill && height === "h-96" ? "min-h-0 flex-1" : height)}>
+        {/* The day so far, and what is left of it. */}
+        <line data-line="past" x1={X.line} x2={X.line} y1="0%" y2={share(nowAt)} strokeWidth="2" className="stroke-muted-foreground/40" />
+        {nowMin != null && <line data-line="ahead" x1={X.line} x2={X.line} y1={share(nowAt)} y2="100%" strokeWidth="2" strokeDasharray="2 6" className="stroke-muted-foreground/40" />}
+        {HOURS.map((h) => (
+          <g key={h}>
+            <line x1={X.tick} x2={X.line} y1={share((h / 24) * 100)} y2={share((h / 24) * 100)} strokeWidth="1" className="stroke-muted-foreground/40" />
+            <text x={X.hour} y={share((h / 24) * 100)} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
+              <tspan className="text-[13px]">{h}시</tspan>
+            </text>
+          </g>
+        ))}
+        {fed.map((r, i) => {
+          const gap = gaps.get(r.id);
+          const breast = r.feed_kind === "breast";
+          const figure = breast ? (r.duration_min != null ? `${r.duration_min}분` : null) : r.amount_ml != null ? `${r.amount_ml}ml` : null;
+          const [dot, row] = [share(at[i]!), share(rows[i]!)];
+          return (
+            <g key={r.id} data-fed>
+              <title>{`${r.local_time} ${recordDetail(r)}`}</title>
+              {row !== dot && <line x1={X.line} y1={dot} x2={X.lead} y2={row} strokeWidth="1" className="stroke-muted-foreground/40" />}
+              <circle cx={X.line} cy={dot} r="0.4em" strokeWidth="2" className={cn("stroke-chart-1", breast ? "fill-card" : "fill-chart-1")} />
+              <text x={X.text} y={row} dy="0.35em" className="fill-foreground font-semibold tabular-nums">
+                <tspan data-time>{r.local_time}</tspan>
+                <tspan dx="0.5em" className="fill-muted-foreground text-[13px] font-normal">
+                  {KIND[r.feed_kind ?? ""] ?? "수유"}
+                </tspan>
+                {(figure || (breast && r.side)) && (
+                  <tspan data-amount dx="0.4em">
+                    {[breast && r.side ? SIDE[r.side] : null, figure].filter(Boolean).join(" ")}
+                  </tspan>
+                )}
+              </text>
+              {gap != null && (
+                <text data-gap x="100%" y={row} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
+                  <tspan className="text-[13px]">텀 {span(gap)}</tspan>
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {nowMin != null && (
+          // The page script carries this on as the clock does (report.ts: tick).
+          <g data-now-mark data-now={Math.round(nowMin * 100) / 100} data-least={share(rows[fed.length - 1]! + step)}>
+            <line data-now-lead x1={X.line} y1={share(nowAt)} x2={X.lead} y2={share(nowRow)} strokeWidth="1" className="stroke-muted-foreground/40" />
+            <circle data-now-dot cx={X.line} cy={share(nowAt)} r="0.25em" strokeWidth="2" className="fill-card stroke-foreground" />
+            <text data-now-row x={X.text} y={share(nowRow)} dy="0.35em" className="fill-muted-foreground">
+              <tspan className="text-[13px] font-medium">지금</tspan>
+            </text>
+            <text data-now-row x="100%" y={share(nowRow)} dy="0.35em" textAnchor="end" className="fill-muted-foreground tabular-nums">
+              <tspan data-so-far={new Date(last.at).toISOString()} className="text-[13px]">
+                {soFar < 1 ? "방금" : `${span(soFar)}째`}
+              </tspan>
+            </text>
+          </g>
+        )}
+      </svg>
+    </div>
   );
 }

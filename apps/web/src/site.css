@@ -36,10 +36,25 @@
   [data-home] { min-height: min(var(--home-room), 30rem); }
 }
 /*
- * `roomy:` — side by side and at least 800px high: the home's cards are 24rem high or more there (the factor
- * above leaves that much), so what is in them grows: the rings, the icons, the small pictures of the week.
+ * `roomy:` — side by side and at least 800px high: the home has 24rem or more of height there (the factor
+ * above leaves that much), enough for today's feedings down the line of the day. They take the second
+ * column and the two cards share the first.
  */
 @custom-variant roomy (@media (min-width: 64rem) and (min-height: 50rem));
+@media (min-width: 64rem) and (min-height: 50rem) {
+  /*
+   * Three cards have to fit a tablet on its side (41rem high, less a status bar): the page's margins around
+   * the home give way first (1rem each: 13.5rem with the header, the baby's row and the tabs), then the
+   * margins inside the two cards of the first column (`roomy:` in the home's classes).
+   */
+  html[data-area="app"] main:has([data-home]) { padding-block: 1rem; }
+  [data-page]:has([data-home]) { gap: 1rem; }
+  [data-home] {
+    --home-room: calc(100dvh - 13.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height: min(var(--home-room), 30rem);
+  }
+  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 17.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+}
 
 /* ---------------------------------------------------------------- report calendar (see client/report.ts) */
 
