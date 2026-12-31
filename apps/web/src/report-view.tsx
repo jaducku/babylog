@@ -133,7 +133,7 @@ export function ReportView(props: ReportProps) {
           {isTab(view) ? (
             <>
               {family.babies.length > 1 && (
-                <LinkTabs items={family.babies.map((b) => ({ href: link({ view: at, baby: b.id }), label: b.name, active: b.id === baby.id }))} />
+                <LinkTabs data-baby-tabs items={family.babies.map((b) => ({ href: link({ view: at, baby: b.id }), label: b.name, active: b.id === baby.id }))} />
               )}
               <header data-baby-row className="flex items-center gap-2">
                 <div className="grid min-w-0 grid-cols-1 gap-1">
@@ -143,7 +143,7 @@ export function ReportView(props: ReportProps) {
                   </h1>
                   <SyncLine at={syncedAt} />
                 </div>
-                {view === "today" && <Heartbeat sex={baby.sex} />}
+                {view === "today" && <Heartbeat />}
                 {/* A mouse cannot pull. */}
                 <Button asChild variant="outline" size="icon-lg" className="ml-auto size-11 shrink-0 pointer-coarse:hidden">
                   <a href={link({ view: at, baby: babyQ, sync: "1" })} data-refresh aria-label="새 기록 불러오기" title="새 기록 불러오기">
@@ -288,12 +288,12 @@ const PULSE = "M0 14H28q3-5 6 0h4l2 3 4-15 4 19 2-7h6q4-7 8 0H108q3-5 6 0h4l2 3 
 
 /**
  * A heartbeat beside the baby's name, in the room left before the buttons: a line a light runs along and a heart
- * that beats as the light arrives (client/report.ts). It is an ornament and measures nothing. Where the room is
- * short the line is cut from its left, and under 64px the heart beats alone.
+ * that beats as the light arrives (client/report.ts). It is an ornament and measures nothing: red for every baby.
+ * Where the room is short the line is cut from its left, and under 64px the heart beats alone.
  */
-function Heartbeat({ sex }: { sex: Baby["sex"] }) {
+function Heartbeat() {
   return (
-    <span data-heartbeat aria-hidden="true" className={cn("@container flex h-11 min-w-4 flex-1 items-center justify-end", sex === "male" ? "text-chart-2" : sex === "female" ? "text-chart-1" : "text-muted-foreground")}>
+    <span data-heartbeat aria-hidden="true" className="@container text-chart-1 flex h-11 min-w-4 flex-1 items-center justify-end">
       <span className="flex w-full max-w-48 items-center justify-end gap-1">
         <svg viewBox="0 0 160 24" preserveAspectRatio="xMaxYMid slice" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" className="hidden h-6 min-w-0 flex-1 @[4rem]:block">
           <path data-trace d={PULSE} strokeWidth="1.5" />
@@ -456,11 +456,13 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
       {/*
         In one column the calendar leads, the day it chose is under it, and the week comes last. Side by side the
         week stands under the calendar. Where the screen is also high enough (`roomy:`, site.css) the two halves
-        part: the calendar stays where it is, and the day and the week scroll beside it on their own.
+        part: the calendar and the week fill the height of the screen between them, sized to it, and do not scroll;
+        the day scrolls beside them on its own. Their two titles are left out there (the room is the calendar's:
+        the week's two charts carry the colours of its dots).
       */}
       <div data-cal-pane="calendar" className="contents">
-        <Card className="order-1 gap-2 pb-2 lg:col-start-1 lg:row-start-1" id="calendar">
-          <CardHeader className="grid-cols-[1fr_auto] items-center">
+        <Card className="roomy:py-2 order-1 gap-2 pb-2 lg:col-start-1 lg:row-start-1" id="calendar">
+          <CardHeader className="roomy:sr-only grid-cols-[1fr_auto] items-center">
             <CardTitle>달력</CardTitle>
             <CardDescription aria-hidden="true" className="flex items-center gap-3">
               {legend.map((l) => (
@@ -482,6 +484,15 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
             />
           </CardContent>
         </Card>
+        <Card data-week-card className="roomy:gap-0 roomy:py-2 order-3 gap-4 lg:col-start-1 lg:row-start-2">
+          <CardHeader className="roomy:sr-only">
+            <CardTitle>최근 7일</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-4">
+            <WeekChart icon={<Milk className="text-chart-1" />} title="수유" unit="회" tone="feeding" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.feedings ?? 0 }))} />
+            <WeekChart icon={<Droplets className="text-chart-2" />} title="기저귀" unit="회" tone="diaper" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.diapers ?? 0 }))} />
+          </CardContent>
+        </Card>
       </div>
       <div data-cal-pane="day" className="contents">
         <DayCard
@@ -495,15 +506,6 @@ function Records({ babyQ, ...props }: ReportProps & { babyQ: string | undefined 
           className="order-2 lg:col-start-2 lg:row-span-2 lg:row-start-1"
           busy={<div data-cal-progress aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5" />}
         />
-        <Card data-week-card className="order-3 gap-4 lg:col-start-1 lg:row-start-2">
-          <CardHeader>
-            <CardTitle>최근 7일</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-4">
-            <WeekChart icon={<Milk className="text-chart-1" />} title="수유" unit="회" tone="feeding" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.feedings ?? 0 }))} />
-            <WeekChart icon={<Droplets className="text-chart-2" />} title="기저귀" unit="회" tone="diaper" todayStr={todayStr} days={week.map((d) => ({ date: d, value: weekSums.get(d)?.diapers ?? 0 }))} />
-          </CardContent>
-        </Card>
       </div>
     </div>
   );
