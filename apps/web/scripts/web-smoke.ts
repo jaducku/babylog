@@ -346,6 +346,14 @@ check((await page.locator("[data-week-card] figure[data-week]").count()) === 2 &
 check(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "pages change without a page load");
 check((await page.locator("#calendar a[aria-current=date]").getAttribute("aria-label"))?.includes("오늘"), "calendar selects today");
 check(await page.evaluate(() => ((r) => r.bottom === innerHeight && r.left === 0 && r.width === document.documentElement.clientWidth)(document.querySelector("[data-tabbar]")!.getBoundingClientRect())), "the tabs stand at the bottom of a wide screen too");
+{
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(400);
+  const [y, headerTop, open] = await page.evaluate(() => [scrollY, document.querySelector("body > header")!.getBoundingClientRect().top, [...document.querySelectorAll("[data-tab]")].map((t) => `${t.getAttribute("aria-current") ?? ""}${t.querySelector("svg [fill=currentColor]") ? "+solid" : ""}`).join()] as const);
+  check(y > 100 && headerTop === 0, "and there the header stays while the page scrolls");
+  check(open === ",,page+solid,,", "the open tab is the one with its icon filled in");
+  await page.evaluate(() => scrollTo(0, 0));
+}
 check(/136kcal/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day shows energy from the formula with label values");
 check(/비타민 D13µg/.test((await page.textContent("section[aria-label='영양']")) ?? ""), "the day adds supplements to the formula");
 check((await page.locator("#calendar a[aria-current=date]").evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize))) < 4, "a day of the calendar is a compact cell (under 4rem)");
@@ -377,13 +385,26 @@ await page.goto(`${BASE}/app`);
         const tabs = document.querySelector("[data-tabbar]")!.getBoundingClientRect();
         return [Math.round(scrollY), Math.round(header.top), Math.round(innerHeight - tabs.bottom), Math.round(document.querySelector("main")!.getBoundingClientRect().top - header.bottom)];
       });
+    /** The header has come to rest: in its place, or out of the screen. */
+    const bar = (shown: boolean) =>
+      p
+        .waitForFunction((s) => ((r) => (s ? r.top === 0 : r.bottom <= 0))(document.querySelector("body > header")!.getBoundingClientRect()), shown, { timeout: 3000 })
+        .then(() => true, () => false);
     const top = await frame();
     await p.evaluate(() => scrollTo(0, 400));
+    const away = await bar(false);
     const mid = await frame();
+    await p.evaluate(() => scrollTo(0, 380));
+    const back = await bar(true);
     await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     const end = await frame();
-    check(top[3] === 0, "the page starts right under the header");
-    check(mid[0] === 400 && end[0] > 400 && [top, mid, end].every((f) => f[1] === 0 && f[2] === 0), "the header and the tabs stay where they are while the page scrolls");
+    check(top[1] === 0 && top[3] === 0, "the page starts right under the header");
+    check(away && back, "on a phone the header leaves as the page is scrolled down and is back as soon as it is scrolled up");
+    check(mid[0] === 400 && end[0] > 400 && [top, mid, end].every((f) => f[2] === 0), "the tabs stay where they are while the page scrolls");
+    await p.click("[data-tab=baby]");
+    await p.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "baby");
+    check(await bar(true), "and another page starts with the header");
+    await p.goto(`${BASE}/app?view=records`);
     check((await p.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)) === "none", "and the page does not bounce at its ends");
   }
   await p.goto(`${BASE}/app`);
@@ -832,6 +853,12 @@ for (const [name, path] of screens) {
       await page.setViewportSize({ width: w, height: h });
       await page.goto(path);
       await page.screenshot({ path: `${process.env.SHOTS}/web-${tag}-${scheme}-${name}.png`, fullPage: true });
+      // Scrolled on a phone: the header has left, and the page shows through the tabs.
+      if (name === "records" && tag === "m") {
+        await page.evaluate(() => scrollTo(0, 420));
+        await page.waitForFunction(() => document.documentElement.dataset.bar === "away");
+        await page.screenshot({ path: `${process.env.SHOTS}/web-${tag}-${scheme}-${name}-scrolled.png` });
+      }
     }
   }
 }

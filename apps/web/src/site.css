@@ -21,19 +21,19 @@
 
   /*
    * The home is a summary and nothing is under it: its cards share the height left between the baby's row and
-   * the tabs (16rem: the header, the page's margins, that row and the tabs), up to a height they still fill well.
+   * the tabs (15.5rem: the header, the page's margins, that row and the tabs), up to a height they still fill well.
    */
   [data-home] {
-    --home-room: calc(100dvh - 16rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    --home-room: calc(100dvh - 15.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     min-height: min(var(--home-room), 44rem);
     grid-auto-rows: 1fr;
   }
   /* More than one baby: the row that chooses one stands above. */
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 20.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 19.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 /* Side by side, each card has all of that height. */
 @media (min-width: 64rem) and (min-height: 40rem) {
-  [data-home] { min-height: min(var(--home-room), 30rem); }
+  [data-home] { min-height: min(var(--home-room), 30.5rem); }
 }
 /*
  * `roomy:` — side by side and at least 800px high: the home has 24rem or more of height there (the factor
@@ -44,16 +44,16 @@
 @media (min-width: 64rem) and (min-height: 50rem) {
   /*
    * Three cards have to fit a tablet on its side (41rem high, less a status bar): the page's margins around
-   * the home give way first (1rem each: 13.5rem with the header, the baby's row and the tabs), then the
+   * the home give way first (1rem each: 13rem with the header, the baby's row and the tabs), then the
    * margins inside the two cards of the first column (`roomy:` in the home's classes).
    */
   html[data-area="app"] main:has([data-home]) { padding-block: 1rem; }
   [data-page]:has([data-home]) { gap: 1rem; }
   [data-home] {
-    --home-room: calc(100dvh - 13.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    min-height: min(var(--home-room), 30rem);
+    --home-room: calc(100dvh - 13rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height: min(var(--home-room), 30.5rem);
   }
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 17.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 16.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 
 /* ---------------------------------------------------------------- report calendar (see client/report.ts) */
@@ -124,7 +124,7 @@
 /* ---------------------------------------------------------------- pages (client/report.ts) */
 
 /*
- * The app's frame: the header at the top and the tab bar at the bottom stand still, and the page moves between them.
+ * The app's frame: the header at the top and the tab bar at the bottom, and the page moves between them.
  * Both are fixed to the screen (a sticky header is dragged along when a phone's page bounces at its ends),
  * and the page itself does not bounce.
  */
@@ -133,6 +133,26 @@ body:has([data-tabbar]) > header {
   position: fixed;
   inset: 0 0 auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  transition: transform 260ms cubic-bezier(0.2, 0, 0, 1);
+}
+/*
+ * On a phone the header gets out of the way while the page is read downward and is back as soon as it is
+ * scrolled up (client/report.ts sets data-bar). A tablet or a PC has the room: there it stays.
+ * What stays in its place is a strip over the phone's own status bar, so the page does not show under the clock.
+ */
+@media not ((min-width: 48rem) and (min-height: 40rem)) {
+  html[data-bar="away"] body:has([data-tabbar]) > header { transform: translateY(-100%); }
+  body:has([data-tabbar])::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 11;
+    height: env(safe-area-inset-top);
+    background: var(--background);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has([data-tabbar]) > header { transition: none; }
 }
 
 /*
@@ -149,7 +169,7 @@ body:has([data-tabbar]) > header {
 [data-tabbar] { padding-bottom: env(safe-area-inset-bottom); }
 body:has([data-tabbar]) {
   padding-top: calc(3.5rem + 1px + env(safe-area-inset-top));
-  padding-bottom: calc(4rem + 1px + env(safe-area-inset-bottom));
+  padding-bottom: calc(3.5rem + 1px + env(safe-area-inset-bottom));
 }
 body:has([data-tabbar]) [data-pull] { top: calc(3.5rem + env(safe-area-inset-top)); }
 body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
@@ -157,12 +177,6 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 /* Another page: it slides in from the side it lies on, under the header and the tabs. */
 [data-page-nav] [data-page] { view-transition-name: page; }
 [data-page-nav] [data-tabbar] { view-transition-name: tabs; }
-/* The mark of the chosen tab is its own layer: it glides from the tab left to the tab opened. */
-[data-page-nav] [data-tab-mark] { view-transition-name: tab-mark; }
-[data-page-nav]::view-transition-group(tab-mark) {
-  animation-duration: 340ms;
-  animation-timing-function: cubic-bezier(0.3, 1.3, 0.5, 1);
-}
 [data-page-nav] body > header { view-transition-name: site-header; }
 [data-page-nav] :is([data-cal-grid], [data-cal-title], [data-cal-day]) { view-transition-name: none; }
 [data-page-nav]::view-transition-old(root),
