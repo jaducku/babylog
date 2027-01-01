@@ -28,8 +28,6 @@
     min-height: min(var(--home-room), 44rem);
     grid-auto-rows: 1fr;
   }
-  /* More than one baby: the row that chooses one stands above. */
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 20.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 /*
  * `side:` — where the cards stand in two columns: a tablet on its side or a PC (64rem), and a phone on its side
@@ -57,14 +55,12 @@
    * the home give way first (1rem each: 13.5rem with the header, the baby's row and the tabs), then the
    * margins inside the two cards of the first column (`roomy:` in the home's classes).
    */
-  html[data-area="app"] main:has([data-home]) { padding-block: 1rem; }
+  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-home]) { padding-block: 1rem; }
   [data-page]:has([data-home]) { gap: 1rem; }
   [data-home] {
     --home-room: calc(100dvh - 13.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     min-height: min(var(--home-room), 30rem);
   }
-  /* Choosing among babies shares the row of the baby's name here (below): the row is 0.5rem higher, and no more. */
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 14rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 
 /* ---------------------------------------------------------------- a phone (DESIGN.md: 휴대폰의 웹 앱) */
@@ -81,7 +77,6 @@
     min-height: min(var(--home-room), 44rem);
     grid-auto-rows: 1fr;
   }
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 17rem - 3px - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom))); }
 }
 /*
  * `snug:` — a phone under 712px of height (a small phone, or a browser with its own bars): the home's two cards
@@ -98,7 +93,7 @@
  */
 @media (min-width: 64rem) and (min-height: 50rem) {
   /* Under the halves the page keeps 0.5rem: they end 0.6rem over the dock, and the page itself must not scroll. */
-  html[data-area="app"] main:has([data-cal-root]) { padding-block: 1rem 0.5rem; }
+  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-cal-root]) { padding-block: 1rem 0.5rem; }
   [data-page]:has([data-cal-root]) { gap: 1rem; }
   [data-cal-root] {
     /* 12.5rem: the header, the page's margin, the baby's row, and under the halves 0.6rem down to the dock of the tabs. */
@@ -157,16 +152,13 @@
   [data-week-card] [data-glance] > figcaption { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; white-space: nowrap; }
   /* The count over the tallest bar stands a little over the chart: 0.25rem more above it. */
   [data-week-card] [data-week-bars] { flex: 1 1 0; height: auto; min-height: 2.5rem; margin-top: 0.25rem; overflow: visible; }
-
-  /* With more than one baby, choosing one shares the row of the baby's name (0.5rem higher for it): a row of its own would cost the halves 4.25rem. */
-  [data-page]:has(> [data-baby-tabs]) [data-cal-root] { --cal-room: calc(100dvh - 13rem - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom))); }
-  [data-page]:has(> [data-baby-tabs]) { grid-template-columns: auto minmax(0, 1fr); column-gap: 1rem; }
-  [data-page]:has(> [data-baby-tabs]) > * { grid-column: 1 / -1; }
-  [data-page] > [data-baby-tabs] { grid-column: 1; align-self: center; }
-  [data-page] > [data-baby-tabs] + [data-baby-row] { grid-column: 2; }
 }
 
-/* ---------------------------------------------------------------- report calendar (see client/report.ts) */
+/* Choosing a baby (report-view.tsx: BabyPick). While its list is open the rest of the screen is its way out:
+   a tap there lands on the name, which closes it. The list lies over that, and under the header and the tabs. */
+details[data-baby-pick][open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 3; cursor: default; }
+
+/* ---------------------------------------------------------------- report calendar (client/app/views.ts) */
 
 /* Loading: a sliding bar on top of the day card and its body dimmed, shown only if the fetch takes a moment. */
 [data-cal-progress] {
@@ -231,7 +223,7 @@
   .cal-day-in { animation: none; }
 }
 
-/* ---------------------------------------------------------------- pages (client/report.ts) */
+/* ---------------------------------------------------------------- pages (client/app) */
 
 /*
  * The app's frame: the header at the top and the dock of the tabs at the bottom, and the page moves between them.
@@ -247,7 +239,7 @@ body:has([data-tabbar]) > header {
 }
 /*
  * On a phone the header gets out of the way while the page is read downward and is back as soon as it is
- * scrolled up (client/report.ts sets data-bar). A tablet or a PC has the room: there it stays.
+ * scrolled up (client/app/views.ts sets data-bar). A tablet or a PC has the room: there it stays.
  * What stays in its place is a strip over the phone's own status bar, so the page does not show under the clock.
  */
 @media not ((min-width: 48rem) and (min-height: 40rem)) {
@@ -267,7 +259,7 @@ body:has([data-tabbar]) > header {
 
 /*
  * The line under the baby's name (SyncLine): when the records were read; while they are read again;
- * that they could not be, which stands out (client/report.ts sets data-state).
+ * that they could not be, which stands out (client/app/views.ts sets data-state).
  */
 [data-sync] > [data-sync-if] { display: none; }
 [data-sync][data-state="busy"] > * { display: none; }
@@ -285,27 +277,20 @@ body:has([data-tabbar]) {
 body:has([data-tabbar]) [data-pull] { top: calc(3.5rem + env(safe-area-inset-top)); }
 body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 
-/* Another page: it slides in from the side it lies on, under the header and the tabs. */
-[data-page-nav] [data-page] { view-transition-name: page; }
-[data-page-nav] [data-tabbar] { view-transition-name: tabs; }
-[data-page-nav] body > header { view-transition-name: site-header; }
-[data-page-nav] :is([data-cal-grid], [data-cal-title], [data-cal-day]) { view-transition-name: none; }
-[data-page-nav]::view-transition-old(root),
-[data-page-nav]::view-transition-new(root) { animation: none; }
-[data-page-nav]::view-transition-old(tabs),
-[data-page-nav]::view-transition-old(site-header) { display: none; }
-[data-page-nav]::view-transition-new(tabs),
-[data-page-nav]::view-transition-new(site-header) { animation: none; }
-[data-page-nav]::view-transition-group(page) { animation: none; }
-[data-page-nav]::view-transition-old(page),
-[data-page-nav]::view-transition-new(page) { height: auto; }
-[data-page-nav]::view-transition-old(page) { top: var(--page-left-at, 0); }
-[data-page-nav="next"]::view-transition-old(page) { animation: 160ms ease-in both cal-out-left; }
-[data-page-nav="next"]::view-transition-new(page) { animation: 260ms cubic-bezier(0.2, 0, 0, 1) 60ms both cal-in-right; }
-[data-page-nav="prev"]::view-transition-old(page) { animation: 160ms ease-in both cal-out-right; }
-[data-page-nav="prev"]::view-transition-new(page) { animation: 260ms cubic-bezier(0.2, 0, 0, 1) 60ms both cal-in-left; }
+/*
+ * Another page: it slides in from the side it lies on, the whole width of the screen, under the header and the
+ * tabs, which stay (client/app/pager.ts moves the two pages, by a finger or on its own, and sets data-page-nav
+ * for as long as they move). The page that comes in is laid over the report, at the height the screen is at.
+ * (Above: the margins the frame keeps for a page are those of the page shown, not of the one coming in.)
+ */
+[data-report] { position: relative; }
+[data-report] > [data-page][data-incoming] { position: absolute; inset-inline: 0; }
+html[data-page-nav] body { overflow-x: clip; }
+html[data-page-nav] [data-report] > [data-page] { will-change: transform; }
+/* A sideways touch on a page is the page script's (a swipe to the tab beside); up and down it scrolls as ever. */
+[data-report] > [data-page] { touch-action: pan-y pinch-zoom; }
 
-/* ---------------------------------------------------------------- report motion (client/report.ts) */
+/* ---------------------------------------------------------------- report motion (client/app/motion.ts) */
 
 /* Track marks scale from their own centre; bars grow from their foot (or from the left). */
 [data-pop],
@@ -336,7 +321,7 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
  * The baby's figure (packages/report/src/baby-figure.tsx). It is never quite still: it rises and settles,
  * tilts its head, blinks, and waves a hand or wiggles its feet, and a tap makes it hop and laugh once.
  * The shadow it casts on the scale stays down and narrows as it rises.
- * The page script moves it (client/report.ts, with Motion). Here is only what each part turns about, and
+ * The page script moves it (client/app/motion.ts, with Motion). Here is only what each part turns about, and
  * which face shows while it laughs (data-giggle). Without the script, or with reduced motion, it is a still drawing.
  */
 [data-baby-figure] :is([data-fig-bob], [data-fig-tilt], [data-fig-eye], [data-fig-wave], [data-fig-kick], [data-fig-shadow]) { transform-box: fill-box; }
@@ -365,7 +350,7 @@ details[data-fold][open]::details-content {
   details[data-fold]::details-content { transition: none; }
 }
 
-/* ---------------------------------------------------------------- pull to refresh (client/report.ts) */
+/* ---------------------------------------------------------------- pull to refresh (client/app/pull.ts) */
 
 .pull-on {
   overscroll-behavior-y: contain;

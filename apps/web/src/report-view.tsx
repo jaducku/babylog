@@ -1,4 +1,4 @@
-import { Baby as BabyIcon, ChevronLeft, ChevronRight, CloudOff, Droplets, Heart, History, KeyRound, Milk, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
+import { Baby as BabyIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Droplets, Heart, History, KeyRound, Milk, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -7,7 +7,7 @@ import { cn } from "@babylog/ui/utils";
 import { diaryDay, diaryDays, type DiaryEntry } from "@babylog/core/diary-day";
 import { babyAge, longDate, measureText, SEX, shortDate } from "@babylog/core/format";
 import { dayNutrition, type Food, type SupplementFood } from "@babylog/core/nutrition";
-import { feedingGaps, isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type RecordRow } from "@babylog/core/records";
+import { feedingGaps, isMeasure, isMedicine, measurements, shiftDate, summarize, TYPE_NAME, usualGap, type Baby, type DaySummary, type Measurements, type MeasureType, type RecordRow } from "@babylog/core/records";
 import type { VaccinePlan } from "@babylog/core/vaccine-plan";
 import { DayRecords, daysInMonth, emptyDay, isMonth, MonthCalendar } from "@babylog/report/calendar";
 import { DayFigures, dayLabel } from "@babylog/report/day";
@@ -20,7 +20,6 @@ import { birthOf, isHigh, MEASURE_ICON, MeasureBody, Spark } from "@babylog/repo
 import { BackRow, isTab, NavRow, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
 import { Ago, NowPanel } from "@babylog/report/now";
 import { VaccineCard, VaccineTodo } from "@babylog/report/vaccines";
-import { LinkTabs } from "@babylog/web-kit/lists";
 import { AppTabs, DiarySwitch } from "./app-tabs.js";
 
 /**
@@ -103,10 +102,13 @@ export function ReportView(props: ReportProps) {
   const to = (page: PageId) => link({ view: page === "today" ? undefined : page, baby: babyQ });
   const tab = tabOf(view);
   const at = view === "today" ? undefined : view;
+  // Pages of one group are one screen with another part of it chosen: the page script changes that part alone
+  // (client/app/views.ts). The baby and each measurement share the figure; a month of the diary is a page of its own.
+  const group = view === "baby" || isMeasure(view) ? "baby" : view === "diary" ? `diary:${q.month}` : view;
 
   return (
     <>
-      {/* Pull to refresh (client/report.ts): slides out from under the header. Outside data-report, which a refresh swaps. */}
+      {/* Pull to refresh (client/app/pull.ts): slides out from under the header. Outside data-report, which a refresh brings up to date. */}
       <div
         data-pull
         role="status"
@@ -115,10 +117,12 @@ export function ReportView(props: ReportProps) {
         <RefreshCw className="size-4" aria-hidden="true" />
         <span data-pull-label />
       </div>
-      {/* The order the pages slide past in. The months of the diary lie in a row inside its place. */}
+      {/* What the page script reads of a page (client/app/stores.ts): the order the pages slide past in (the months of the diary lie in a row inside its place), and its group. */}
       <div
         data-report
         data-view={view}
+        data-group={group}
+        data-baby={babyQ}
         data-order={PAGES.indexOf(view) + (view === "diary" ? monthOrder(q.month) : 0)}
         data-today={todayStr}
         data-tz={family.timezone}
@@ -132,13 +136,14 @@ export function ReportView(props: ReportProps) {
         <div data-page className="grid grid-cols-1 gap-4 md:gap-6">
           {isTab(view) ? (
             <>
-              {family.babies.length > 1 && (
-                <LinkTabs data-baby-tabs items={family.babies.map((b) => ({ href: link({ view: at, baby: b.id }), label: b.name, active: b.id === baby.id }))} />
-              )}
-              <header data-baby-row className="flex items-center gap-2">
+              <header data-baby-row data-part="head" className="flex items-center gap-2">
                 <div className="grid min-w-0 grid-cols-1 gap-1">
                   <h1 className="flex min-w-0 items-baseline gap-2 text-base leading-tight font-semibold">
-                    <span className="truncate">{baby.name}</span>
+                    {family.babies.length > 1 ? (
+                      <BabyPick babies={family.babies} baby={baby} todayStr={todayStr} to={(id) => link({ view: at, baby: id })} />
+                    ) : (
+                      <span className="truncate">{baby.name}</span>
+                    )}
                     {age && <span className="shrink-0 text-[13px] font-medium whitespace-nowrap tabular-nums">{age}</span>}
                   </h1>
                   <SyncLine at={syncedAt} />
@@ -185,6 +190,37 @@ export function ReportView(props: ReportProps) {
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * More than one baby: the name is what chooses between them. It opens the babies of the family under it, and one
+ * chosen there is shown on the tab that is open, in place (client/report.ts). Without the script each is a link.
+ * Its place to tap is 44px high, and the row stays as high as with one baby (site.css closes it on a tap outside).
+ */
+function BabyPick({ babies, baby, todayStr, to }: { babies: Baby[]; baby: Baby; todayStr: string; to: (id: string) => string }) {
+  return (
+    <details data-baby-pick className="group relative min-w-0">
+      <summary aria-label={`${baby.name}: 다른 아기 보기`} className="-my-3 flex min-h-11 min-w-11 cursor-pointer list-none items-center gap-1 outline-none [&::-webkit-details-marker]:hidden">
+        <span className="truncate group-has-[summary:focus-visible]:underline">{baby.name}</span>
+        <ChevronDown aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180" />
+      </summary>
+      <ul data-baby-list className="bg-popover text-popover-foreground absolute top-full left-0 z-[4] mt-2 grid w-max max-w-[calc(100vw-2rem)] min-w-44 grid-cols-1 gap-1 rounded-lg border p-1 font-normal shadow-md">
+        {babies.map((b) => {
+          const here = b.id === baby.id;
+          const age = b.birth_date ? babyAge(b.birth_date, todayStr) : null;
+          return (
+            <li key={b.id}>
+              <a href={to(b.id)} data-nav aria-current={here ? "true" : undefined} className={cn("hover:bg-muted focus-visible:bg-muted flex min-h-11 items-center gap-2 rounded-lg px-3 outline-none", here && "bg-muted")}>
+                <span className="min-w-0 truncate text-[15px] font-medium">{b.name}</span>
+                {age && <span className="text-muted-foreground shrink-0 text-[13px] whitespace-nowrap tabular-nums">{age}</span>}
+                {here && <Check aria-hidden="true" className="ml-auto size-4 shrink-0" />}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
@@ -650,15 +686,29 @@ function BabyFacts(props: ReportProps & { to: (page: PageId) => string }) {
   const { q, todayStr, measured, to } = props;
   const measures = measurements(measured);
   return (
-    <div className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
-      <BabyFigure baby={q.baby} todayStr={todayStr} measures={measures} to={to} className={FIGURE} />
-      <div className="grid grid-cols-1 gap-4 md:gap-6">
-        <BasicFacts baby={q.baby} />
-        {measures.weight.length > 0 && (
-          <div className="side:block hidden">
-            <MeasureCard {...props} type="weight" listed={3} />
-          </div>
-        )}
+    <BabyScreen baby={q.baby} todayStr={todayStr} measures={measures} to={to}>
+      <BasicFacts baby={q.baby} />
+      {measures.weight.length > 0 && (
+        <div className="side:block hidden">
+          <MeasureCard {...props} type="weight" listed={3} />
+        </div>
+      )}
+    </BabyScreen>
+  );
+}
+
+/**
+ * The baby's screen: the figure, and beside it (under it in one column) what is read of the baby: the basic facts,
+ * or the measurement chosen on the figure. Both pages are this one frame, so that choosing a measurement changes
+ * what is read and leaves the figure where it is (client/app/patch.ts keeps what is the same on both).
+ * `active`: the measurement being read. Its place is what the page script brings into view in one column.
+ */
+function BabyScreen({ baby, todayStr, measures, to, active, children }: { baby: Baby; todayStr: string; measures: Measurements; to: (page: PageId) => string; active?: MeasureType; children: ReactNode }) {
+  return (
+    <div data-part="baby" className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
+      <BabyFigure baby={baby} todayStr={todayStr} measures={measures} to={to} active={active} className={FIGURE} />
+      <div data-part="read" data-focus={active ? "" : undefined} className="grid scroll-mt-20 grid-cols-1 gap-4 md:gap-6">
+        {children}
       </div>
     </div>
   );
@@ -746,14 +796,13 @@ function Diary({ q, todayStr, diary, noted, members, babyQ }: ReportProps & { ba
 
 const SAY = { weight: "몸무게 6.2kg", temperature: "체온 36.8도", height: "키 62.5cm", head: "머리둘레 41cm" } as const;
 
-/** A measurement's page. Where the cards stand side by side, the figure is beside it, with this measurement's tool standing out. */
+/** A measurement's page: the baby's screen with that measurement read beside the figure, its tool and its card on the figure standing out. */
 function MeasurePage(props: ReportProps & { type: keyof typeof SAY; to: (page: PageId) => string }) {
   const { q, todayStr, measured, to, type } = props;
   return (
-    <div className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
-      <BabyFigure baby={q.baby} todayStr={todayStr} measures={measurements(measured)} to={to} active={type} className={cn(FIGURE, "side:block hidden")} />
+    <BabyScreen baby={q.baby} todayStr={todayStr} measures={measurements(measured)} to={to} active={type}>
       <MeasureCard {...props} />
-    </div>
+    </BabyScreen>
   );
 }
 

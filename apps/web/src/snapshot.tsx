@@ -58,6 +58,19 @@ function clock(timezone: string, now: Date) {
   return { today: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
 }
 
+/**
+ * The baby an address means, with more than one in the family. Every link inside the report names its baby; an
+ * address that names none (the app opened from the home screen, the logo) means the baby looked at last.
+ * `last`: that baby, as whoever draws the page remembers it (the service worker on the device, the server in a cookie).
+ * `chose`: the baby to remember from now on, when the address named one.
+ */
+export function withBaby(query: Record<string, unknown>, babies: { id: string }[], last: string | null | undefined): { query: Record<string, unknown>; chose?: string } {
+  if (babies.length < 2) return { query };
+  const asked = babies.find((b) => b.id === query.baby);
+  if (asked) return { query, chose: asked.id };
+  return last && babies.some((b) => b.id === last) ? { query: { ...query, baby: last } } : { query };
+}
+
 export function SnapshotReport({ snapshot, query, version }: { snapshot: Snapshot; query: Record<string, unknown>; version: string }) {
   const { family, babies } = snapshot;
   const { today, minutes } = clock(family.timezone, new Date());

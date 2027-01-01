@@ -32,7 +32,7 @@ import { JoinByCode } from "./family.js";
 import { Page } from "./page.js";
 import { foods as formulaFoods } from "@babylog/core/formula";
 import { supplementFoods } from "@babylog/core/supplements";
-import { SNAPSHOT_SCHEMA, SNAPSHOT_URL, SnapshotReport, type Snapshot } from "./snapshot.js";
+import { SNAPSHOT_SCHEMA, SNAPSHOT_URL, SnapshotReport, withBaby, type Snapshot } from "./snapshot.js";
 
 const gzipAsync = promisify(gzip);
 
@@ -307,10 +307,14 @@ portal.get("/app", async (req, res) => {
       </Page>,
     );
   }
+  // The baby looked at last, for an address that names none. (On a device that keeps the records, the service worker remembers it: sw/sw.tsx.)
+  const last = /(?:^|;\s*)baby=([0-9a-f-]{36})(?:;|$)/.exec(req.headers.cookie ?? "")?.[1];
+  const { query, chose } = withBaby(req.query, ctx.babies, last);
+  if (chose && chose !== last) res.cookie("baby", chose, { maxAge: 365 * 86_400_000, httpOnly: true, sameSite: "lax", secure: config.publicUrl.startsWith("https:"), path: "/app" });
   send(
     res,
     <Page title="내 기록" session={s} area="app" tabs>
-      <SnapshotReport snapshot={await snapshot(ctx, s.email)} query={req.query} version={version} />
+      <SnapshotReport snapshot={await snapshot(ctx, s.email)} query={query} version={version} />
     </Page>,
   );
 });

@@ -4,7 +4,7 @@
  * It keeps one snapshot of the family's records on the device and draws every report page
  * (/app, any month or day) from it with the same components as the server: at once, and with
  * no connection. The server is asked for records only when an address carries the sync flag, or
- * when the device has no snapshot yet. The page (client/report.ts) asks with that flag when the
+ * when the device has no snapshot yet. The page (client/app/actions.ts) asks with that flag when the
  * app comes into view and the snapshot is more than a minute old, on a pull to refresh, and
  * right after a login. Moving through the tabs and the calendar uses no network for records,
  * and nothing asks on a timer.
@@ -12,7 +12,7 @@
  * The snapshot is deleted on logout.
  */
 import { renderToStaticMarkup } from "react-dom/server";
-import { SNAPSHOT_SCHEMA, SNAPSHOT_URL, SnapshotReport, SYNC, type Snapshot } from "../src/snapshot.js";
+import { SNAPSHOT_SCHEMA, SNAPSHOT_URL, SnapshotReport, SYNC, withBaby, type Snapshot } from "../src/snapshot.js";
 
 declare const self: ServiceWorkerGlobalScope & {
   /** Put in front of this script by the server (src/pwa.tsx). */
@@ -24,7 +24,7 @@ const ASSETS = `babylog-assets-${build}`;
 const DATA = "babylog-data";
 const SHELL = "/static/app/shell";
 const OFFLINE = "/static/app/offline";
-/** Shorter than the page's own limit (client/report.ts), so the page hears of the failure. */
+/** Shorter than the page's own limit (client/app/actions.ts), so the page hears of the failure. */
 const SYNC_TIMEOUT = 12_000;
 
 // ---------------------------------------------------------------- snapshot
@@ -40,9 +40,26 @@ async function stored(): Promise<Snapshot | null> {
   return (current = s?.schema === SNAPSHOT_SCHEMA ? s : null);
 }
 
+/** The baby looked at last, kept with the records: an address that names no baby means that one (snapshot.tsx). */
+const LAST_BABY = "/app/last-baby";
+let lastBaby: string | null | undefined;
+
+async function remembered(): Promise<string | null> {
+  if (lastBaby !== undefined) return lastBaby;
+  const res = await (await caches.open(DATA)).match(LAST_BABY);
+  return (lastBaby ??= res ? await res.text() : null);
+}
+
+async function remember(id: string) {
+  if (lastBaby === id) return;
+  lastBaby = id;
+  await (await caches.open(DATA)).put(LAST_BABY, new Response(id));
+}
+
 async function forget() {
   logouts++;
   current = null;
+  lastBaby = null;
   await caches.delete(DATA);
 }
 
@@ -82,7 +99,9 @@ async function page(path: string): Promise<Response> {
 
 async function draw(snapshot: Snapshot, url: URL): Promise<Response> {
   const shell = await page(SHELL);
-  const report = renderToStaticMarkup(<SnapshotReport snapshot={snapshot} query={Object.fromEntries(url.searchParams)} version={version} />);
+  const { query, chose } = withBaby(Object.fromEntries(url.searchParams), snapshot.babies, await remembered());
+  if (chose) await remember(chose);
+  const report = renderToStaticMarkup(<SnapshotReport snapshot={snapshot} query={query} version={version} />);
   const headers = new Headers({ "content-type": "text/html; charset=utf-8" });
   for (const h of ["content-security-policy", "x-content-type-options", "referrer-policy"]) {
     const v = shell.headers.get(h);
