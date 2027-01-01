@@ -101,6 +101,9 @@ function part(root: HTMLElement, next: Rendered, y: number | undefined) {
   patch(root, next.el, entered);
   // A baby chosen from the list under the name: the list has done its work (a fold that is open stays so through a patch).
   for (const list of $$<HTMLDetailsElement>("details[data-baby-pick][open]", root)) list.open = false;
+  // What is read now starts at its top (where it scrolls on its own, beside the figure).
+  const read = root.querySelector("[data-baby-read]");
+  if (read) read.scrollTop = 0;
   settled();
   rise(entered.filter((e) => e instanceof HTMLElement).slice(0, 14));
   for (const e of entered) {

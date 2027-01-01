@@ -154,6 +154,45 @@
   [data-week-card] [data-week-bars] { flex: 1 1 0; height: auto; min-height: 2.5rem; margin-top: 0.25rem; overflow: visible; }
 }
 
+/*
+ * The baby, where the cards stand side by side on a tablet or a PC (a phone on its side is too low for it, and scrolls):
+ * the page itself does not scroll. The figure stands in the first half, in the middle of the height between the baby's
+ * row and the tabs, and as large as that height lets it be. What is read beside it scrolls on its own, down to the
+ * bottom of the screen and under the tabs (as the day's card beside the calendar does, above).
+ */
+@media (min-width: 64rem) and (min-height: 40rem) {
+  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-baby-root]) { padding-block: 1rem 0.5rem; }
+  [data-page]:has([data-baby-root]) { gap: 1rem; }
+  [data-baby-root] {
+    /* As --cal-room and --cal-under. */
+    --baby-room: calc(100dvh - 12.5rem - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom)));
+    --baby-under: calc(4rem + 2px + max(0.5rem, env(safe-area-inset-bottom)));
+    height: var(--baby-room);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  [data-baby-root] > [data-baby-figure] { align-self: center; max-width: min(22.5rem, var(--baby-room) * 358 / 426); }
+  /* 0.25rem around it: the cards keep their shadows. */
+  [data-baby-read] {
+    grid-auto-rows: max-content;
+    align-content: start;
+    min-height: 0;
+    margin: -0.25rem -0.25rem calc(-1 * var(--baby-under));
+    padding: 0.25rem 0.25rem var(--baby-under);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+/*
+ * Under 720px of height the figure would get so small that the cards of the measurements lie over each other:
+ * there it is drawn smaller as a whole, its cards and words too (0.875; the app is drawn 1.25 times larger there,
+ * so the words are still over 13px).
+ */
+@media (min-width: 64rem) and (min-height: 40rem) and (max-height: 45rem) {
+  [data-baby-root] > [data-baby-figure] { zoom: 0.875; max-width: min(22.5rem, var(--baby-room) * 358 / 426 / 0.875); }
+}
+
 /* Choosing a baby (report-view.tsx: BabyPick). While its list is open the rest of the screen is its way out:
    a tap there lands on the name, which closes it. The list lies over that, and under the header and the tabs. */
 details[data-baby-pick][open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 3; cursor: default; }

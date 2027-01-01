@@ -23,6 +23,12 @@ const PULL_TEXT = {
   error: "불러오지 못했어요. 다시 당겨 주세요.",
 } as const;
 
+/** Whether the touch is in a part of the page that scrolls on its own and is not at its top: a pull there scrolls it back. */
+function scrolledIn(from: Element | null): boolean {
+  for (let el = from; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) return true;
+  return false;
+}
+
 export function mountPull(pill: HTMLElement) {
   const label = pill.querySelector<HTMLElement>("[data-pull-label]")!;
   const icon = pill.querySelector<SVGElement>("svg")!;
@@ -68,6 +74,7 @@ export function mountPull(pill: HTMLElement) {
     (e) => {
       if (start) return settle(); // a second finger: not a pull
       if (e.touches.length > 1 || scrollY > 0 || stores.page.get().pending || (visualViewport?.scale ?? 1) > 1.01) return;
+      if (scrolledIn(e.target as Element)) return;
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY };
     },
     { passive: true },

@@ -1172,6 +1172,44 @@ for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 800, "th
     if (!month) check(seen.right > 0, `on ${what} the day beside them scrolls on its own`);
   }
 }
+// The baby beside what is read of it: the figure fits the height and stays, and only the other half scrolls.
+for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 690, "a small tablet with the browser's bars"], [1280, 720, "a small PC"], [1920, 1080, "a PC"]] as const) {
+  await page.setViewportSize({ width: w, height: h });
+  for (const view of ["baby", "weight"]) {
+    await page.goto(`${BASE}/app?view=${view}`);
+    const at = () =>
+      page.evaluate(() => {
+        const [fig, tabs, row] = ["[data-baby-figure]", "[data-tabbar]", "[data-baby-root]"].map((q) => document.querySelector(q)!.getBoundingClientRect());
+        const read = document.querySelector("[data-baby-read]")!;
+        return { top: fig!.top, fits: fig!.top >= row!.top - 1 && fig!.bottom <= tabs!.top, page: document.documentElement.scrollHeight - innerHeight, y: read.scrollTop, more: read.scrollHeight - read.clientHeight };
+      });
+    const before = await at();
+    await page.mouse.move(w * 0.75, h * 0.5);
+    await page.mouse.wheel(0, 300);
+    if (before.more > 0) await page.waitForFunction(() => document.querySelector("[data-baby-read]")!.scrollTop > 0);
+    const after = await at();
+    check(before.fits && before.page <= 0 && after.top === before.top && (view === "baby" || after.y > 0), `on ${what} (${w}×${h}) the baby fits the first half and stays, and only what is beside it scrolls (${view})`);
+  }
+  await page.click("[data-fig-chip=temperature]");
+  await page.waitForFunction(() => document.querySelector("[data-measure=temperature]") && document.querySelector("[data-baby-read]")!.scrollTop === 0);
+  check(true, "and another measurement starts at its top");
+}
+// By a finger: pulling the scrolled half down scrolls it back, and does not read the records again.
+{
+  const tablet = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, locale: "ko-KR", storageState: await page.context().storageState() });
+  const p = await tablet.newPage();
+  await p.goto(`${BASE}/app?view=weight`);
+  await p.waitForSelector("html.pull-on");
+  const y = await p.evaluate(() => { const e = document.querySelector("[data-baby-read]")!; e.scrollTop = 200; return e.scrollTop; });
+  const touch = await tablet.newCDPSession(p);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 880, y: 300 }] });
+  for (let to = 310; to <= 400; to += 10) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 880, y: to }] });
+  const pulled = await p.evaluate(() => document.querySelector("[data-pull]")!.hasAttribute("data-dragging"));
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await p.waitForFunction((y) => document.querySelector("[data-baby-read]")!.scrollTop < y, y);
+  check(y > 0 && !pulled, "on a tablet a finger scrolls that half back up: it is not taken for a pull to refresh");
+  await tablet.close();
+}
 await page.setViewportSize({ width: 390, height: 844 });
 
 // dark mode toggle: chosen on the site, remembered in a cookie, rendered by the server
