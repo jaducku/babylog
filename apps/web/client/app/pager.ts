@@ -7,7 +7,6 @@
  * The page that comes in is laid over the report (site.css: [data-incoming]) at the height the screen is at, so it
  * shows from its top however far the page before was scrolled.
  */
-import { animate } from "motion";
 import { PAGE, pane, reduce, report } from "./dom";
 import { beat, draw, EASE, live, popMarks } from "./motion";
 import { tick } from "./live";
@@ -33,12 +32,16 @@ export const incoming = () => stage?.page ?? null;
 /** How far across the screen the pages have moved, 0 to 1. */
 export const moved = () => (stage ? Math.abs(stage.x) / stage.width : 0);
 
+const at = (x: number) => `translate3d(${x}px, 0, 0)`;
+
 function place(x: number) {
   if (!stage) return;
   stage.x = x;
-  stage.out.style.transform = `translate3d(${x}px, 0, 0)`;
-  stage.page.style.transform = `translate3d(${x + stage.dir * stage.width}px, 0, 0)`;
+  stage.out.style.transform = at(x);
+  stage.page.style.transform = at(x + stage.dir * stage.width);
 }
+
+const sideBySide = matchMedia("(min-width: 64rem)");
 
 /** The room the page's frame leaves above a page: it depends on what the page holds (site.css). */
 function roomAbove(main: HTMLElement | null) {
@@ -53,12 +56,16 @@ export function peek(page: HTMLElement, dir: 1 | -1, y = 0): boolean {
   if (!root || !out) return false;
   const html = document.documentElement;
   const main = root.closest("main");
-  // Where it will lie once it is the page: the frame may keep another margin above it than above this one.
-  const above = roomAbove(main);
-  out.dataset.incoming = "";
-  root.append(page);
-  const lift = roomAbove(main) - above;
-  delete out.dataset.incoming;
+  // Where it will lie once it is the page: the frame may keep another margin above it than above this one
+  // (site.css: only where the cards stand side by side; a phone is spared measuring the page twice).
+  let lift = 0;
+  if (sideBySide.matches) {
+    const above = roomAbove(main);
+    out.dataset.incoming = "";
+    root.append(page);
+    lift = roomAbove(main) - above;
+    delete out.dataset.incoming;
+  } else root.append(page);
   page.dataset.incoming = "";
   const own = pane(page);
   if (own) {
@@ -97,19 +104,21 @@ export function settle(commit: boolean): Promise<void> {
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    const end = () => {
+    // The browser moves the two itself (off the page script's thread), and starts once the page that comes in has
+    // been laid out and painted: the move is whole and even, however long that first frame took and whatever else
+    // the page plays in meanwhile. 260ms for the whole way, less for what is left of it after a swipe.
+    const timing = { duration: Math.max(140, 260 * (left / s.width)), easing: `cubic-bezier(${EASE.join()})`, fill: "both" as const };
+    const far = s.dir * s.width;
+    const runs = [s.out.animate({ transform: [at(s.x), at(to)] }, timing), s.page.animate({ transform: [at(s.x + far), at(to + far)] }, timing)];
+    const skip = () => {
       if (s.skip !== skip) return;
       s.skip = undefined;
       if (stage === s) place(to);
+      for (const run of runs) run.cancel();
       resolve();
     };
-    // 260ms for the whole way, less for what is left of it after a swipe.
-    const run = animate(s.x, to, { duration: Math.max(0.14, 0.26 * (left / s.width)), ease: EASE, onUpdate: (x) => stage === s && place(x), onComplete: () => end() });
-    const skip = () => {
-      run.stop();
-      end();
-    };
     s.skip = skip;
+    runs[0]!.finished.then(skip, () => {});
   });
 }
 
