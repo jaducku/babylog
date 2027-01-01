@@ -151,7 +151,7 @@ export function ReportView(props: ReportProps) {
                   </h1>
                   <SyncLine at={syncedAt} />
                 </div>
-                {view === "today" && <Heartbeat />}
+                <Heartbeat />
                 {/* A mouse cannot pull. */}
                 <Button asChild variant="outline" size="icon-lg" className="ml-auto size-11 shrink-0 pointer-coarse:hidden">
                   <a href={link({ view: at, baby: babyQ, sync: "1" })} data-refresh aria-label="새 기록 불러오기" title="새 기록 불러오기">
