@@ -22,6 +22,8 @@ interface Stage {
   /** How far the two have moved (px): 0 at rest, -dir × width when the new page is in. */
   x: number;
   width: number;
+  /** The baby's row of the page shown, when the page coming in has one in the same place: it stays where it is. */
+  head?: HTMLElement;
   /** End the move under way at once, where it was going. */
   skip?: () => void;
 }
@@ -38,8 +40,12 @@ function place(x: number) {
   if (!stage) return;
   stage.x = x;
   stage.out.style.transform = at(x);
+  // Moved back as far as its page has moved: it stays on the screen.
+  if (stage.head) stage.head.style.transform = at(-x);
   stage.page.style.transform = at(x + stage.dir * stage.width);
 }
+
+const HEAD = ":scope > [data-baby-row]";
 
 const sideBySide = matchMedia("(min-width: 64rem)");
 
@@ -75,6 +81,13 @@ export function peek(page: HTMLElement, dir: 1 | -1, y = 0): boolean {
   page.style.top = `${scrollY - y + lift}px`;
   html.dataset.pageNav = dir > 0 ? "next" : "prev";
   stage = { out, page, dir, x: 0, width: html.clientWidth + GUTTER };
+  // Two tabs: the row of the baby (name, settings) is the same on both, and does not slide. The one shown stays,
+  // the one coming in is not seen until it is the page. (Not when it is scrolled away, or lies elsewhere.)
+  const [head, next] = [out, page].map((el) => el.querySelector<HTMLElement>(HEAD));
+  if (head && next && Math.abs(head.getBoundingClientRect().top - next.getBoundingClientRect().top) < 1) {
+    stage.head = head;
+    next.style.visibility = "hidden";
+  }
   place(0);
   // It comes in as a page that opens: drawn, and alive.
   tick();
@@ -110,6 +123,7 @@ export function settle(commit: boolean): Promise<void> {
     const timing = { duration: Math.max(140, 260 * (left / s.width)), easing: `cubic-bezier(${EASE.join()})`, fill: "both" as const };
     const far = s.dir * s.width;
     const runs = [s.out.animate({ transform: [at(s.x), at(to)] }, timing), s.page.animate({ transform: [at(s.x + far), at(to + far)] }, timing)];
+    if (s.head) runs.push(s.head.animate({ transform: [at(-s.x), at(-to)] }, timing));
     const skip = () => {
       if (s.skip !== skip) return;
       s.skip = undefined;
@@ -138,6 +152,7 @@ export function land(y = 0) {
   s.out.remove();
   s.page.removeAttribute("data-incoming");
   for (const p of ["top", "transform"]) s.page.style.removeProperty(p);
+  s.page.querySelector<HTMLElement>(HEAD)?.style.removeProperty("visibility");
   delete document.documentElement.dataset.pageNav;
   scrollTo(0, pane(s.page) ? 0 : y);
 }
@@ -151,6 +166,8 @@ export function drop() {
   s.page.remove();
   s.page.removeAttribute("data-incoming");
   for (const p of ["top", "transform"]) s.page.style.removeProperty(p);
+  s.page.querySelector<HTMLElement>(HEAD)?.style.removeProperty("visibility");
+  s.head?.style.removeProperty("transform");
   s.out.style.removeProperty("transform");
   delete document.documentElement.dataset.pageNav;
   beat();
