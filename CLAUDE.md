@@ -48,19 +48,21 @@ MCP 전용 아기 수유·기저귀 기록 SaaS. 구조·기능·배포는 READM
 
 ## 개발 메모
 
-- 기록 입력·수정은 MCP(도구와 MCP App `apps/mcp/ui`)로만 한다. 웹은 유저 웹앱(보기 전용 리포트)과 어드민 포탈만 제공한다.
-  유저 웹앱이 DB를 바꾸는 것은 가족 초대·참여(`apps/web/src/family.tsx`), 액세스 토큰(`apps/web/src/tokens.tsx`), 커뮤니티(`apps/web/src/community.tsx`: 글·댓글·공감·신고·닉네임)뿐이다.
+- 기록 입력·수정은 MCP(도구와 MCP App `apps/mcp/ui`)로 한다. 웹은 유저 웹앱(리포트)과 어드민 포탈만 제공한다.
+  예외 하나: 유저 웹앱 홈의 지금 카드에는 지금 시각으로 바로 기록하는 버튼(수유, 소변, 대변)이 있다(`apps/web/src/quick.ts`, `quick-buttons.tsx`). 확인을 묻지 않는다. 수유는 직전 수유와 같은 종류·양으로(직수는 반대쪽), 직전이 없으면 분유 120ml로 적고(`nextFeeding()`), 그 양을 버튼에 보인다.
+  웹에 입력 폼이나 수정·삭제는 두지 않는다.
+  유저 웹앱이 DB를 바꾸는 것은 가족 초대·참여(`apps/web/src/family.tsx`), 액세스 토큰(`apps/web/src/tokens.tsx`), 커뮤니티(`apps/web/src/community.tsx`: 글·댓글·공감·신고·닉네임), 홈의 기록 버튼(`apps/web/src/quick.ts`)뿐이다.
 - **운영자는 사용자 데이터(아기·가족·기록)를 볼 수 없다.** 어드민 포탈은 DB에 `babylog_operator` 역할로 접속하고 `asOperator()`로만 조회하며,
   이 역할에는 `tool_calls`와 `operator_*` 뷰 외의 권한을 주지 않는다(예외 하나: 커뮤니티 글·댓글의 `hidden_at`을 바꾸는 권한. 아래 커뮤니티). 계정 관리는 Keycloak 관리 API로만 하고(이메일·가입일·상태, 정지, 운영자 지정),
   우리 DB의 사용자 데이터와 잇지 않는다. 호출 이력·서버 로그에는 도구 인자, 결과,
   오류 메시지를 남기지 않는다(오류는 `UserError`의 `code`만). 로그는 `logError()`로 남긴다.
 - 유저 웹앱은 PWA다. 화면은 기기에 저장된 기록으로 바로 그리고(연결이 없어도 열린다), 새 기록은 앱이 화면에 보이게 될 때(열 때, 다른 앱에서 돌아올 때, 연결이 돌아올 때)
-  저장된 기록이 1분 넘게 지났으면 한 번 읽어 제자리에서 바꾼다(`apps/web/client/app/actions.ts`의 `revalidate()`). 그 밖에는 사용자가 당겨서 새로고침할 때, 로그인 직후, 기기에 저장된 기록이 없을 때뿐이다.
+  저장된 기록이 1분 넘게 지났으면 한 번 읽어 제자리에서 바꾼다(`apps/web/client/app/actions.ts`의 `revalidate()`). 그 밖에는 사용자가 당겨서 새로고침할 때, 홈의 버튼으로 기록한 직후, 로그인 직후, 기기에 저장된 기록이 없을 때뿐이다.
   타이머로 읽지 않는다(폴링·백그라운드 동기화 금지: 열어 둔 화면이 서버를 주기적으로 부르지 않는다). 탭·달력 이동도 서버에 기록을 묻지 않는다.
   읽지 못하면 저장된 기록을 그대로 두고 아기 이름 아래의 동기화 줄에 "연결 안 됨"과 마지막 동기화 시각을 보인다. 조용히 오래된 기록을 보여 주지 않는다.
   리포트 화면(`apps/web/src/snapshot.tsx`와 거기서 쓰는 `packages/report` 컴포넌트)은 서비스 워커에서도 그리므로 DB·Node 코드를 import 하지 않는다(`@babylog/core/records`·`vaccine-plan`·`format`, `@babylog/web-kit/lists`를 쓴다).
   `Snapshot` 구조를 바꾸면 `SNAPSHOT_SCHEMA`를 올린다.
-- 유저 웹앱의 페이지 스크립트(`apps/web/client`)는 flux로 짠다(`client/app/`). 입력과 서버 응답은 액션(`actions.ts`)으로만 들어오고, 디스패처 하나(`flux.ts`)가 스토어 셋(`stores.ts`: page·sync·frame)에 넘기며, 화면(`views.ts`·`pull.ts`)은 스토어를 구독해 DOM을 바꾼다.
+- 유저 웹앱의 페이지 스크립트(`apps/web/client`)는 flux로 짠다(`client/app/`). 입력과 서버 응답은 액션(`actions.ts`)으로만 들어오고, 디스패처 하나(`flux.ts`)가 스토어 넷(`stores.ts`: page·sync·quick·frame)에 넘기며, 화면(`views.ts`·`pull.ts`)은 스토어를 구독해 DOM을 바꾼다.
   이벤트 핸들러가 상태나 화면을 직접 바꾸지 않는다(예외 하나: 손가락을 따라 움직이는 동안의 위치는 `pager.ts`·`swipe.ts`·`pull.ts`가 바로 옮긴다). 화면이 읽는 상태는 스토어에만 둔다(진행 중인 요청을 끊는 핸들, 옆 탭을 미리 읽어 둔 것처럼 효과에 딸린 것만 `actions.ts`에 둔다).
   페이지의 HTML은 그대로 서버와 서비스 워커가 그린다. 스크립트는 받은 페이지를 옆에서 밀어 넣거나(다른 화면: `pager.ts`), 같은 화면이면 바뀐 부분만 바꾼다(`patch.ts`). 같은 화면인지는 `[data-report]`의 `data-group`으로, 맞바꿀 부분은 `data-part`로 정한다(`apps/web/src/report-view.tsx`).
   탭의 첫 화면은 옆으로 밀어 옆 탭으로 넘긴다(`swipe.ts`). 탭에서 연 페이지는 밀어서 넘기지 않는다.

@@ -10,6 +10,7 @@ import { community } from "./community.js";
 import { family } from "./family.js";
 import { portal } from "./portal.js";
 import { pwa } from "./pwa.js";
+import { quick } from "./quick.js";
 import { syncUrl } from "./snapshot.js";
 import { tokens } from "./tokens.js";
 
@@ -61,6 +62,7 @@ app.use(async (req, _res, next) => {
 });
 app.use(family);
 app.use(tokens);
+app.use(quick);
 app.use(community);
 app.use(portal);
 app.use((err: unknown, _req: Request, res: Response, _next: () => void) => {

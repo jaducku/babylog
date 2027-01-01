@@ -168,16 +168,62 @@ export async function refresh(by: Reader) {
 /**
  * The app has come into view: opened, come back to from another app, or the connection has returned. What is on the
  * screen is the records on the device, which another member of the family may have added to since. Read them again,
- * once, when they are more than a minute old. Never on a timer: a page left open does not ask the server anything.
+ * once, when they are more than a minute old (or lack a record just made here). Never on a timer: a page left open does not ask the server anything.
  */
 export async function revalidate() {
   dispatch({ type: "sync/unread", unread: false });
   const { shown, pending, outdated } = stores.page.get();
   if (!shown.synced || document.visibilityState !== "visible" || outdated) return;
-  if (Date.now() - new Date(shown.synced).getTime() < STALE) return;
+  if (Date.now() - new Date(shown.synced).getTime() < STALE && !stores.sync.get().behind) return;
   if (pending) return dispatch({ type: "sync/unread", unread: true });
   if (!navigator.onLine) return dispatch({ type: "sync/offline" });
   await refresh("view");
+}
+
+// ---------------------------------------------------------------- a record in one tap
+
+const SAVE_TIMEOUT = 15_000;
+/** How long what came of it is said. */
+const SAID_MS = 4_000;
+let hush: ReturnType<typeof setTimeout> | undefined;
+
+/** A button of the home (src/quick-buttons.tsx): make the record its form holds, and read the records again. */
+export async function record(form: HTMLFormElement, button: HTMLElement | null) {
+  if (stores.quick.get().busy) return;
+  const body = new URLSearchParams(new FormData(form, button) as unknown as Record<string, string>);
+  dispatch({ type: "quick/asked" });
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(), SAVE_TIMEOUT);
+  let text: string;
+  let unsure = false;
+  try {
+    // Known before anything is sent: nothing was recorded. Once it is on its way, a lost connection does not say that.
+    if (!navigator.onLine) throw new Error("offline");
+    unsure = true;
+    // A redirect means signed out (see refresh()).
+    const res = await fetch(form.action, { method: "POST", body, signal: ctrl.signal, redirect: "manual", headers: { accept: "application/json" } });
+    if (res.ok) {
+      text = ((await res.json()) as { said: string }).said;
+      dispatch({ type: "quick/saved", text });
+    } else {
+      text = res.type === "opaqueredirect" ? "로그인이 끝나 기록하지 못했어요. 다시 로그인해 주세요." : "기록하지 못했어요. 잠시 뒤 다시 눌러 주세요.";
+      dispatch({ type: "quick/failed", text, unsure: false });
+    }
+  } catch {
+    text = unsure ? "응답을 받지 못했어요. 새로고침해 기록을 확인해 주세요." : "연결이 없어 기록하지 못했어요.";
+    dispatch({ type: "quick/failed", text, unsure });
+  } finally {
+    clearTimeout(timeout);
+  }
+  clearTimeout(hush);
+  hush = setTimeout(() => dispatch({ type: "quick/quiet", text }), SAID_MS);
+  // It may have been written after all: the records on the server say so (now, or once the connection is back).
+  if (stores.sync.get().behind && !stores.quick.get().busy) return void revalidate();
+  if (!stores.quick.get().busy) return;
+  // A newer build took over: the page is loaded whole, with the record.
+  if (stores.page.get().outdated) return location.assign(syncHref());
+  await revalidate();
+  dispatch({ type: "quick/ended" });
 }
 
 /** Past midnight "today" on the page is yesterday: draw it again, from the records on the device. */

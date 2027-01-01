@@ -3,6 +3,7 @@
  *
  * - pageStore: the page of the report on the screen, how it came to be there, and the request under way.
  * - syncStore: how the records on the device stand with the server.
+ * - quickStore: a record being made with a button of the home, and what came of it.
  * - frameStore: what is around the page: the header (a phone puts it away while the page is read), light or dark.
  */
 import { PAGE } from "./dom";
@@ -67,6 +68,16 @@ export type Action =
   | { type: "sync/offline" }
   /** A reading is due that cannot start yet (a page is on its way), or is no longer. */
   | { type: "sync/unread"; unread: boolean }
+  /** A button of the home was pressed: a record is on its way to the server. */
+  | { type: "quick/asked" }
+  /** It is written. The records on the device are now behind the server's. */
+  | { type: "quick/saved"; text: string }
+  /** It is not, or (`unsure`) no answer came: then the server may still have it. */
+  | { type: "quick/failed"; text: string; unsure: boolean }
+  /** The page has been brought up to date: the buttons may be pressed again. */
+  | { type: "quick/ended" }
+  /** What was said has been up long enough. */
+  | { type: "quick/quiet"; text: string }
   | { type: "frame/scrolled"; y: number }
   | { type: "frame/theme"; mode: "light" | "dark" };
 
@@ -106,15 +117,17 @@ export interface SyncState {
   /** The last reading from the server failed: no connection ("off"), or the login had ended ("out"). */
   fault?: "off" | "out";
   /** The reading under way, and who asked for it. */
-  reading: { id: number; by: Reader } | null;
+  reading: { id: number; by: Reader; /** It began before the last record was made, so it may lack it. */ early?: boolean } | null;
   /** How the last reading ended. `ok` null: a tapped page or day took over. */
   last: { id: number; by: Reader; ok: boolean | null } | null;
   /** A reading that a tapped page or day cut short, or that could not start: taken up again when that has arrived. */
   unread: boolean;
+  /** A record was made here that the records on the device do not hold yet: read them again, however fresh they are. */
+  behind: boolean;
 }
 
 export function createSyncStore() {
-  return new Store<SyncState, Action>(dispatcher, { reading: null, last: null, unread: false }, (s, a) => {
+  return new Store<SyncState, Action>(dispatcher, { reading: null, last: null, unread: false, behind: false }, (s, a) => {
     const ended = (id: number) => (s.reading?.id === id ? s.reading : null);
     switch (a.type) {
       case "page/asked": {
@@ -127,17 +140,50 @@ export function createSyncStore() {
       case "page/arrived": {
         const read = ended(a.id);
         if (!read) return s;
-        return { ...s, reading: null, last: { ...read, ok: true }, fault: read.by === "day" ? s.fault : undefined };
+        return { ...s, reading: null, last: { ...read, ok: true }, fault: read.by === "day" ? s.fault : undefined, behind: read.by === "day" || read.early ? s.behind : false };
       }
       case "page/failed": {
         const read = ended(a.id);
         if (!read) return s;
         return { ...s, reading: null, last: { ...read, ok: false }, fault: read.by === "day" ? s.fault : (a.why ?? "off") };
       }
+      case "quick/failed":
+        if (!a.unsure) return s;
+      // falls through: it may have been written
+      case "quick/saved":
+        return { ...s, behind: true, reading: s.reading && { ...s.reading, early: true } };
       case "sync/offline":
         return { ...s, fault: "off" };
       case "sync/unread":
         return s.unread === a.unread ? s : { ...s, unread: a.unread };
+      default:
+        return s;
+    }
+  });
+}
+
+// ---------------------------------------------------------------- a record made with a button
+
+export interface QuickState {
+  /** From the tap until the page shows the record: the buttons wait, so that a second tap does not record twice. */
+  busy: boolean;
+  /** What came of the last one, for as long as it is said. */
+  said: string | null;
+}
+
+export function createQuickStore() {
+  return new Store<QuickState, Action>(dispatcher, { busy: false, said: null }, (s, a) => {
+    switch (a.type) {
+      case "quick/asked":
+        return { busy: true, said: null };
+      case "quick/saved":
+        return { ...s, said: a.text };
+      case "quick/failed":
+        return { busy: false, said: a.text };
+      case "quick/ended":
+        return { ...s, busy: false };
+      case "quick/quiet":
+        return s.said === a.text ? { ...s, said: null } : s;
       default:
         return s;
     }
@@ -188,10 +234,11 @@ export function createFrameStore(y: number) {
 export interface Stores {
   page: ReturnType<typeof createPageStore>;
   sync: ReturnType<typeof createSyncStore>;
+  quick: ReturnType<typeof createQuickStore>;
   frame: ReturnType<typeof createFrameStore>;
 }
 export let stores: Stores;
 
 export function createStores(first: Rendered): Stores {
-  return (stores = { page: createPageStore(first), sync: createSyncStore(), frame: createFrameStore(scrollY) });
+  return (stores = { page: createPageStore(first), sync: createSyncStore(), quick: createQuickStore(), frame: createFrameStore(scrollY) });
 }

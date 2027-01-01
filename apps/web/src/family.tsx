@@ -28,7 +28,7 @@ import { syncUrl } from "./snapshot.js";
 
 /**
  * Family sharing on the web: make an invite link, and join a family by one. Besides access tokens
- * (tokens.tsx) the only thing the web app changes; records stay with Claude. The session cookie is SameSite=Lax, so no other site
+ * (tokens.tsx), the community and the buttons of the home (quick.ts) the only thing the web app changes. The session cookie is SameSite=Lax, so no other site
  * can send these forms, and opening a link (or a messenger previewing it) never joins by itself.
  */
 export const family = Router();
