@@ -1216,6 +1216,17 @@ for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 690, "a 
   await page.click("[data-fig-chip=temperature]");
   await page.waitForFunction(() => document.querySelector("[data-measure=temperature]") && document.querySelector("[data-baby-read]")!.scrollTop === 0);
   check(true, "and another measurement starts at its top");
+  // Going back to it, from another tab and from another measurement, it is where it was read to.
+  await page.waitForSelector("html.pull-on");
+  await turn(page, "[data-fig-chip=weight]", "weight");
+  const left = await page.evaluate(() => { const e = document.querySelector("[data-baby-read]")!; e.scrollTop = 150; return e.scrollTop; });
+  for (const [to, view] of [["[data-tab=doses]", "doses"], ["[data-fig-chip=temperature]", "temperature"]] as const) {
+    await turn(page, to, view);
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "weight" && !document.documentElement.dataset.pageNav);
+    const y = await page.evaluate(() => [document.querySelector("[data-baby-read]")!.scrollTop, scrollY].join());
+    check(left > 0 && y === `${left},0`, `and the way back from ${view} leads to where it was read to (${y})`);
+  }
 }
 // By a finger: pulling the scrolled half down scrolls it back, and does not read the records again.
 {
