@@ -125,7 +125,7 @@ check((await page.locator("[data-summary] svg[data-glance]").count()) === 4 && (
 await page.waitForFunction(() => [...document.querySelectorAll("[data-summary] :is([data-grow], [data-pop], [data-draw])")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "the small figures are drawn in once the page script has run");
 {
-  // The heartbeat by the baby's name: on the home only, red for every baby, running once the script has it.
+  // The heartbeat by the baby's name: red for every baby, running once the script has it.
   const beat = page.locator("[data-heartbeat]");
   check((await beat.count()) === 1 && /\btext-chart-1\b/.test((await beat.getAttribute("class"))!) && (await beat.getAttribute("aria-hidden")) === "true", "the home has a heartbeat by the baby's name, in red");
   await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-heartbeat]")?.dataset.heartbeat === "on");
@@ -243,7 +243,11 @@ const turn = async (p: Page, link: string, view: string) => {
 await page.evaluate(() => ((window as unknown as { __noReload: boolean }).__noReload = true));
 await turn(page, "[data-tab=baby]", "baby");
 check(page.url() === `${BASE}/app?view=baby` && (await page.getAttribute("[data-tab=baby]", "aria-current")) === "page", "a tab opens its page");
-check((await page.locator("[data-heartbeat]").count()) === 0, "the heartbeat is on the home only");
+check((await page.locator("[data-heartbeat]").count()) === 1 && (await page.getAttribute("[data-heartbeat]", "data-heartbeat")) === "on", "the heartbeat is by the baby's name on every tab, and goes on beating");
+{
+  const was = await page.evaluate(() => document.querySelector("[data-heartbeat] [data-sweep]")!.getAttribute("stroke-dashoffset"));
+  await page.waitForFunction((was) => document.querySelector("[data-heartbeat] [data-sweep]")!.getAttribute("stroke-dashoffset") !== was, was);
+}
 check(/여아/.test((await page.textContent("[data-profile]")) ?? "") && (await page.textContent("[data-profile]"))!.includes("3.25kg"), "the baby page has the basic facts");
 check((await page.textContent("[data-to=weight]"))!.includes("4.25kg") && (await page.textContent("[data-to=temperature]"))!.includes("36.9℃"), "and the latest of each measurement");
 // the baby, drawn at its age, with the measurements around it
@@ -530,7 +534,7 @@ await page.goto(`${BASE}/app`);
         view: document.querySelector<HTMLElement>("[data-report]")!.dataset.view!,
         tab: document.querySelector<HTMLElement>("[data-tabbar] [aria-current]")!.dataset.tab!,
         over: document.documentElement.scrollWidth - innerWidth,
-        heads: [...document.querySelectorAll<HTMLElement>("[data-report] > [data-page] > [data-baby-row]")].map((e) => `${Math.round(e.getBoundingClientRect().left)} ${getComputedStyle(e).visibility}`),
+        heads: [...document.querySelectorAll<HTMLElement>("[data-report] > [data-page] > [data-baby-row]")].map((e) => `${Math.round(e.getBoundingClientRect().left)} ${getComputedStyle(e).opacity === "0" || getComputedStyle(e.querySelector("[data-to=more]")!).visibility === "hidden" ? "hidden" : "visible"}`),
       }));
     });
     check(mid.heads[0] === "16 visible" && !!mid.heads[1]?.endsWith(" hidden"), `the row of the baby stays where it is while the page under it moves (${mid.heads.join()})`);
@@ -574,6 +578,18 @@ await page.goto(`${BASE}/app`);
     await swipe(80, 330, undefined, 8, room.y);
     await rests("doses");
     check(true, "a swipe on the empty room under a short page turns to the tab beside");
+    // scrolled, the row of the baby has left its place: the one of the next page is in its place from the start
+    await p.evaluate(() => (document.querySelector("[data-tab=records]") as HTMLElement).click());
+    await rests("records");
+    await p.evaluate(() => scrollTo(0, 200));
+    await p.waitForTimeout(300);
+    const seen = p.evaluate(
+      `new Promise((done) => { const out = new Set(); const t0 = performance.now(); const f = () => { if (document.documentElement.dataset.pageNav) out.add([...document.querySelectorAll("[data-report] > [data-page] > [data-baby-row]")].filter((e) => getComputedStyle(e).opacity !== "0").map((e) => Math.round(e.getBoundingClientRect().left)).join()); performance.now() - t0 < 900 ? requestAnimationFrame(f) : done([...out]); }; requestAnimationFrame(f); })`,
+    ) as Promise<string[]>;
+    await p.evaluate(() => (document.querySelector("[data-tab=doses]") as HTMLElement).click());
+    const rows = await seen;
+    check(rows.length === 1 && rows[0] === "16", `from a scrolled tab the row of the baby does not slide by either (${rows.join(" / ")})`);
+    await rests("doses");
     await p.goto(`${BASE}/app`);
     await p.waitForSelector("html.pull-on");
   }

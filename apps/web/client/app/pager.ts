@@ -24,6 +24,8 @@ interface Stage {
   width: number;
   /** The baby's row of the page shown, when the page coming in has one in the same place: it stays where it is. */
   head?: HTMLElement;
+  /** Or, when that one is scrolled away: the row of the page coming in, which is where it will be from the start. */
+  next?: HTMLElement;
   /** End the move under way at once, where it was going. */
   skip?: () => void;
 }
@@ -42,10 +44,16 @@ function place(x: number) {
   stage.out.style.transform = at(x);
   // Moved back as far as its page has moved: it stays on the screen.
   if (stage.head) stage.head.style.transform = at(-x);
+  if (stage.next) stage.next.style.transform = at(-x - stage.dir * stage.width);
   stage.page.style.transform = at(x + stage.dir * stage.width);
 }
 
 const HEAD = ":scope > [data-baby-row]";
+
+/** Take from a baby's row what held it in place while the pages moved. */
+function bare(head: HTMLElement | null) {
+  for (const p of ["opacity", "transform", "position", "z-index", "background"]) head?.style.removeProperty(p);
+}
 
 const sideBySide = matchMedia("(min-width: 64rem)");
 
@@ -82,16 +90,25 @@ export function peek(page: HTMLElement, dir: 1 | -1, y = 0): boolean {
   html.dataset.pageNav = dir > 0 ? "next" : "prev";
   stage = { out, page, dir, x: 0, width: html.clientWidth + GUTTER };
   // Two tabs: the row of the baby (name, settings) is the same on both, and does not slide. The one shown stays,
-  // the one coming in is not seen until it is the page. (Not when it is scrolled away, or lies elsewhere.)
+  // the one coming in is not seen until it is the page. Where the one shown is scrolled away (or lies elsewhere),
+  // it is the other way round: the row of the page coming in is in its place at once, over the page that leaves.
+  // (Not seen by `opacity`, not `visibility`: its buttons take their time over that, as over everything they change.)
   const [head, next] = [out, page].map((el) => el.querySelector<HTMLElement>(HEAD));
-  if (head && next && Math.abs(head.getBoundingClientRect().top - next.getBoundingClientRect().top) < 1) {
-    stage.head = head;
-    next.style.visibility = "hidden";
+  if (head && next) {
+    if (Math.abs(head.getBoundingClientRect().top - next.getBoundingClientRect().top) < 1) {
+      stage.head = head;
+      next.style.opacity = "0";
+    } else {
+      stage.next = next;
+      head.style.opacity = "0";
+      Object.assign(next.style, { position: "relative", zIndex: "1", background: "var(--background)" });
+    }
   }
   place(0);
   // It comes in as a page that opens: drawn, and alive.
   tick();
-  beat(page);
+  // (The heartbeat of a row that stays goes on beating: the page that comes in takes it over as it lands.)
+  if (!stage.head) beat(page);
   live(page);
   draw(page, 0.12);
   popMarks(page, 0.12);
@@ -124,6 +141,7 @@ export function settle(commit: boolean): Promise<void> {
     const far = s.dir * s.width;
     const runs = [s.out.animate({ transform: [at(s.x), at(to)] }, timing), s.page.animate({ transform: [at(s.x + far), at(to + far)] }, timing)];
     if (s.head) runs.push(s.head.animate({ transform: [at(-s.x), at(-to)] }, timing));
+    if (s.next) runs.push(s.next.animate({ transform: [at(-s.x - far), at(-to - far)] }, timing));
     const skip = () => {
       if (s.skip !== skip) return;
       s.skip = undefined;
@@ -149,10 +167,14 @@ export function land(y = 0) {
   if (!s) return;
   s.skip?.();
   stage = null;
+  if (s.head) {
+    const [runs, still] = [s.head, s.page].map((el) => el.querySelector("[data-heartbeat]"));
+    if (runs && still) still.replaceWith(runs);
+  }
   s.out.remove();
   s.page.removeAttribute("data-incoming");
   for (const p of ["top", "transform"]) s.page.style.removeProperty(p);
-  s.page.querySelector<HTMLElement>(HEAD)?.style.removeProperty("visibility");
+  bare(s.page.querySelector<HTMLElement>(HEAD));
   delete document.documentElement.dataset.pageNav;
   scrollTo(0, pane(s.page) ? 0 : y);
 }
@@ -166,8 +188,8 @@ export function drop() {
   s.page.remove();
   s.page.removeAttribute("data-incoming");
   for (const p of ["top", "transform"]) s.page.style.removeProperty(p);
-  s.page.querySelector<HTMLElement>(HEAD)?.style.removeProperty("visibility");
-  s.head?.style.removeProperty("transform");
+  bare(s.page.querySelector<HTMLElement>(HEAD));
+  bare(s.out.querySelector<HTMLElement>(HEAD));
   s.out.style.removeProperty("transform");
   delete document.documentElement.dataset.pageNav;
   beat();
