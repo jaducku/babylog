@@ -14,3 +14,14 @@ export const report = () => document.querySelector<HTMLElement>(REPORT);
 
 /** The browser's own cross-fade between two states of the document, where it has one. */
 export type Transitions = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+
+/**
+ * What is read beside the baby, where it scrolls on its own and the page does not (site.css: [data-baby-read]).
+ * Null where the page scrolls as a whole.
+ */
+export function pane(page: ParentNode | null): HTMLElement | null {
+  const e = page?.querySelector<HTMLElement>("[data-baby-read]");
+  return e && getComputedStyle(e).overflowY === "auto" ? e : null;
+}
+/** How far down the page on the screen is read: the page's own scroll, or that of its pane. */
+export const readTo = () => pane(report()?.querySelector(PAGE) ?? null)?.scrollTop ?? scrollY;

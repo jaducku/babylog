@@ -8,7 +8,7 @@
  * shows from its top however far the page before was scrolled.
  */
 import { animate } from "motion";
-import { PAGE, reduce, report } from "./dom";
+import { PAGE, pane, reduce, report } from "./dom";
 import { beat, draw, EASE, live, popMarks } from "./motion";
 import { tick } from "./live";
 
@@ -60,6 +60,11 @@ export function peek(page: HTMLElement, dir: 1 | -1, y = 0): boolean {
   const lift = roomAbove(main) - above;
   delete out.dataset.incoming;
   page.dataset.incoming = "";
+  const own = pane(page);
+  if (own) {
+    own.scrollTop = y;
+    y = 0;
+  }
   page.style.top = `${scrollY - y + lift}px`;
   html.dataset.pageNav = dir > 0 ? "next" : "prev";
   stage = { out, page, dir, x: 0, width: html.clientWidth + GUTTER };
@@ -125,7 +130,7 @@ export function land(y = 0) {
   s.page.removeAttribute("data-incoming");
   for (const p of ["top", "transform"]) s.page.style.removeProperty(p);
   delete document.documentElement.dataset.pageNav;
-  scrollTo(0, y);
+  scrollTo(0, pane(s.page) ? 0 : y);
 }
 
 /** Put the page that waited away: the one shown stays. */
