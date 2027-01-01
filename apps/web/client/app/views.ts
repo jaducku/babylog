@@ -9,7 +9,7 @@
  * - Around the page: the header a phone puts away while the page is read, light or dark.
  */
 import { animate } from "motion";
-import { $$, CAL, reduce, report, type Transitions } from "./dom";
+import { $$, CAL, pane, reduce, report, type Transitions } from "./dom";
 import { tick } from "./live";
 import { beat, draw, live, popMarks, rise, SPRING } from "./motion";
 import * as pager from "./pager";
@@ -101,13 +101,16 @@ function part(root: HTMLElement, next: Rendered, y: number | undefined) {
   patch(root, next.el, entered);
   // A baby chosen from the list under the name: the list has done its work (a fold that is open stays so through a patch).
   for (const list of $$<HTMLDetailsElement>("details[data-baby-pick][open]", root)) list.open = false;
+  // What is read now starts at its top, or where it was read to (where it scrolls on its own, beside the figure).
+  const own = pane(root);
+  if (own) own.scrollTop = y ?? 0;
   settled();
   rise(entered.filter((e) => e instanceof HTMLElement).slice(0, 14));
   for (const e of entered) {
     draw(e, 0.1);
     popMarks(e, 0.1);
   }
-  if (y != null) return scrollTo(0, y);
+  if (y != null) return scrollTo(0, own ? 0 : y);
   const behavior = reduce.matches ? "auto" : "smooth";
   const mark = new URL(next.url, location.href).hash.slice(1);
   const focus = (mark && document.getElementById(mark)) || root.querySelector("[data-focus]");

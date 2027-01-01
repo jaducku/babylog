@@ -24,7 +24,7 @@
  * - A new day: the report is drawn again from the records on the device.
  */
 import { chooseTheme, newDay, open, openDay, outdated, record, revalidate, scrolled, went, wentOffline } from "./app/actions";
-import { CAL, reduce, report } from "./app/dom";
+import { CAL, pane, reduce, report } from "./app/dom";
 import { blink, tick } from "./app/live";
 import { beat, figureChanged, giggle, intro, live } from "./app/motion";
 import { mountPull } from "./app/pull";
@@ -69,7 +69,7 @@ if (first) {
     if (!a) return;
     e.preventDefault();
     if (a.href.split("#")[0] !== location.href.split("#")[0]) void open(a.href, { push: true });
-    else scrollTo({ top: 0, behavior: reduce.matches ? "auto" : "smooth" });
+    else (pane(report()) ?? window).scrollTo({ top: 0, behavior: reduce.matches ? "auto" : "smooth" });
   });
   // A day or a month of the calendar.
   document.addEventListener("click", (e) => {
@@ -86,6 +86,12 @@ if (first) {
     e.preventDefault();
     void record(form, e.submitter);
   });
+  // Going back, the page that comes in is laid where it was scrolled to (pager.ts). The browser's own way would first
+  // scroll the page that leaves there. It keeps that for a page loaded whole (a reload, coming back from another site).
+  const restoring = (by: ScrollRestoration) => () => void (history.scrollRestoration = by);
+  restoring("manual")();
+  addEventListener("pagehide", restoring("auto"));
+  addEventListener("pageshow", restoring("manual"));
   addEventListener("popstate", (e) => went(location.href, (e.state as { y?: number } | null)?.y));
   addEventListener("scroll", () => scrolled(scrollY), { passive: true });
 

@@ -6,7 +6,7 @@
  * A page is always asked of its address. The service worker (sw/sw.tsx) answers from the records on the device;
  * only an address with the sync flag reads the records from the server.
  */
-import { CAL, PAGE, REPORT } from "./dom";
+import { CAL, PAGE, readTo, REPORT } from "./dom";
 import { dispatch, rendered, stores, type Arrival, type Reader, type Rendered, type Request } from "./stores";
 
 /** Records read longer ago than this are read again when the app comes into view. */
@@ -55,7 +55,7 @@ const arrival = (from: Rendered, to: Rendered, y?: number): Arrival => ({ by: fr
 
 function arrive(id: number, page: Rendered, opts: { push?: boolean; y?: number }) {
   if (opts.push) {
-    history.replaceState({ y: scrollY }, "");
+    history.replaceState({ y: readTo() }, "");
     history.pushState(null, "", page.url);
   }
   peeks.clear();

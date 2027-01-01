@@ -469,6 +469,29 @@ await page.goto(`${BASE}/app`);
     check(await bar(true), "and another page starts with the header");
     await p.goto(`${BASE}/app?view=records`);
     check((await p.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)) === "none", "and the page does not bounce at its ends");
+    // While one page gives way to another the screen stays as it is: the page waiting beside it does not widen the
+    // viewport (a phone zooms out then), and the page that leaves stays where it was scrolled to.
+    await p.waitForSelector("html.pull-on");
+    const during = async (act: () => Promise<unknown>, view: string) => {
+      // (As text: the script runner's naming of functions does not exist in the page.)
+      await p.evaluate(`(() => {
+        const seen = (window.__seen = []);
+        requestAnimationFrame(function look() {
+          if (!document.documentElement.dataset.pageNav) return seen.length || requestAnimationFrame(look);
+          const tabs = document.querySelector("[data-tabbar]").getBoundingClientRect();
+          seen.push([innerWidth, Math.round(tabs.left), Math.round(innerHeight - tabs.bottom), Math.round(scrollY)].join());
+          requestAnimationFrame(look);
+        });
+      })()`);
+      await act();
+      await p.waitForFunction((v) => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === v && !document.documentElement.dataset.pageNav, view);
+      return p.evaluate(() => [...new Set((window as unknown as { __seen: string[] }).__seen)].join(" "));
+    };
+    await p.evaluate(() => scrollTo(0, 300));
+    const went = await during(() => p.click("[data-tab=today]"), "today");
+    check(went === "390,8,8,300", `on a phone the screen keeps its width, its tabs and its place while another page slides in (${went})`);
+    const back2 = await during(() => p.goBack(), "records");
+    check(back2 === "390,8,8,0" && (await p.evaluate(() => scrollY)) === 300, `and going back the page that leaves does not jump, and the one before is where it was (${back2})`);
   }
   await p.goto(`${BASE}/app`);
   await p.waitForSelector("html.pull-on");
@@ -1171,6 +1194,61 @@ for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 800, "th
     check(seen.gap > 0 && seen.gap < 1 && seen.cell >= 2.125 && seen.cell <= 3.5 && seen.bars >= 2.49, `and they fill it down to the tabs (a day ${seen.cell.toFixed(2)}rem high, the bars ${seen.bars.toFixed(2)}rem)`);
     if (!month) check(seen.right > 0, `on ${what} the day beside them scrolls on its own`);
   }
+}
+// The baby beside what is read of it: the figure fits the height and stays, and only the other half scrolls.
+for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 690, "a small tablet with the browser's bars"], [1280, 720, "a small PC"], [1920, 1080, "a PC"]] as const) {
+  await page.setViewportSize({ width: w, height: h });
+  for (const view of ["baby", "weight"]) {
+    await page.goto(`${BASE}/app?view=${view}`);
+    const at = () =>
+      page.evaluate(() => {
+        const [fig, tabs, row] = ["[data-baby-figure]", "[data-tabbar]", "[data-baby-root]"].map((q) => document.querySelector(q)!.getBoundingClientRect());
+        const read = document.querySelector("[data-baby-read]")!;
+        return { top: fig!.top, fits: fig!.top >= row!.top - 1 && fig!.bottom <= tabs!.top, page: document.documentElement.scrollHeight - innerHeight, y: read.scrollTop, more: read.scrollHeight - read.clientHeight };
+      });
+    const before = await at();
+    await page.mouse.move(w * 0.75, h * 0.5);
+    await page.mouse.wheel(0, 300);
+    if (before.more > 0) await page.waitForFunction(() => document.querySelector("[data-baby-read]")!.scrollTop > 0);
+    const after = await at();
+    check(before.fits && before.page <= 0 && after.top === before.top && (view === "baby" || after.y > 0), `on ${what} (${w}×${h}) the baby fits the first half and stays, and only what is beside it scrolls (${view})`);
+  }
+  await page.click("[data-fig-chip=temperature]");
+  await page.waitForFunction(() => document.querySelector("[data-measure=temperature]") && document.querySelector("[data-baby-read]")!.scrollTop === 0);
+  check(true, "and another measurement starts at its top");
+  await page.waitForSelector("html.pull-on");
+  await turn(page, "[data-tab=baby]", "baby");
+  await page.evaluate(() => (document.querySelector("[data-baby-read]")!.scrollTop = 100));
+  await page.click("[data-tab=baby]");
+  await page.waitForFunction(() => document.querySelector("[data-baby-read]")!.scrollTop === 0);
+  check(true, "the tab it is on, tapped again, leads back to its top");
+  // Going back to it, from another tab and from another measurement, it is where it was read to.
+  await page.waitForSelector("html.pull-on");
+  await turn(page, "[data-fig-chip=weight]", "weight");
+  const left = await page.evaluate(() => { const e = document.querySelector("[data-baby-read]")!; e.scrollTop = 150; return e.scrollTop; });
+  for (const [to, view] of [["[data-tab=doses]", "doses"], ["[data-fig-chip=temperature]", "temperature"]] as const) {
+    await turn(page, to, view);
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === "weight" && !document.documentElement.dataset.pageNav);
+    const y = await page.evaluate(() => [document.querySelector("[data-baby-read]")!.scrollTop, scrollY].join());
+    check(left > 0 && y === `${left},0`, `and the way back from ${view} leads to where it was read to (${y})`);
+  }
+}
+// By a finger: pulling the scrolled half down scrolls it back, and does not read the records again.
+{
+  const tablet = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, locale: "ko-KR", storageState: await page.context().storageState() });
+  const p = await tablet.newPage();
+  await p.goto(`${BASE}/app?view=weight`);
+  await p.waitForSelector("html.pull-on");
+  const y = await p.evaluate(() => { const e = document.querySelector("[data-baby-read]")!; e.scrollTop = 200; return e.scrollTop; });
+  const touch = await tablet.newCDPSession(p);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 880, y: 300 }] });
+  for (let to = 310; to <= 400; to += 10) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 880, y: to }] });
+  const pulled = await p.evaluate(() => document.querySelector("[data-pull]")!.hasAttribute("data-dragging"));
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await p.waitForFunction((y) => document.querySelector("[data-baby-read]")!.scrollTop < y, y);
+  check(y > 0 && !pulled, "on a tablet a finger scrolls that half back up: it is not taken for a pull to refresh");
+  await tablet.close();
 }
 await page.setViewportSize({ width: 390, height: 844 });
 

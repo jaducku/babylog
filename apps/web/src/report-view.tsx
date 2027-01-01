@@ -708,17 +708,17 @@ function BabyFacts(props: ReportProps & { to: (page: PageId) => string }) {
  */
 function BabyScreen({ baby, todayStr, measures, to, active, children }: { baby: Baby; todayStr: string; measures: Measurements; to: (page: PageId) => string; active?: MeasureType; children: ReactNode }) {
   return (
-    <div data-part="baby" className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
+    <div data-part="baby" data-baby-root className="grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2 side:items-start">
       <BabyFigure baby={baby} todayStr={todayStr} measures={measures} to={to} active={active} className={FIGURE} />
-      <div data-part="read" data-focus={active ? "" : undefined} className="grid scroll-mt-20 grid-cols-1 gap-4 md:gap-6">
+      <div data-part="read" data-baby-read data-focus={active ? "" : undefined} className="grid scroll-mt-20 grid-cols-1 gap-4 md:gap-6">
         {children}
       </div>
     </div>
   );
 }
 
-/** The figure's box: as wide as a phone's page, and no wider. Where the screen has the height for all of it, it stays while what is beside it is read. */
-const FIGURE = "aspect-[358/426] w-full max-w-90 roomy:sticky roomy:top-18";
+/** The figure's box: as wide as a phone's page, and no wider. Beside what is read, on a tablet or a PC, it fits the height of the screen and stays (site.css: data-baby-root). */
+const FIGURE = "aspect-[358/426] w-full max-w-90";
 
 /** What does not change about the baby. The name and the age are above, by the figure. */
 function BasicFacts({ baby }: { baby: Baby }) {
