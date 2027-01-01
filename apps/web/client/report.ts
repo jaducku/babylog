@@ -24,7 +24,7 @@
  * - A new day: the report is drawn again from the records on the device.
  */
 import { chooseTheme, newDay, open, openDay, outdated, record, revalidate, scrolled, went, wentOffline } from "./app/actions";
-import { CAL, reduce, report } from "./app/dom";
+import { CAL, pane, reduce, report } from "./app/dom";
 import { blink, tick } from "./app/live";
 import { beat, figureChanged, giggle, intro, live } from "./app/motion";
 import { mountPull } from "./app/pull";
@@ -69,7 +69,7 @@ if (first) {
     if (!a) return;
     e.preventDefault();
     if (a.href.split("#")[0] !== location.href.split("#")[0]) void open(a.href, { push: true });
-    else scrollTo({ top: 0, behavior: reduce.matches ? "auto" : "smooth" });
+    else (pane(report()) ?? window).scrollTo({ top: 0, behavior: reduce.matches ? "auto" : "smooth" });
   });
   // A day or a month of the calendar.
   document.addEventListener("click", (e) => {

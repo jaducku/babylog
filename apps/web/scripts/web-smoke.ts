@@ -1216,6 +1216,12 @@ for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 690, "a 
   await page.click("[data-fig-chip=temperature]");
   await page.waitForFunction(() => document.querySelector("[data-measure=temperature]") && document.querySelector("[data-baby-read]")!.scrollTop === 0);
   check(true, "and another measurement starts at its top");
+  await page.waitForSelector("html.pull-on");
+  await turn(page, "[data-tab=baby]", "baby");
+  await page.evaluate(() => (document.querySelector("[data-baby-read]")!.scrollTop = 100));
+  await page.click("[data-tab=baby]");
+  await page.waitForFunction(() => document.querySelector("[data-baby-read]")!.scrollTop === 0);
+  check(true, "the tab it is on, tapped again, leads back to its top");
   // Going back to it, from another tab and from another measurement, it is where it was read to.
   await page.waitForSelector("html.pull-on");
   await turn(page, "[data-fig-chip=weight]", "weight");
