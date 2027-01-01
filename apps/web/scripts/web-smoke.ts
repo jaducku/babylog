@@ -511,10 +511,10 @@ await page.goto(`${BASE}/app`);
 
   // a finger moved sideways turns to the tab beside, the page following it
   {
-    const swipe = async (from: number, to: number, hold?: () => Promise<void>, steps = 8) => {
-      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y: 420 }] });
+    const swipe = async (from: number, to: number, hold?: () => Promise<void>, steps = 8, y = 420) => {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y }] });
       for (let i = 1; i <= steps; i++) {
-        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + ((to - from) * i) / steps, y: 420 }] });
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + ((to - from) * i) / steps, y }] });
         await p.waitForTimeout(16);
       }
       await hold?.();
@@ -560,6 +560,18 @@ await page.goto(`${BASE}/app`);
     await p.waitForTimeout(400);
     check(p.url() === `${BASE}/app?view=weight` && (await p.evaluate(() => document.querySelectorAll("[data-report] > [data-page]").length === 1)), "a page opened from a tab does not swipe: it has its way back");
     check(await p.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "none of it loads a page");
+    // a short page leaves the screen empty under it: a finger there turns the page as well
+    await p.goto(`${BASE}/app?view=diary`);
+    await p.waitForSelector("html.pull-on");
+    const room = await p.evaluate(() => {
+      const end = document.querySelector("[data-report] > [data-page]")!.getBoundingClientRect().bottom;
+      const y = Math.round((end + document.querySelector("[data-tabbar]")!.getBoundingClientRect().top) / 2);
+      return { y, empty: !document.elementFromPoint(200, y)?.closest("[data-page], [data-tabbar], body > header") };
+    });
+    check(room.empty, `the diary leaves room under it on a phone (${room.y})`);
+    await swipe(80, 330, undefined, 8, room.y);
+    await rests("doses");
+    check(true, "a swipe on the empty room under a short page turns to the tab beside");
     await p.goto(`${BASE}/app`);
     await p.waitForSelector("html.pull-on");
   }

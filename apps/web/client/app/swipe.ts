@@ -52,6 +52,9 @@ export function mountSwipe() {
     was: [number, number];
   } | null = null;
 
+  // On the page, or on the empty room around a short one (the frame the page lies in): not on the header or the tabs.
+  const onPage = (el: Element) => !!el.closest?.(`[data-report] > [data-page]`) || !!el.querySelector?.(`[data-report] > [data-page]`) && !el.closest("[data-tabbar], body > header");
+
   const cancel = () => {
     if (!touch) return;
     const { locked } = touch;
@@ -68,7 +71,7 @@ export function mountSwipe() {
       const t = e.touches[0]!;
       const target = e.target as Element;
       if (e.touches.length > 1 || pager.incoming() || stores.page.get().pending?.kind === "page" || (visualViewport?.scale ?? 1) > 1.01) return;
-      if (t.clientX < EDGE || t.clientX > innerWidth - EDGE || !target.closest?.(`[data-report] > [data-page]`) || scrollsSideways(target)) return;
+      if (t.clientX < EDGE || t.clientX > innerWidth - EDGE || !onPage(target) || scrollsSideways(target)) return;
       const tabs = beside();
       if (!tabs) return;
       touch = { x: t.clientX, y: t.clientY, tabs, locked: false, side: 0, page: null, dx: 0, at: [t.clientX, e.timeStamp], was: [t.clientX, e.timeStamp] };

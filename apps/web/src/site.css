@@ -354,6 +354,8 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 html[data-page-nav] [data-report] > [data-page] { will-change: transform; }
 /* A sideways touch on a page is the page script's (a swipe to the tab beside); up and down it scrolls as ever. */
 [data-report] > [data-page] { touch-action: pan-y pinch-zoom; }
+/* And so is one on the empty room under a short page. */
+body:has([data-tabbar]), body:has([data-tabbar]) > main { touch-action: pan-y pinch-zoom; }
 
 /* ---------------------------------------------------------------- report motion (client/app/motion.ts) */
 
