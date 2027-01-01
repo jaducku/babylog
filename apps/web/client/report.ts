@@ -23,7 +23,7 @@
  * - Pull to refresh: pulling down from the top of the page (touch) reads the records again, at any time (app/pull.ts).
  * - A new day: the report is drawn again from the records on the device.
  */
-import { chooseTheme, newDay, open, openDay, outdated, revalidate, scrolled, went, wentOffline } from "./app/actions";
+import { chooseTheme, newDay, open, openDay, outdated, record, revalidate, scrolled, went, wentOffline } from "./app/actions";
 import { CAL, reduce, report } from "./app/dom";
 import { blink, tick } from "./app/live";
 import { beat, figureChanged, giggle, intro, live } from "./app/motion";
@@ -78,6 +78,13 @@ if (first) {
     e.preventDefault();
     const nav = a.dataset.calLink === "prev" || a.dataset.calLink === "next" ? a.dataset.calLink : "day";
     void openDay(a.href, { push: true, nav, date: a.dataset.calDate, outside: !a.closest(CAL) });
+  });
+  // A feeding or a diaper recorded in one tap. (Without the script the form is sent as it is.)
+  document.addEventListener("submit", (e) => {
+    const form = (e.target as Element).closest<HTMLFormElement>("form[data-quick]");
+    if (!form) return;
+    e.preventDefault();
+    void record(form, e.submitter);
   });
   addEventListener("popstate", (e) => went(location.href, (e.state as { y?: number } | null)?.y));
   addEventListener("scroll", () => scrolled(scrollY), { passive: true });

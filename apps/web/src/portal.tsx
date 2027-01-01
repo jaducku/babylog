@@ -36,7 +36,7 @@ import { SNAPSHOT_SCHEMA, SNAPSHOT_URL, SnapshotReport, withBaby, type Snapshot 
 
 const gzipAsync = promisify(gzip);
 
-/** The user portal: service intro, connector guide, and a view-only report of the user's own family. */
+/** The user portal: service intro, connector guide, and the report of the user's own family. */
 export const portal = Router();
 
 const connectorUrl = () => config.mcpUrl;
@@ -116,7 +116,7 @@ portal.get("/", (req, res) => {
             <InfoCard mark={<Ruler />} title="측정" text="몸무게·체온·키·머리둘레를 기록하고 지난번과 달라진 만큼을 함께." />
             <InfoCard mark={<Users />} title="가족 공유" text="초대 링크 하나로 배우자·조부모와 같은 기록을." />
             <InfoCard mark={<Smartphone />} title="대화 속 기록 화면" text="Claude 안에서 바로 열리는 휴대폰용 화면으로 입력·수정." />
-            <InfoCard mark={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력, 몸무게·체온·키 변화 (보기 전용)." />
+            <InfoCard mark={<BarChart3 />} title="웹 리포트" text="언제 먹고 언제 갈았는지 한눈에 보는 달력, 몸무게·체온·키 변화. 수유와 기저귀는 홈에서 버튼 한 번으로 기록." />
             <InfoCard mark={<ShieldCheck />} title="기록은 가족만" text="운영자용 DB 권한에는 기록·아기·가족 정보를 읽을 권한이 없습니다." />
           </div>
         </section>

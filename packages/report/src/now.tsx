@@ -21,10 +21,12 @@ export function Ago({ at }: { at: string | Date }) {
  * The two rows are alike in every size (DESIGN.md). `roomy:` is the web app's variant for a wide screen with
  * today's feedings beside this card (apps/web/src/site.css), where the rows give up their margins, and
  * `snug:` its variant for a phone too low for the home; the MCP App has neither.
+ * `action`: what records the next one (the web's home): a column at the end of the row, as high as its three lines.
+ * A phone is narrow for it, so the margins and the time give up a little there: "2시간 45분 전" stays on one line at 360px.
  */
-function Brief({ label, tone, icon, rec, usual, today, children }: { label: string; tone: "feeding" | "diaper"; icon: ReactNode; rec: RecordRow | null; usual: number | null; today: string; children: ReactNode }) {
+function Brief({ label, tone, icon, rec, usual, today, action, children }: { label: string; tone: "feeding" | "diaper"; icon: ReactNode; rec: RecordRow | null; usual: number | null; today: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div data-since={tone} className="roomy:py-1 snug:py-2 flex min-w-0 items-center gap-3 p-4">
+    <div data-since={tone} className={cn("roomy:py-1 snug:py-2 flex min-w-0 items-center gap-3 p-4", action && "snug:py-1 gap-2 py-2 pr-2 pl-3 sm:pr-3")}>
       <ElapsedRing at={rec?.at ?? null} usual={usual} tone={tone}>
         {icon}
       </ElapsedRing>
@@ -34,9 +36,10 @@ function Brief({ label, tone, icon, rec, usual, today, children }: { label: stri
           {/* The time of day says when only for today: of an earlier day, the figure below does. */}
           {rec?.local_date === today && ` · ${rec.local_time}`}
         </div>
-        <div data-elapsed className="text-3xl font-semibold tracking-tight tabular-nums">{rec ? <Ago at={rec.at} /> : "기록 없음"}</div>
+        <div data-elapsed className={cn("text-3xl font-semibold tracking-tight tabular-nums", action && "text-[28px] leading-9 sm:text-3xl")}>{rec ? <Ago at={rec.at} /> : "기록 없음"}</div>
         <div data-today className="text-muted-foreground text-[15px] tabular-nums [&_b]:text-foreground [&_b]:font-semibold">{children}</div>
       </div>
+      {action}
     </div>
   );
 }
@@ -66,12 +69,15 @@ export function NowPanel({
   last,
   usual,
   today,
+  actions,
   className,
 }: {
   last: { feeding: RecordRow | null; diaper: RecordRow | null };
   /** Minutes usually between two of them (usualGap). */
   usual: { feeding: number | null; diaper: number | null };
   today: DaySummary;
+  /** What records the next feeding and the next diaper in one tap. The web's home has it. */
+  actions?: { feeding: ReactNode; diaper: ReactNode };
   /** Where the panel is part of a card, the card's frame is enough. */
   className?: string;
 }) {
@@ -79,10 +85,10 @@ export function NowPanel({
     <section aria-label="지금" className={cn("bg-card text-card-foreground @container grid grid-cols-1 overflow-hidden rounded-xl border shadow-sm", className)}>
       {/* By the panel's own width: the MCP App stays narrow in a wide window. */}
       <div className="grid auto-rows-fr grid-cols-1 divide-y @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-y-0">
-        <Brief label="마지막 수유" tone="feeding" icon={<Milk />} rec={last.feeding} usual={usual.feeding} today={today.date}>
+        <Brief label="마지막 수유" tone="feeding" icon={<Milk />} rec={last.feeding} usual={usual.feeding} today={today.date} action={actions?.feeding}>
           {fedToday(today)}
         </Brief>
-        <Brief label="마지막 기저귀" tone="diaper" icon={<Droplets />} rec={last.diaper} usual={usual.diaper} today={today.date}>
+        <Brief label="마지막 기저귀" tone="diaper" icon={<Droplets />} rec={last.diaper} usual={usual.diaper} today={today.date} action={actions?.diaper}>
           오늘 소변 <b>{today.wet}회</b> · 대변 <b>{today.dirty}회</b>
         </Brief>
       </div>

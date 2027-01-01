@@ -22,6 +22,7 @@ export function mountViews() {
     if (s.pending !== before.pending) waiting(s.pending);
   });
   stores.sync.subscribe(renderSync);
+  stores.quick.subscribe(renderQuick);
   stores.frame.subscribe(renderFrame);
 }
 
@@ -53,6 +54,7 @@ function show(next: Rendered, how: Arrival, from: Rendered) {
 /** What runs on its own is brought in line with the page that is there now. Each leaves alone what already runs. */
 function settled() {
   renderSync();
+  renderQuick();
   tick();
   beat();
   live();
@@ -195,6 +197,19 @@ export function renderSync() {
     if (state) line.dataset.state = state;
     else delete line.dataset.state;
   }
+}
+
+// ---------------------------------------------------------------- a record made with a button
+
+/** The buttons of the home wait while a record is on its way, and what came of it is said over the tabs. */
+function renderQuick() {
+  const { busy, said } = stores.quick.get();
+  for (const b of $$<HTMLButtonElement>("form[data-quick] button")) b.disabled = busy;
+  const line = document.querySelector<HTMLElement>("[data-said]");
+  if (!line) return;
+  // The words stay while the line fades out.
+  if (said != null && line.textContent !== said) line.textContent = said;
+  line.toggleAttribute("data-on", said != null);
 }
 
 // ---------------------------------------------------------------- around the page

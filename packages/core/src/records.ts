@@ -185,6 +185,21 @@ export function latest(records: RecordRow[], type: RecordType): RecordRow | null
   return null;
 }
 
+/** The amount a feeding starts from when there is none before it (ml). */
+const FIRST_ML = 120;
+
+/**
+ * A feeding like the last one, which is what the next one usually is: the same kind and amount, the other breast.
+ * The home's button records it in one tap (apps/web/src/quick.ts), and shows what it will be.
+ */
+export function nextFeeding(last: RecordRow | null): { feed_kind: "breast" | "formula" | "pumped"; side?: "left" | "right" | "both"; amount_ml?: number; duration_min?: number } {
+  const kind = last?.feed_kind ?? "formula";
+  if (kind !== "breast") return { feed_kind: kind, amount_ml: last?.amount_ml ?? FIRST_ML };
+  const side = last?.side === "left" ? "right" : last?.side === "right" ? "left" : last?.side;
+  // How long it took is not made up when the last one did not say.
+  return { feed_kind: kind, side: side ?? undefined, duration_min: last?.duration_min ?? undefined };
+}
+
 /**
  * How long after the feeding before it each feeding began (minutes), by the feeding's id: from start to start,
  * also across midnight. The first of the records has none, and neither has a feeding a day or more after the

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "User web app: service intro, sign-up and login, connector guide, and the view-only report of a family's records.",
+  "description": "User web app: service intro, sign-up and login, connector guide, and the report of a family's records (feedings and diapers can be added in one tap).",
   "scripts": {
     "build": "tailwindcss -i src/site.css -o dist/site.css --minify && npm run build:client && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p client/tsconfig.json && tsc -p sw/tsconfig.json",
