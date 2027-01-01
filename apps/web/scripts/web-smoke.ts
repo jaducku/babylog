@@ -522,7 +522,7 @@ await page.goto(`${BASE}/app`);
     };
     const rests = (view: string) => p.waitForFunction((v) => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === v && !document.documentElement.dataset.pageNav && document.querySelectorAll("[data-report] > [data-page]").length === 1, view);
     await p.evaluate(() => ((window as unknown as { __noReload: boolean }).__noReload = true));
-    let mid = { lefts: [] as number[], view: "", tab: "", over: 0 };
+    let mid = { lefts: [] as number[], view: "", tab: "", over: 0, heads: [] as string[] };
     await swipe(330, 120, async () => {
       await p.waitForFunction(() => document.querySelectorAll("[data-report] > [data-page]").length === 2);
       mid = await p.evaluate(() => ({
@@ -530,8 +530,10 @@ await page.goto(`${BASE}/app`);
         view: document.querySelector<HTMLElement>("[data-report]")!.dataset.view!,
         tab: document.querySelector<HTMLElement>("[data-tabbar] [aria-current]")!.dataset.tab!,
         over: document.documentElement.scrollWidth - innerWidth,
+        heads: [...document.querySelectorAll<HTMLElement>("[data-report] > [data-page] > [data-baby-row]")].map((e) => `${Math.round(e.getBoundingClientRect().left)} ${getComputedStyle(e).visibility}`),
       }));
     });
+    check(mid.heads[0] === "16 visible" && !!mid.heads[1]?.endsWith(" hidden"), `the row of the baby stays where it is while the page under it moves (${mid.heads.join()})`);
     check(mid.lefts.length === 2 && mid.lefts[0]! < -100 && mid.lefts[1]! > 100 && mid.lefts[1]! < 390, `a finger moved to the left takes the page with it, and the page of the next tab comes in beside it (${mid.lefts.join()})`);
     check(mid.view === "today" && mid.tab === "today" && mid.over <= 0, "nothing is chosen while the finger is down, and the screen does not scroll sideways");
     await rests("baby");
