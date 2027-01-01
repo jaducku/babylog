@@ -22,11 +22,11 @@ export function Ago({ at }: { at: string | Date }) {
  * today's feedings beside this card (apps/web/src/site.css), where the rows give up their margins, and
  * `snug:` its variant for a phone too low for the home; the MCP App has neither.
  * `action`: what records the next one (the web's home): a column at the end of the row, as high as its three lines.
- * A phone is narrow for it, so the margins and the time give up a little there: "2시간 45분 전" stays on one line at 360px.
+ * A phone is narrow for it, so the margins and the time give up a little there: "2시간 45분 전" stays on one line at 360px. They are the same on both sides, so the button does not seem to lean to the right.
  */
 function Brief({ label, tone, icon, rec, usual, today, action, children }: { label: string; tone: "feeding" | "diaper"; icon: ReactNode; rec: RecordRow | null; usual: number | null; today: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div data-since={tone} className={cn("roomy:py-1 snug:py-2 flex min-w-0 items-center gap-3 p-4", action && "snug:py-1 gap-2 py-2 pr-2 pl-3 sm:pr-3")}>
+    <div data-since={tone} className={cn("roomy:py-1 snug:py-2 flex min-w-0 items-center gap-3 p-4", action && "snug:py-1 gap-2 px-2 py-2 min-[390px]:px-4")}>
       <ElapsedRing at={rec?.at ?? null} usual={usual} tone={tone}>
         {icon}
       </ElapsedRing>
