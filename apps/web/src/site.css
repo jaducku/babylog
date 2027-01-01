@@ -337,12 +337,20 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
 [data-report] { position: relative; }
 [data-report] > [data-page][data-incoming] { position: absolute; inset-inline: 0; }
 /*
- * What lies beside the screen is cut off at the body. The root needs its own value for that: without one the body's
- * is taken for the whole viewport and cuts nothing, and a phone then zooms out to show both pages (the tabs shrink and
- * move, and the page loses its place).
+ * What lies beside the screen is cut off, and nothing about the screen itself changes while a page moves: not the
+ * root's overflow nor the body's (which stands for the whole viewport). A phone lays the screen out again when those
+ * change, and with nothing cut it zooms out to show both pages. So the frame of the page cuts it, and always does:
+ * up to 1536px it is as wide as the screen. On a wider screen (a PC) the page moves across all of it, and the body cuts.
  */
-html[data-page-nav],
-html[data-page-nav] body { overflow-x: clip; }
+@media (max-width: 95.9375rem) {
+  body:has([data-tabbar]) > main { overflow-x: clip; }
+  @supports not (overflow-x: clip) {
+    body:has([data-tabbar]) > main { overflow-x: hidden; }
+  }
+}
+@media (min-width: 96rem) {
+  html[data-page-nav] body { overflow-x: clip; }
+}
 html[data-page-nav] [data-report] > [data-page] { will-change: transform; }
 /* A sideways touch on a page is the page script's (a swipe to the tab beside); up and down it scrolls as ever. */
 [data-report] > [data-page] { touch-action: pan-y pinch-zoom; }
