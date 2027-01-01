@@ -1201,6 +1201,22 @@ for (const [w, h] of [[820, 1180], [1180, 820], [844, 390], [740, 360]] as const
   }
 }
 // Wide and high enough, the two halves part: the calendar with the week under it fits the height and does not scroll, the day scrolls on its own.
+// The row of the baby is in the same place on every tab, and what is under it as far from it: no gap opens between two.
+for (const [w, h] of [[390, 844], [844, 390], [820, 1180], [1024, 768], [1180, 820], [1440, 900]] as const) {
+  await page.setViewportSize({ width: w, height: h });
+  const gaps: string[] = [];
+  for (const view of ["today", "baby", "records", "doses", "diary"]) {
+    await page.goto(`${BASE}/app?view=${view}`);
+    gaps.push(
+      await page.evaluate(() => {
+        const row = document.querySelector("[data-baby-row]")!;
+        const box = row.getBoundingClientRect();
+        return [box.top - document.querySelector("body > header")!.getBoundingClientRect().bottom, row.nextElementSibling!.getBoundingClientRect().top - box.bottom].map(Math.round).join("/");
+      }),
+    );
+  }
+  check(new Set(gaps).size === 1, `the row of the baby is in the same place on every tab at ${w}×${h} (${gaps.join(" ")})`);
+}
 for (const [w, h, what] of [[1180, 820, "a tablet on its side"], [1024, 800, "the lowest such screen"], [1920, 1080, "a PC"]] as const) {
   await page.setViewportSize({ width: w, height: h });
   for (const month of ["", "&month=2026-11"]) {

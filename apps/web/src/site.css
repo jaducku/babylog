@@ -39,29 +39,27 @@
     @slot;
   }
 }
-/* Side by side, each card has all of that height. */
-@media (min-width: 64rem) and (min-height: 40rem) {
-  [data-home] { min-height: min(var(--home-room), 30rem); }
-}
 /*
- * `roomy:` — side by side and at least 800px high: the home has 24rem or more of height there (the factor
- * above leaves that much), enough for today's feedings down the line of the day. They take the second
- * column and the two cards share the first.
+ * A tablet on its side or a PC has less height to spare: 1rem over the baby's row and under it, on every page alike, so
+ * the row is in the same place on all of them and no gap opens as one page gives way to another.
  */
-@custom-variant roomy (@media (min-width: 64rem) and (min-height: 50rem));
-@media (min-width: 64rem) and (min-height: 50rem) {
-  /*
-   * Three cards have to fit a tablet on its side (41rem high, less a status bar): the page's margins around
-   * the home give way first (1rem each: 13.5rem with the header, the baby's row and the tabs), then the
-   * margins inside the two cards of the first column (`roomy:` in the home's classes).
-   */
-  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-home]) { padding-block: 1rem; }
-  [data-page]:has([data-home]) { gap: 1rem; }
+@media (min-width: 64rem) and (min-height: 40rem) {
+  body:has([data-tabbar]) > main { padding-top: 1rem; }
+  [data-report] > [data-page] { gap: 1rem; }
+  /* The home, side by side: each card has all of the height (13.5rem: the header, 1rem over and under, the baby's row and the tabs). */
+  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-home]) { padding-bottom: 1rem; }
   [data-home] {
     --home-room: calc(100dvh - 13.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     min-height: min(var(--home-room), 30rem);
   }
 }
+/*
+ * `roomy:` — side by side and at least 800px high: the home has 24rem or more of height there (the factor
+ * above leaves that much), enough for today's feedings down the line of the day. They take the second
+ * column and the two cards share the first. Three cards have to fit a tablet on its side (41rem high, less a
+ * status bar), so the margins inside the two of the first column give way (`roomy:` in the home's classes).
+ */
+@custom-variant roomy (@media (min-width: 64rem) and (min-height: 50rem));
 
 /* ---------------------------------------------------------------- a phone (DESIGN.md: 휴대폰의 웹 앱) */
 
@@ -93,8 +91,7 @@
  */
 @media (min-width: 64rem) and (min-height: 50rem) {
   /* Under the halves the page keeps 0.5rem: they end 0.6rem over the dock, and the page itself must not scroll. */
-  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-cal-root]) { padding-block: 1rem 0.5rem; }
-  [data-page]:has([data-cal-root]) { gap: 1rem; }
+  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-cal-root]) { padding-bottom: 0.5rem; }
   [data-cal-root] {
     /* 12.5rem: the header, the page's margin, the baby's row, and under the halves 0.6rem down to the dock of the tabs. */
     --cal-room: calc(100dvh - 12.5rem - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom)));
@@ -161,8 +158,7 @@
  * bottom of the screen and under the tabs (as the day's card beside the calendar does, above).
  */
 @media (min-width: 64rem) and (min-height: 40rem) {
-  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-baby-root]) { padding-block: 1rem 0.5rem; }
-  [data-page]:has([data-baby-root]) { gap: 1rem; }
+  html[data-area="app"] main:has([data-page]:not([data-incoming]) [data-baby-root]) { padding-bottom: 0.5rem; }
   [data-baby-root] {
     /* As --cal-room and --cal-under. */
     --baby-room: calc(100dvh - 12.5rem - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom)));
