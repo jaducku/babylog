@@ -880,6 +880,57 @@ check((await kc(`/users/${kcUser.id}/role-mappings/realm`, { method: "POST", bod
     // An address that names no baby (the app opened from the home screen) means the baby looked at last.
     await p.goto(`${BASE}/app`);
     check((await shown()) === "하준" && p.url() === `${BASE}/app?baby=${other}`, "opened without a baby in the address, the app starts with the baby looked at last");
+    // The home records a feeding or a diaper in one tap, with nothing to confirm.
+    {
+      const since = (tone: string) => p.locator(`[data-since=${tone}]`);
+      const today = (tone: string, want: string) => p.waitForFunction(([t, w]) => document.querySelector(`[data-since=${t}] [data-today]`)?.textContent?.includes(w!), [tone, want] as const);
+      const said = (want: string) => p.waitForFunction((w) => document.querySelector("[data-said][data-on]")?.textContent?.includes(w), want);
+      const ready = () => p.waitForFunction(() => [...document.querySelectorAll<HTMLButtonElement>("[data-quick] button")].every((b) => !b.disabled));
+      const waited = (await p.evaluate(() => [...document.querySelectorAll("[data-quick] button")].map((b) => b.getBoundingClientRect()).map((r) => r.width >= 48 && r.height >= 48))) as boolean[];
+      check(waited.length === 3 && waited.every(Boolean), "the home has a button for a feeding and two for a diaper, 48px at least");
+      await p.evaluate(() => ((window as unknown as { __quick: boolean }).__quick = true));
+      check((await since("feeding").locator("button").innerText()).includes("120ml"), "with no feeding before it, the button offers 120ml");
+      await since("feeding").locator("button").click();
+      await said("분유 120ml 기록했어요");
+      await today("feeding", "120ml");
+      check((await since("feeding").locator("[data-elapsed]").innerText()) === "방금", "a tap records the feeding, and the home shows it at once");
+      await ready();
+      // Like the last one, whatever that was.
+      const fed = async (args: Record<string, unknown>) => {
+        await mcp(token, MCP_URL, { name: "log_feeding", arguments: { baby: "하준", ...args } });
+        await p.goto(`${BASE}/app?sync=1&baby=${other}`);
+        await p.waitForSelector("html.pull-on");
+        await p.evaluate(() => ((window as unknown as { __quick: boolean }).__quick = true));
+      };
+      await fed({ kind: "breast", side: "left", duration_min: 12 });
+      await since("feeding").locator("button").click();
+      await said("직수 오른쪽 12분 기록했어요");
+      await today("feeding", "24분");
+      check(true, "after the breast it is the other breast, for as long");
+      await ready();
+      await fed({ kind: "pumped", amount_ml: 90 });
+      check((await since("feeding").locator("button").innerText()).includes("90ml"), "after another amount it offers that amount");
+      await since("diaper").locator("button:has-text('소변')").dblclick();
+      await said("소변 기저귀 기록했어요");
+      await today("diaper", "소변 1회 · 대변 0회");
+      await ready();
+      await since("diaper").locator("button:has-text('대변')").click();
+      await said("대변 기저귀 기록했어요");
+      await today("diaper", "소변 1회 · 대변 1회");
+      check(await p.evaluate(() => (window as unknown as { __quick?: boolean }).__quick), "a diaper too, wet or dirty, once for a double tap, without a page load");
+      await ready();
+      await p.context().setOffline(true);
+      await since("diaper").locator("button:has-text('소변')").click();
+      await said("연결이 없어 기록하지 못했어요");
+      await p.context().setOffline(false);
+      await ready();
+      check((await since("diaper").locator("[data-today]").innerText()).includes("소변 1회"), "with no connection it says that nothing was recorded");
+      const post = (form: Record<string, string>) => p.request.post(`${BASE}/app/quick`, { form, headers: { accept: "application/json" }, maxRedirects: 0 });
+      check((await post({ baby: "00000000-0000-0000-0000-000000000000", what: "wet" })).status() === 400 && (await post({ baby: other, what: "weight" })).status() === 400, "another family's baby, or anything else to record, is refused");
+      const plain = await p.request.post(`${BASE}/app/quick`, { form: { baby: other, what: "wet" }, headers: { accept: "text/html" }, maxRedirects: 0 });
+      check(plain.status() === 303 && plain.headers().location === `/app?baby=${other}&sync=1`, "without the script the form leads back to the home");
+      check((await fetch(`${BASE}/app/quick`, { method: "POST", redirect: "manual", body: new URLSearchParams({ baby: other, what: "wet" }) })).status === 303, "recording needs a login");
+    }
     // (Where the server draws the page, it remembers in a cookie.)
     check((await (await p.request.get(`${BASE}/app?baby=${other}`)).text()).includes(`data-baby="${other}"`) && (await (await p.request.get(`${BASE}/app`)).text()).includes(`data-baby="${other}"`), "the server remembers too, for a browser that keeps no records");
     await p.click("[data-baby-pick] summary");

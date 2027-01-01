@@ -21,6 +21,7 @@ import { BackRow, isTab, NavRow, PAGES, tabLabel, tabOf, type PageId } from "@ba
 import { Ago, NowPanel } from "@babylog/report/now";
 import { VaccineCard, VaccineTodo } from "@babylog/report/vaccines";
 import { AppTabs, DiarySwitch } from "./app-tabs.js";
+import { QuickDiaper, QuickFeeding } from "./quick-buttons.js";
 
 /**
  * The report as a pure view: portal.tsx reads the query and loads the
@@ -117,6 +118,8 @@ export function ReportView(props: ReportProps) {
         <RefreshCw className="size-4" aria-hidden="true" />
         <span data-pull-label />
       </div>
+      {/* What came of a record made with a button of the home (client/app/views.ts): over the tabs for a moment. */}
+      <div data-said role="status" className="bg-foreground text-background pointer-events-none fixed left-1/2 z-[5] flex min-h-11 w-max max-w-[calc(100vw-2rem)] items-center rounded-lg px-4 text-[13px] font-medium break-keep shadow-md" />
       {/* What the page script reads of a page (client/app/stores.ts): the order the pages slide past in (the months of the diary lie in a row inside its place), and its group. */}
       <div
         data-report
@@ -387,7 +390,7 @@ function Home(props: ReportProps & { to: (page: PageId) => string }) {
   const none = <span className="text-muted-foreground font-normal">없음</span>;
   return (
     <div data-home className="roomy:grid-rows-[auto_1fr] roomy:gap-4 grid grid-cols-1 gap-4 md:gap-6 side:grid-cols-2">
-      <NowPanel last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} />
+      <NowPanel last={{ feeding: props.last.feeding, diaper: props.last.diaper }} usual={usual} today={sum} actions={{ feeding: <QuickFeeding baby={q.baby.id} last={props.last.feeding} />, diaper: <QuickDiaper baby={q.baby.id} /> }} />
       <Card data-today-line className="roomy:flex roomy:col-start-2 roomy:row-span-2 roomy:row-start-1 hidden gap-0">
         <CardHeader>
           <CardTitle>오늘 수유</CardTitle>
