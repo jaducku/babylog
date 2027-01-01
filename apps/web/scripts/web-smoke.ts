@@ -925,6 +925,17 @@ check((await kc(`/users/${kcUser.id}/role-mappings/realm`, { method: "POST", bod
       await p.context().setOffline(false);
       await ready();
       check((await since("diaper").locator("[data-today]").innerText()).includes("소변 1회"), "with no connection it says that nothing was recorded");
+      // The server has written it, but the answer is lost on the way.
+      const lost = (url: URL) => url.pathname === "/app/quick";
+      await p.route(lost, async (route) => {
+        await route.fetch();
+        await route.abort("connectionreset");
+      });
+      await since("diaper").locator("button:has-text('대변')").click();
+      await said("응답을 받지 못했어요");
+      await today("diaper", "소변 1회 · 대변 2회");
+      await p.unroute(lost);
+      check(true, "with the answer lost it does not say that nothing was recorded, and reads the records again");
       const post = (form: Record<string, string>) => p.request.post(`${BASE}/app/quick`, { form, headers: { accept: "application/json" }, maxRedirects: 0 });
       check((await post({ baby: "00000000-0000-0000-0000-000000000000", what: "wet" })).status() === 400 && (await post({ baby: other, what: "weight" })).status() === 400, "another family's baby, or anything else to record, is refused");
       const plain = await p.request.post(`${BASE}/app/quick`, { form: { baby: other, what: "wet" }, headers: { accept: "text/html" }, maxRedirects: 0 });

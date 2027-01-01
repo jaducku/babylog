@@ -195,7 +195,11 @@ export async function record(form: HTMLFormElement, button: HTMLElement | null) 
   const ctrl = new AbortController();
   const timeout = setTimeout(() => ctrl.abort(), SAVE_TIMEOUT);
   let text: string;
+  let unsure = false;
   try {
+    // Known before anything is sent: nothing was recorded. Once it is on its way, a lost connection does not say that.
+    if (!navigator.onLine) throw new Error("offline");
+    unsure = true;
     // A redirect means signed out (see refresh()).
     const res = await fetch(form.action, { method: "POST", body, signal: ctrl.signal, redirect: "manual", headers: { accept: "application/json" } });
     if (res.ok) {
@@ -206,7 +210,6 @@ export async function record(form: HTMLFormElement, button: HTMLElement | null) 
       dispatch({ type: "quick/failed", text, unsure: false });
     }
   } catch {
-    const unsure = navigator.onLine;
     text = unsure ? "응답을 받지 못했어요. 새로고침해 기록을 확인해 주세요." : "연결이 없어 기록하지 못했어요.";
     dispatch({ type: "quick/failed", text, unsure });
   } finally {
@@ -214,6 +217,8 @@ export async function record(form: HTMLFormElement, button: HTMLElement | null) 
   }
   clearTimeout(hush);
   hush = setTimeout(() => dispatch({ type: "quick/quiet", text }), SAID_MS);
+  // It may have been written after all: the records on the server say so (now, or once the connection is back).
+  if (stores.sync.get().behind && !stores.quick.get().busy) return void revalidate();
   if (!stores.quick.get().busy) return;
   // A newer build took over: the page is loaded whole, with the record.
   if (stores.page.get().outdated) return location.assign(syncHref());
