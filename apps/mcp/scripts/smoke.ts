@@ -426,7 +426,8 @@ assert(((await call("manage_community", { action: "nickname", nickname: nick }))
 const posted = await call("manage_community", { action: "post", text: "  밤에 다섯 시간을 내리 잤어요!\n다들 언제부터 통잠 잤나요?  ", share_day: today0 });
 const post1 = (posted.structuredContent as unknown as { post: Post }).post;
 assert(!posted.isError && post1.nickname === nick && post1.mine && post1.body.startsWith("밤에") && post1.shared?.kind === "day" && post1.shared.feedings!.length > 0, "a post shares the feedings of a day");
-assert(/생후 \d+일째/.test(post1.shared!.age ?? "") && !JSON.stringify(post1).includes("하율") && !JSON.stringify(post1).includes(email) && !JSON.stringify(post1).includes(today0), "with the baby's age, and without its name, the day's date or the account");
+// (The post itself says when it was written: for fifteen hours of a day that is the same date.)
+assert(/생후 \d+일째/.test(post1.shared!.age ?? "") && !JSON.stringify(post1).includes("하율") && !JSON.stringify(post1).includes(email) && !JSON.stringify(post1.shared).includes(today0), "with the baby's age, and without its name, the day's date or the account");
 assert((await call("manage_community", { action: "post", text: "빈 날", share_day: "2026-01-15" })).isError, "a day without records is not shared");
 const posted2 = await call("manage_community", { action: "post", text: "어제 일기예요", share_diary: pageData.entry.id });
 const post2 = (posted2.structuredContent as unknown as { post: Post }).post;

@@ -285,11 +285,19 @@ check((await page.textContent("[data-to=weight]"))!.includes("4.25kg") && (await
   await page.waitForSelector("[data-baby-figure]:not([data-giggle])");
   check(await page.evaluate(() => getComputedStyle(document.querySelector("[data-fig-face=giggle]")!).display === "none"), "once");
 }
+// a measurement opens beside the baby: the figure stays as it is, and only what is read changes
+await page.evaluate(() => Object.assign(window, { __fig: document.querySelector("[data-baby-figure]"), __bar: document.querySelector("[data-tabbar]") }));
+const kept = () => page.evaluate(() => ((w) => w.__fig === document.querySelector("[data-baby-figure]") && w.__bar === document.querySelector("[data-tabbar]") && document.querySelectorAll("[data-report] > [data-page]").length === 1)(window as unknown as { __fig: Element; __bar: Element }));
 await turn(page, "[data-to=weight]", "weight");
+check(page.url() === `${BASE}/app?view=weight` && (await kept()), "choosing a measurement changes what is read, and leaves the baby and the tabs as they were: nothing slides, nothing is drawn again");
+check((await page.getAttribute("[data-fig-chip=weight]", "aria-current")) === "page" && (await page.textContent("[data-back]"))!.includes("아기") && (await page.locator("[data-baby-facts]").count()) === 0, "the measurement chosen stands out on the figure, and there is a way back to the baby");
 check((await page.locator("[data-line=weight] circle").count()) >= 2, "report draws the weight line");
 await page.waitForFunction(() => [...document.querySelectorAll("[data-line] circle")].every((e) => getComputedStyle(e).opacity === "1"));
 check(true, "weight points are shown once the page is open");
+await turn(page, "[data-fig-chip=temperature]", "temperature");
+check((await kept()) && (await page.getAttribute("[data-fig-chip=temperature]", "aria-current")) === "page" && (await page.locator("[data-fig-chip=weight][aria-current]").count()) === 0, "another measurement is chosen the same way, from the figure");
 await turn(page, "[data-back]", "baby");
+check((await kept()) && (await page.locator("[data-baby-facts]").count()) === 1 && (await page.locator("[data-fig-chip][aria-current]").count()) === 0, "and so is the way back to the basic facts");
 await turn(page, "[data-to=temperature]", "temperature");
 check((await page.textContent("[data-measure=temperature]"))!.includes("38℃ 이상"), "a high temperature says so in words");
 check((await page.locator("[data-measure=temperature] [data-high-line]").count()) === 1 && (await page.locator("[data-measure=temperature] [data-dose-mark]").count()) === 2, "the temperature line has 38℃ drawn in, and the medicines given");
@@ -478,6 +486,61 @@ await page.goto(`${BASE}/app`);
   await p.waitForSelector("[data-report]:not([data-old])");
   check((await p.textContent("[data-pull-label]")) === "새로고침했어요", "pulling down from the top refreshes the report in place");
 
+  // a finger moved sideways turns to the tab beside, the page following it
+  {
+    const swipe = async (from: number, to: number, hold?: () => Promise<void>, steps = 8) => {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y: 420 }] });
+      for (let i = 1; i <= steps; i++) {
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + ((to - from) * i) / steps, y: 420 }] });
+        await p.waitForTimeout(16);
+      }
+      await hold?.();
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    const rests = (view: string) => p.waitForFunction((v) => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === v && !document.documentElement.dataset.pageNav && document.querySelectorAll("[data-report] > [data-page]").length === 1, view);
+    await p.evaluate(() => ((window as unknown as { __noReload: boolean }).__noReload = true));
+    let mid = { lefts: [] as number[], view: "", tab: "", over: 0 };
+    await swipe(330, 120, async () => {
+      await p.waitForFunction(() => document.querySelectorAll("[data-report] > [data-page]").length === 2);
+      mid = await p.evaluate(() => ({
+        lefts: [...document.querySelectorAll("[data-report] > [data-page]")].map((e) => Math.round(e.getBoundingClientRect().left)),
+        view: document.querySelector<HTMLElement>("[data-report]")!.dataset.view!,
+        tab: document.querySelector<HTMLElement>("[data-tabbar] [aria-current]")!.dataset.tab!,
+        over: document.documentElement.scrollWidth - innerWidth,
+      }));
+    });
+    check(mid.lefts.length === 2 && mid.lefts[0]! < -100 && mid.lefts[1]! > 100 && mid.lefts[1]! < 390, `a finger moved to the left takes the page with it, and the page of the next tab comes in beside it (${mid.lefts.join()})`);
+    check(mid.view === "today" && mid.tab === "today" && mid.over <= 0, "nothing is chosen while the finger is down, and the screen does not scroll sideways");
+    await rests("baby");
+    check(p.url() === `${BASE}/app?view=baby` && (await p.getAttribute("[data-tab=baby]", "aria-current")) === "page" && (await p.evaluate(() => scrollY)) === 0, "let go past a third of the screen, that tab is the page");
+    await swipe(330, 280);
+    await p.waitForFunction(() => !document.documentElement.dataset.pageNav);
+    check(p.url() === `${BASE}/app?view=baby` && (await p.evaluate(() => document.querySelectorAll("[data-report] > [data-page]").length === 1 && !document.querySelector<HTMLElement>("[data-report] > [data-page]")!.style.transform)), "a short swipe lets the page go back");
+    await swipe(300, 200, undefined, 3);
+    await rests("records");
+    check(true, "a flick turns the page though it is short");
+    await swipe(80, 330);
+    await rests("baby");
+    await swipe(80, 330);
+    await rests("today");
+    await swipe(80, 330);
+    await p.waitForTimeout(400);
+    check(p.url() === `${BASE}/app` && (await p.evaluate(() => document.querySelectorAll("[data-report] > [data-page]").length === 1 && !document.documentElement.dataset.pageNav)), "to the right it leads to the tab before, and there is nothing before the first");
+    await p.goBack();
+    await rests("baby");
+    check(true, "the browser's back leads through the pages swiped to");
+    await turn(p, "[data-to=weight]", "weight");
+    // (The page scrolls there smoothly.)
+    await p.waitForFunction(() => ((top) => top >= 0 && top < innerHeight / 2)(document.querySelector("[data-measure=weight]")!.getBoundingClientRect().top));
+    check((await p.locator("[data-baby-figure]").count()) === 1, "on a phone the measurement chosen, which is under the baby, is brought into view");
+    await swipe(330, 100);
+    await p.waitForTimeout(400);
+    check(p.url() === `${BASE}/app?view=weight` && (await p.evaluate(() => document.querySelectorAll("[data-report] > [data-page]").length === 1)), "a page opened from a tab does not swipe: it has its way back");
+    check(await p.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "none of it loads a page");
+    await p.goto(`${BASE}/app`);
+    await p.waitForSelector("html.pull-on");
+  }
+
   // the service worker draws the report from the records on the device; only a pull asks the server
   await p.waitForFunction(async () => Boolean(navigator.serviceWorker.controller && (await caches.match("/app/snapshot.json"))));
   let syncs = 0;
@@ -520,8 +583,11 @@ await page.goto(`${BASE}/app`);
     p.evaluate((aged) => {
       const report = document.querySelector<HTMLElement>("[data-report]")!;
       report.setAttribute("data-old", "");
-      if (aged) report.dataset.synced = new Date(Date.now() - 120_000).toISOString();
+      // (When they were read is kept by the page script: two minutes pass on the page's clock instead.)
+      const now = Date.now;
+      if (aged) Date.now = () => now() + 120_000;
       document.dispatchEvent(new Event("visibilitychange"));
+      Date.now = now;
     }, aged);
   await seen(false);
   await p.waitForTimeout(500);
@@ -950,10 +1016,11 @@ for (const [w, h] of [[820, 1180], [1180, 820], [844, 390], [740, 360]] as const
   const [calTop, dayTop, weekTop] = await page.evaluate(() => ["#calendar", "[data-cal-day]", "[data-week-card]"].map((q) => Math.round(document.querySelector(q)!.getBoundingClientRect().top)));
   check(!side ? cal === day && calTop! < dayTop! && dayTop! < weekTop! : cal! < day! && calTop === dayTop, `at ${w}×${h} the calendar leads: ${!side ? "the day under it, the week last" : "the day beside it"}`);
   // Every tab stands in two columns there, as on a tablet: the baby beside its facts, a measurement beside the baby.
+  // In one column the baby leads both.
   for (const [view, a, b] of [["baby", "[data-baby-figure]", "[data-baby-facts]"], ["weight", "[data-baby-figure]", "[data-measure=weight]"], ["doses", "[data-doses-today]", "[data-doses-vaccines]"], ["more", "[data-report] [data-slot=card]", "[data-report] [data-slot=card] ~ [data-slot=card]"]] as const) {
     await page.goto(`${BASE}/app?view=${view}`);
     const [l, r] = await page.evaluate(([a, b]) => [a, b].map((q) => { const e = document.querySelector(q!); const box = e?.getBoundingClientRect(); return box && box.width > 0 ? Math.round(box.left) : null; }), [a, b]);
-    check(side ? l != null && r != null && l < r : view === "weight" ? l == null : l === r || r! < l! + 100, `at ${w}×${h} ${view} ${side ? "stands in two columns" : "is one column"}`);
+    check(side ? l != null && r != null && l < r : l != null && (l === r || r! < l + 100), `at ${w}×${h} ${view} ${side ? "stands in two columns" : "is one column"}`);
   }
   if (side) {
     await page.goto(`${BASE}/app?view=temperature`);
