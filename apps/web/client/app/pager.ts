@@ -55,13 +55,6 @@ function bare(head: HTMLElement | null) {
   for (const p of ["opacity", "transform", "position", "z-index", "background"]) head?.style.removeProperty(p);
 }
 
-const sideBySide = matchMedia("(min-width: 64rem)");
-
-/** The room the page's frame leaves above a page: it depends on what the page holds (site.css). */
-function roomAbove(main: HTMLElement | null) {
-  return main ? parseFloat(getComputedStyle(main).paddingTop) : 0;
-}
-
 /** Lay a page beside the one shown. `y`: where it is to show from (going back to a page that was scrolled). */
 export function peek(page: HTMLElement, dir: 1 | -1, y = 0): boolean {
   drop();
@@ -69,24 +62,14 @@ export function peek(page: HTMLElement, dir: 1 | -1, y = 0): boolean {
   const out = root?.querySelector<HTMLElement>(PAGE);
   if (!root || !out) return false;
   const html = document.documentElement;
-  const main = root.closest("main");
-  // Where it will lie once it is the page: the frame may keep another margin above it than above this one
-  // (site.css: only where the cards stand side by side; a phone is spared measuring the page twice).
-  let lift = 0;
-  if (sideBySide.matches) {
-    const above = roomAbove(main);
-    out.dataset.incoming = "";
-    root.append(page);
-    lift = roomAbove(main) - above;
-    delete out.dataset.incoming;
-  } else root.append(page);
+  root.append(page);
   page.dataset.incoming = "";
   const own = pane(page);
   if (own) {
     own.scrollTop = y;
     y = 0;
   }
-  page.style.top = `${scrollY - y + lift}px`;
+  page.style.top = `${scrollY - y}px`;
   html.dataset.pageNav = dir > 0 ? "next" : "prev";
   stage = { out, page, dir, x: 0, width: html.clientWidth + GUTTER };
   // Two tabs: the row of the baby (name, settings) is the same on both, and does not slide. The one shown stays,
