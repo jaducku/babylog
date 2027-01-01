@@ -86,6 +86,12 @@ if (first) {
     e.preventDefault();
     void record(form, e.submitter);
   });
+  // Going back, the page that comes in is laid where it was scrolled to (pager.ts). The browser's own way would first
+  // scroll the page that leaves there. It keeps that for a page loaded whole (a reload, coming back from another site).
+  const restoring = (by: ScrollRestoration) => () => void (history.scrollRestoration = by);
+  restoring("manual")();
+  addEventListener("pagehide", restoring("auto"));
+  addEventListener("pageshow", restoring("manual"));
   addEventListener("popstate", (e) => went(location.href, (e.state as { y?: number } | null)?.y));
   addEventListener("scroll", () => scrolled(scrollY), { passive: true });
 

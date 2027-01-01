@@ -469,6 +469,29 @@ await page.goto(`${BASE}/app`);
     check(await bar(true), "and another page starts with the header");
     await p.goto(`${BASE}/app?view=records`);
     check((await p.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)) === "none", "and the page does not bounce at its ends");
+    // While one page gives way to another the screen stays as it is: the page waiting beside it does not widen the
+    // viewport (a phone zooms out then), and the page that leaves stays where it was scrolled to.
+    await p.waitForSelector("html.pull-on");
+    const during = async (act: () => Promise<unknown>, view: string) => {
+      // (As text: the script runner's naming of functions does not exist in the page.)
+      await p.evaluate(`(() => {
+        const seen = (window.__seen = []);
+        requestAnimationFrame(function look() {
+          if (!document.documentElement.dataset.pageNav) return seen.length || requestAnimationFrame(look);
+          const tabs = document.querySelector("[data-tabbar]").getBoundingClientRect();
+          seen.push([innerWidth, Math.round(tabs.left), Math.round(innerHeight - tabs.bottom), Math.round(scrollY)].join());
+          requestAnimationFrame(look);
+        });
+      })()`);
+      await act();
+      await p.waitForFunction((v) => document.querySelector<HTMLElement>("[data-report]")?.dataset.view === v && !document.documentElement.dataset.pageNav, view);
+      return p.evaluate(() => [...new Set((window as unknown as { __seen: string[] }).__seen)].join(" "));
+    };
+    await p.evaluate(() => scrollTo(0, 300));
+    const went = await during(() => p.click("[data-tab=today]"), "today");
+    check(went === "390,8,8,300", `on a phone the screen keeps its width, its tabs and its place while another page slides in (${went})`);
+    const back2 = await during(() => p.goBack(), "records");
+    check(back2 === "390,8,8,0" && (await p.evaluate(() => scrollY)) === 300, `and going back the page that leaves does not jump, and the one before is where it was (${back2})`);
   }
   await p.goto(`${BASE}/app`);
   await p.waitForSelector("html.pull-on");

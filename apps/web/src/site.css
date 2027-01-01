@@ -336,6 +336,12 @@ body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
  */
 [data-report] { position: relative; }
 [data-report] > [data-page][data-incoming] { position: absolute; inset-inline: 0; }
+/*
+ * What lies beside the screen is cut off at the body. The root needs its own value for that: without one the body's
+ * is taken for the whole viewport and cuts nothing, and a phone then zooms out to show both pages (the tabs shrink and
+ * move, and the page loses its place).
+ */
+html[data-page-nav],
 html[data-page-nav] body { overflow-x: clip; }
 html[data-page-nav] [data-report] > [data-page] { will-change: transform; }
 /* A sideways touch on a page is the page script's (a swipe to the tab beside); up and down it scrolls as ever. */
