@@ -810,11 +810,11 @@ check((await kc(`/users/${kcUser.id}/role-mappings/realm`, { method: "POST", bod
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "ko-KR", storageState: await page.context().storageState() });
   const p = await phone.newPage();
   const shot = async (name: string) => void (process.env.SHOTS && (await p.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true })));
-  const mcp = async (token: string, url = MCP_URL) => {
+  const mcp = async (token: string, url = MCP_URL, call: { name: string; arguments: Record<string, unknown> } = { name: "get_records", arguments: {} }) => {
     const res = await fetch(url, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_records", arguments: {} } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: call }),
     });
     return { status: res.status, body: await res.text() };
   };
@@ -841,7 +841,65 @@ check((await kc(`/users/${kcUser.id}/role-mappings/realm`, { method: "POST", bod
   check(used.status === 200 && used.body.includes("하율"), "the token opens the person's records over MCP");
   check((await mcp(`${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`)).status === 401, "a changed token is refused");
   check((await mcp(token, ADMIN_MCP_URL)).status === 401, "the operator MCP server takes no access tokens, even an operator's");
-  await p.reload();
+
+  // more than one baby: the baby's name chooses between them, and the one looked at last is remembered
+  {
+    const row = () => p.evaluate(() => Math.round(document.querySelector("[data-baby-row]")!.getBoundingClientRect().height));
+    const shown = () => p.locator("[data-baby-row] h1 summary span").first().innerText();
+    const isOpen = () => p.evaluate(() => document.querySelector<HTMLDetailsElement>("[data-baby-pick]")?.open);
+    await p.goto(`${BASE}/app`);
+    const one = await row();
+    check((await p.locator("[data-baby-pick]").count()) === 0, "with one baby the name is only a name");
+    const added = await mcp(token, MCP_URL, { name: "manage_family", arguments: { action: "add_baby", baby_name: "하준", birth_date: "2026-11-02", sex: "male" } });
+    check(added.status === 200 && added.body.includes("하준"), "a second baby is added over MCP");
+    await p.goto(`${BASE}/app?sync=1`);
+    await p.waitForSelector("[data-baby-pick]");
+    await p.waitForSelector("html.pull-on");
+    check((await shown()) === "하율" && (await row()) === one, `with two, the name chooses between them, and its row is no higher for it (${one}px)`);
+    await tappable(p, "the baby's name");
+    await p.evaluate(() => ((window as unknown as { __noReload: boolean }).__noReload = true));
+    await p.click("[data-baby-pick] summary");
+    const list = await p.evaluate(() => {
+      const box = document.querySelector("[data-baby-list]")!.getBoundingClientRect();
+      return { names: [...document.querySelectorAll("[data-baby-list] a")].map((a) => `${a.querySelector("span")!.textContent}${a.getAttribute("aria-current") ? "*" : ""}`).join(), inside: box.left >= 0 && box.right <= innerWidth && box.height > 88, over: document.documentElement.scrollWidth - innerWidth };
+    });
+    check(list.names === "하율*,하준" && list.inside && list.over <= 0, `a tap on the name opens the babies of the family under it, the one shown marked (${list.names})`);
+    await tappable(p, "the list of babies");
+    if (process.env.SHOTS) await p.waitForTimeout(1600); // the home plays in
+    await shot("web-m-light-babies");
+    await p.mouse.click(195, 600);
+    check((await isOpen()) === false && (await shown()) === "하율" && p.url() === `${BASE}/app?baby=${await p.getAttribute("[data-report]", "data-baby")}`, "a tap anywhere else closes it, and chooses nothing");
+    await p.click("[data-baby-pick] summary");
+    await p.click("[data-baby-list] a:has-text('하준')");
+    await p.waitForFunction(() => document.querySelector("[data-baby-row] h1 summary span")?.textContent === "하준");
+    const other = (await p.getAttribute("[data-report]", "data-baby"))!;
+    check(p.url() === `${BASE}/app?baby=${other}` && (await isOpen()) === false && (await text(p)).includes("기록 없음") && (await p.evaluate(() => document.querySelectorAll("[data-report] > [data-page]").length)) === 1, "the baby chosen is shown on the tab that is open, in place, and the list closes");
+    await turn(p, "[data-tab=baby]", "baby");
+    check((await shown()) === "하준" && (await p.locator("[data-baby-figure] circle[data-draw].stroke-chart-2").count()) === 1, "the other tabs go on with that baby");
+    check(await p.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "without a page load");
+    // An address that names no baby (the app opened from the home screen) means the baby looked at last.
+    await p.goto(`${BASE}/app`);
+    check((await shown()) === "하준" && p.url() === `${BASE}/app?baby=${other}`, "opened without a baby in the address, the app starts with the baby looked at last");
+    // (Where the server draws the page, it remembers in a cookie.)
+    check((await (await p.request.get(`${BASE}/app?baby=${other}`)).text()).includes(`data-baby="${other}"`) && (await (await p.request.get(`${BASE}/app`)).text()).includes(`data-baby="${other}"`), "the server remembers too, for a browser that keeps no records");
+    await p.click("[data-baby-pick] summary");
+    await p.click("[data-baby-list] a:has-text('하율')");
+    await p.waitForFunction(() => document.querySelector("[data-baby-row] h1 summary span")?.textContent === "하율");
+    await p.goBack();
+    await p.waitForFunction(() => document.querySelector("[data-baby-row] h1 summary span")?.textContent === "하준");
+    check(true, "the browser's back leads to the baby before");
+    await p.goForward();
+    await p.waitForFunction(() => document.querySelector("[data-baby-row] h1 summary span")?.textContent === "하율");
+    await p.request.get(`${BASE}/app?baby=${await p.getAttribute("[data-report]", "data-baby")}`);
+    // On a wide screen the list opens the same way.
+    await page.goto(`${BASE}/app?sync=1`);
+    await page.click("[data-baby-pick] summary");
+    await page.waitForSelector("[data-baby-list]");
+    if (process.env.SHOTS) await page.waitForTimeout(1600);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/web-d-light-babies.png` });
+    await page.keyboard.press("Enter");
+  }
+  await p.goto(`${BASE}/app/tokens`);
   check((await text(p)).includes("마지막 사용"), "the list shows its last use");
   await p.click("[data-token] summary");
   await shot("token-list");

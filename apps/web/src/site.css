@@ -28,8 +28,6 @@
     min-height: min(var(--home-room), 44rem);
     grid-auto-rows: 1fr;
   }
-  /* More than one baby: the row that chooses one stands above. */
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 20.75rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 /*
  * `side:` — where the cards stand in two columns: a tablet on its side or a PC (64rem), and a phone on its side
@@ -63,8 +61,6 @@
     --home-room: calc(100dvh - 13.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     min-height: min(var(--home-room), 30rem);
   }
-  /* Choosing among babies shares the row of the baby's name here (below): the row is 0.5rem higher, and no more. */
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 14rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 
 /* ---------------------------------------------------------------- a phone (DESIGN.md: 휴대폰의 웹 앱) */
@@ -81,7 +77,6 @@
     min-height: min(var(--home-room), 44rem);
     grid-auto-rows: 1fr;
   }
-  [data-page]:has(> nav) [data-home] { --home-room: calc(100dvh - 17rem - 3px - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom))); }
 }
 /*
  * `snug:` — a phone under 712px of height (a small phone, or a browser with its own bars): the home's two cards
@@ -157,14 +152,11 @@
   [data-week-card] [data-glance] > figcaption { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; white-space: nowrap; }
   /* The count over the tallest bar stands a little over the chart: 0.25rem more above it. */
   [data-week-card] [data-week-bars] { flex: 1 1 0; height: auto; min-height: 2.5rem; margin-top: 0.25rem; overflow: visible; }
-
-  /* With more than one baby, choosing one shares the row of the baby's name (0.5rem higher for it): a row of its own would cost the halves 4.25rem. */
-  [data-page]:has(> [data-baby-tabs]) [data-cal-root] { --cal-room: calc(100dvh - 13rem - env(safe-area-inset-top) - max(0.5rem, env(safe-area-inset-bottom))); }
-  [data-page]:has(> [data-baby-tabs]) { grid-template-columns: auto minmax(0, 1fr); column-gap: 1rem; }
-  [data-page]:has(> [data-baby-tabs]) > * { grid-column: 1 / -1; }
-  [data-page] > [data-baby-tabs] { grid-column: 1; align-self: center; }
-  [data-page] > [data-baby-tabs] + [data-baby-row] { grid-column: 2; }
 }
+
+/* Choosing a baby (report-view.tsx: BabyPick). While its list is open the rest of the screen is its way out:
+   a tap there lands on the name, which closes it. The list lies over that, and under the header and the tabs. */
+details[data-baby-pick][open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 3; cursor: default; }
 
 /* ---------------------------------------------------------------- report calendar (client/app/views.ts) */
 

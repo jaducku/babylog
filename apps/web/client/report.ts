@@ -48,9 +48,13 @@ const first = report();
 if (first) {
   {
     // The sync flag has done its work: without it, reopening this address does not sync again.
+    // An address that named no baby, in a family with more than one, was drawn with the baby looked at last
+    // (snapshot.tsx): it names that baby from here on, so that the way back to it leads to the same baby.
     const url = new URL(location.href);
-    if (url.searchParams.has("sync")) {
+    const baby = first.dataset.baby;
+    if (url.searchParams.has("sync") || (baby && !url.searchParams.has("baby"))) {
       url.searchParams.delete("sync");
+      if (baby) url.searchParams.set("baby", baby);
       history.replaceState(history.state, "", url);
     }
   }
@@ -61,7 +65,7 @@ if (first) {
 
   // A tab, a line that opens a page, the way back, another baby.
   document.addEventListener("click", (e) => {
-    const a = link(e, "a[data-nav], [data-baby-tabs] a");
+    const a = link(e, "a[data-nav]");
     if (!a) return;
     e.preventDefault();
     if (a.href.split("#")[0] !== location.href.split("#")[0]) void open(a.href, { push: true });

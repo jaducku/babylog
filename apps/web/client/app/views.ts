@@ -97,6 +97,8 @@ function part(root: HTMLElement, next: Rendered, y: number | undefined) {
   pager.drop();
   const entered: Element[] = [];
   patch(root, next.el, entered);
+  // A baby chosen from the list under the name: the list has done its work (a fold that is open stays so through a patch).
+  for (const list of $$<HTMLDetailsElement>("details[data-baby-pick][open]", root)) list.open = false;
   settled();
   rise(entered.filter((e) => e instanceof HTMLElement).slice(0, 14));
   for (const e of entered) {

@@ -1,4 +1,4 @@
-import { Baby as BabyIcon, ChevronLeft, ChevronRight, CloudOff, Droplets, Heart, History, KeyRound, Milk, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
+import { Baby as BabyIcon, Check, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Droplets, Heart, History, KeyRound, Milk, NotebookPen, Pill, RefreshCw, Settings, Smartphone, Syringe, Tablets, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@babylog/ui/components/badge";
 import { Button } from "@babylog/ui/components/button";
@@ -20,7 +20,6 @@ import { birthOf, isHigh, MEASURE_ICON, MeasureBody, Spark } from "@babylog/repo
 import { BackRow, isTab, NavRow, PAGES, tabLabel, tabOf, type PageId } from "@babylog/report/nav";
 import { Ago, NowPanel } from "@babylog/report/now";
 import { VaccineCard, VaccineTodo } from "@babylog/report/vaccines";
-import { LinkTabs } from "@babylog/web-kit/lists";
 import { AppTabs, DiarySwitch } from "./app-tabs.js";
 
 /**
@@ -123,6 +122,7 @@ export function ReportView(props: ReportProps) {
         data-report
         data-view={view}
         data-group={group}
+        data-baby={babyQ}
         data-order={PAGES.indexOf(view) + (view === "diary" ? monthOrder(q.month) : 0)}
         data-today={todayStr}
         data-tz={family.timezone}
@@ -136,13 +136,14 @@ export function ReportView(props: ReportProps) {
         <div data-page className="grid grid-cols-1 gap-4 md:gap-6">
           {isTab(view) ? (
             <>
-              {family.babies.length > 1 && (
-                <LinkTabs data-baby-tabs data-part="babies" items={family.babies.map((b) => ({ href: link({ view: at, baby: b.id }), label: b.name, active: b.id === baby.id }))} />
-              )}
               <header data-baby-row data-part="head" className="flex items-center gap-2">
                 <div className="grid min-w-0 grid-cols-1 gap-1">
                   <h1 className="flex min-w-0 items-baseline gap-2 text-base leading-tight font-semibold">
-                    <span className="truncate">{baby.name}</span>
+                    {family.babies.length > 1 ? (
+                      <BabyPick babies={family.babies} baby={baby} todayStr={todayStr} to={(id) => link({ view: at, baby: id })} />
+                    ) : (
+                      <span className="truncate">{baby.name}</span>
+                    )}
                     {age && <span className="shrink-0 text-[13px] font-medium whitespace-nowrap tabular-nums">{age}</span>}
                   </h1>
                   <SyncLine at={syncedAt} />
@@ -189,6 +190,37 @@ export function ReportView(props: ReportProps) {
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * More than one baby: the name is what chooses between them. It opens the babies of the family under it, and one
+ * chosen there is shown on the tab that is open, in place (client/report.ts). Without the script each is a link.
+ * Its place to tap is 44px high, and the row stays as high as with one baby (site.css closes it on a tap outside).
+ */
+function BabyPick({ babies, baby, todayStr, to }: { babies: Baby[]; baby: Baby; todayStr: string; to: (id: string) => string }) {
+  return (
+    <details data-baby-pick className="group relative min-w-0">
+      <summary aria-label={`${baby.name}: 다른 아기 보기`} className="-my-3 flex min-h-11 min-w-11 cursor-pointer list-none items-center gap-1 outline-none [&::-webkit-details-marker]:hidden">
+        <span className="truncate group-has-[summary:focus-visible]:underline">{baby.name}</span>
+        <ChevronDown aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180" />
+      </summary>
+      <ul data-baby-list className="bg-popover text-popover-foreground absolute top-full left-0 z-[4] mt-2 grid w-max max-w-[calc(100vw-2rem)] min-w-44 grid-cols-1 gap-1 rounded-lg border p-1 font-normal shadow-md">
+        {babies.map((b) => {
+          const here = b.id === baby.id;
+          const age = b.birth_date ? babyAge(b.birth_date, todayStr) : null;
+          return (
+            <li key={b.id}>
+              <a href={to(b.id)} data-nav aria-current={here ? "true" : undefined} className={cn("hover:bg-muted focus-visible:bg-muted flex min-h-11 items-center gap-2 rounded-lg px-3 outline-none", here && "bg-muted")}>
+                <span className="min-w-0 truncate text-[15px] font-medium">{b.name}</span>
+                {age && <span className="text-muted-foreground shrink-0 text-[13px] whitespace-nowrap tabular-nums">{age}</span>}
+                {here && <Check aria-hidden="true" className="ml-auto size-4 shrink-0" />}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
